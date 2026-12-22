@@ -37,6 +37,7 @@ use bigame_core::video_config::{self, VideoConfig};
 use crate::i18n::{N_, error_text, i18n, ni18n, tr};
 use crate::widgets::launch::{self, icon};
 use crate::widgets::notice::{self, Kind, Notice};
+use crate::widgets::number_row::NumberRow;
 use crate::widgets::optimization::{self as ui, Machine, Picker, Scope};
 use crate::widgets::resolution::SizePicker;
 use crate::widgets::status::Chip;
@@ -714,21 +715,14 @@ impl Display {
         let filter = launch::filter_picker(false, Some(cfg.upscaling.gamescope_filter));
         group.add(&filter.row);
 
-        let sharpness_row = adw::SpinRow::new(
-            Some(&gtk4::Adjustment::new(
-                f64::from(cfg.upscaling.gamescope_sharpness.min(20)),
-                0.0,
-                20.0,
-                1.0,
-                5.0,
-                0.0,
-            )),
+        let sharpness_row = NumberRow::new(
+            &i18n("FSR sharpness"),
+            f64::from(cfg.upscaling.gamescope_sharpness.min(20)),
+            (0.0, 20.0),
             1.0,
-            0,
         );
-        sharpness_row.set_title(&i18n("FSR sharpness"));
         show_sharpness(&sharpness_row, cfg.upscaling.gamescope_filter);
-        group.add(&sharpness_row);
+        group.add(&sharpness_row.row);
 
         let render = SizePicker::new(
             &i18n("Render size"),
@@ -761,11 +755,12 @@ impl Display {
         {
             let saver = Rc::clone(saver);
             // One step at a time would be one write per step: saved once it rests.
-            sharpness_row.connect_changed(move |row| {
+            let row = sharpness_row.row.clone();
+            sharpness_row.connect_changed(move |value| {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let v = row.value() as u8;
+                let v = value as u8;
                 saver.shared().borrow_mut().upscaling.gamescope_sharpness = v;
-                saver.save_settled(row);
+                saver.save_settled(&row);
             });
         }
         {
@@ -808,9 +803,9 @@ impl Display {
 
 /// Gamescope's sharpness applies to its FSR filter only: with another, the
 /// row is greyed out and says why.
-fn show_sharpness(row: &adw::SpinRow, filter: GamescopeFilter) {
+fn show_sharpness(row: &NumberRow, filter: GamescopeFilter) {
     let fsr = filter == GamescopeFilter::Fsr;
-    row.set_sensitive(fsr);
+    row.row.set_sensitive(fsr);
     row.set_subtitle(&if fsr {
         i18n("0 = sharpest · 20 = softest")
     } else {
@@ -1380,7 +1375,7 @@ fn build_monitoring(m: &Machine) -> adw::PreferencesGroup {
     if !m.mangohud {
         group.add(&ui::missing_row(
             "MangoHud",
-            &i18n("Not installed. The performance overlay; it also captures the frametimes Measure the difference uses."),
+            &i18n("Not installed. The performance overlay; it also captures the frametimes Measure in this game uses."),
             "sudo pacman -S mangohud",
         ));
         return group;
@@ -1450,39 +1445,33 @@ fn build_monitoring(m: &Machine) -> adw::PreferencesGroup {
 /// profiles it uses.
 fn add_falcond_rows(group: &adw::PreferencesGroup, falcond: &FalcondSaver) {
     let shared = falcond.shared();
-    let poll_row = adw::SpinRow::new(
-        Some(&gtk4::Adjustment::new(
-            f64::from(shared.borrow().poll_interval_ms),
-            500.0,
-            60_000.0,
-            500.0,
-            1000.0,
-            0.0,
-        )),
+    let poll_row = NumberRow::new(
+        &i18n("Scan interval (ms)"),
+        f64::from(shared.borrow().poll_interval_ms),
+        (500.0, 60_000.0),
         500.0,
-        0,
     );
-    poll_row.set_title(&i18n("Scan interval (ms)"));
     poll_row.set_subtitle(&i18n(
         "How often falcond looks for a running game. Lower reacts sooner and costs more; the default is 9000.",
     ));
-    icon(&poll_row, "view-refresh-symbolic");
-    poll_row.add_suffix(&crate::widgets::info::button(
+    icon(&poll_row.row, "view-refresh-symbolic");
+    poll_row.row.add_suffix(&crate::widgets::info::button(
         &i18n("Scan interval"),
         &i18n(
             "falcond sees a game start at once, from the kernel's process events. The scan is its safety net: every so many milliseconds, once no process has started for that long, it reads the process list again, which catches a game whose name changes after it starts. 9000 ms (9 s) is falcond's default; lower costs a little CPU for nothing on most machines.",
         ),
     ));
-    group.add(&poll_row);
+    group.add(&poll_row.row);
     {
         let me = Rc::clone(falcond);
         // Each step would be a privileged write and a falcond reload: saved
         // once the value rests.
-        poll_row.connect_changed(move |row| {
+        let row = poll_row.row.clone();
+        poll_row.connect_changed(move |value| {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let val = row.value() as u32;
+            let val = value as u32;
             me.shared().borrow_mut().poll_interval_ms = val;
-            me.save_settled(row);
+            me.save_settled(&row);
         });
         let poll_row = poll_row.clone();
         falcond.on_revert(move |c| poll_row.set_value(f64::from(c.poll_interval_ms)));

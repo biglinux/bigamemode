@@ -4,11 +4,11 @@
 //! application is (it keeps running in the background with its window
 //! closed). Home shows the game; the profile offer asks about it.
 //!
-//! Event first, poll second. falcond rewrites its status file whenever it
-//! activates or drops a profile — and its generic Proton profile matches any
-//! Windows game — so a file monitor on it catches most games the moment they
-//! start. A slow poll catches the rest (native games falcond has no profile
-//! for). Each check is one fork-free `/proc` walk, about 9 ms.
+//! Event first, poll second. falcond's status changes whenever it activates
+//! or drops a profile, and its generic Proton profile matches any Windows
+//! game, so following it catches most games the moment they start. A slow poll
+//! catches the rest (native games falcond has no profile for). Each check is
+//! one fork-free `/proc` walk, about 9 ms.
 //!
 //! While a game runs, its exit is an event too: a pidfd of the game's
 //! process becomes readable when it exits. The poll then only looks for a
@@ -19,7 +19,6 @@ use std::rc::Rc;
 
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::prelude::*;
 
 use bigame_core::running::GameIdentity;
 
@@ -39,8 +38,7 @@ struct Watch {
     current: RefCell<Option<GameIdentity>>,
     listeners: RefCell<Vec<Listener>>,
     checking: std::cell::Cell<bool>,
-    // Kept alive: dropping the monitor stops the events.
-    monitor: RefCell<Option<gio::FileMonitor>>,
+    started: std::cell::Cell<bool>,
     /// The pid whose exit is watched, and the source that watches it. The
     /// source owns the pidfd: removing it closes the descriptor.
     exit: RefCell<Option<(u32, glib::SourceId)>>,
@@ -53,22 +51,15 @@ thread_local! {
 /// Start watching. Idempotent; call from the main thread.
 pub fn start() {
     WATCH.with(|watch| {
-        if watch.monitor.borrow().is_some() {
+        if watch.started.replace(true) {
             return;
         }
-        let file = gio::File::for_path(bigame_core::status::status_path());
-        if let Ok(monitor) = file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-        {
-            monitor.connect_changed(|_, _, _, event| {
-                if matches!(
-                    event,
-                    gio::FileMonitorEvent::ChangesDoneHint | gio::FileMonitorEvent::Created
-                ) {
-                    check();
-                }
-            });
-            *watch.monitor.borrow_mut() = Some(monitor);
-        }
+        glib::spawn_future_local(async {
+            let mut status = bigame_core::status::follow();
+            while status.changed().await.is_ok() {
+                check();
+            }
+        });
         schedule();
         glib::idle_add_local_once(check);
     });

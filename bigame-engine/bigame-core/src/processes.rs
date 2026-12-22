@@ -1585,7 +1585,16 @@ mod tests {
         assert_eq!(classify("kwin_wayland"), Kind::Desktop);
         // Window Maker / wlmaker and the Big WindowMaker session
         // (comm is cut at 15 characters: "big-wm-tabbed-d").
-        for name in ["wmaker", "wlmaker", "wlmdock", "big-wm-tabbed-d", "big-wm-notifyd", "wmsystemtray", "snixembed", "xss-lock"] {
+        for name in [
+            "wmaker",
+            "wlmaker",
+            "wlmdock",
+            "big-wm-tabbed-d",
+            "big-wm-notifyd",
+            "wmsystemtray",
+            "snixembed",
+            "xss-lock",
+        ] {
             assert_eq!(classify(name), Kind::Desktop, "{name}");
         }
         assert_eq!(classify("pipewire"), Kind::Desktop);

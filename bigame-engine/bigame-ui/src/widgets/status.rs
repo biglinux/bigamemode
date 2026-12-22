@@ -92,6 +92,15 @@ impl Chip {
         Self { root, image, text }
     }
 
+    /// A chip whose state has not been read yet.
+    #[must_use]
+    pub fn checking() -> Self {
+        let chip = Self::new(State::Off);
+        chip.image.set_icon_name(Some("content-loading-symbolic"));
+        chip.text.set_label(&i18n("Checking…"));
+        chip
+    }
+
     /// The widget.
     #[must_use]
     pub fn widget(&self) -> &gtk4::Box {
@@ -205,7 +214,7 @@ impl StatusRow {
         let image = gtk4::Image::from_icon_name(icon_name);
         image.add_css_class("dim-label");
         row.add_prefix(&image);
-        let chip = Chip::new(State::Off);
+        let chip = Chip::checking();
         row.add_suffix(chip.widget());
         Self {
             row,

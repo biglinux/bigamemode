@@ -1,65 +1,52 @@
-//! Run a real A/B measurement of this machine's Booster plan.
+//! Measure what Turbo does to a program, as *Measure in this game* does:
+//! Turbo is switched off and on between the runs, and left as it was.
 //!
-//! Usage: measure <log-dir> <seconds> <runs-per-arm> -- <workload> [args...]
-use bigame_core::booster::BoosterEngine;
-use bigame_core::booster::measure::{MeasureProgress, MeasurementPlan};
+//! Usage: `measure <log-dir> <seconds> <runs-per-arm> <start-delay> <process> -- <command> [args…]`
+use bigame_core::benchmark::measure::{self, MeasurementPlan};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
-        .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let sep = args.iter().position(|a| a == "--").unwrap_or(args.len());
-    let (head, tail) = args.split_at(sep);
-    anyhow::ensure!(
-        head.len() >= 3,
-        "usage: measure <dir> <secs> <runs> -- <workload>"
-    );
-
-    let plan = MeasurementPlan {
-        command: tail.iter().skip(1).cloned().collect(),
-        duration_s: head[1].parse()?,
-        runs_per_arm: head[2].parse()?,
-        start_delay_s: head.get(3).and_then(|v| v.parse().ok()).unwrap_or(12),
+    let [
+        log_dir,
+        seconds,
+        runs,
+        delay,
+        process,
+        separator,
+        command @ ..,
+    ] = args.as_slice()
+    else {
+        anyhow::bail!(
+            "usage: measure <log-dir> <seconds> <runs-per-arm> <start-delay> <process> -- <command>"
+        );
     };
-    let engine = BoosterEngine::detect();
+    anyhow::ensure!(separator == "--", "the command goes after --");
+    let plan = MeasurementPlan {
+        command: command.to_vec(),
+        process: process.clone(),
+        duration_s: seconds.parse()?,
+        runs_per_arm: runs.parse()?,
+        start_delay_s: delay.parse()?,
+    };
+    let measured = measure::run(&plan, log_dir.as_ref(), |stage| println!("{stage:?}")).await?;
 
-    let (_, opt) = engine.dry_run();
-    println!("optimization plan ({} changes):", opt.changes.len());
-    for c in &opt.changes {
-        println!("   {}: {} -> {}", c.knob.id(), c.from, c.to);
-    }
-    println!();
-
-    let m = engine
-        .measure(&plan, &std::path::PathBuf::from(&head[0]), |p| match p {
-            MeasureProgress::Running {
-                arm,
-                run,
-                total,
-                warmup,
-            } => println!(
-                "  [{run}/{total}] {arm:?}{}",
-                if warmup { "  (warm-up, discarded)" } else { "" }
-            ),
-            MeasureProgress::Switching { to } => println!("  switching to {to:?}"),
-            MeasureProgress::Analysing => println!("  analysing"),
-        })
-        .await?;
-
-    println!("\n=== RESULT ===");
-    for (label, runs) in [("baseline", &m.baseline), ("optimized", &m.optimized)] {
-        for s in runs {
+    for (arm, runs) in [("off", &measured.off), ("on", &measured.on)] {
+        for run in runs {
             println!(
-                "  {label:<10} {:>6} frames  avg {:>8.1} fps  1% low {:>8.1} fps  p99 {:>6.2} ms",
-                s.frames, s.avg_fps, s.low_1_fps, s.p99_ms
+                "turbo {arm:<3} {:>6} frames  avg {:>7.1} fps  1% low {:>7.1} fps  p95 {:>6.2} ms  p99 {:>6.2} ms  {:?} W",
+                run.frames, run.avg_fps, run.low_1_fps, run.p95_ms, run.p99_ms, run.gpu_power_w
             );
         }
     }
-    println!("\n  measured noise floor: {:.1}%", m.noise_floor * 100.0);
-    for o in &m.outcomes {
-        println!("  {}", o.describe_text().english());
+    for outcome in &measured.outcomes {
+        println!("{}", outcome.describe_text().english());
     }
+    println!(
+        "preset {} | profile {:?} | {:?}",
+        measured.preset.id(),
+        measured.profile,
+        measured.verdict()
+    );
     Ok(())
 }

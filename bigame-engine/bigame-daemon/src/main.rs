@@ -14,15 +14,18 @@
 //!    string.
 
 mod backend;
+mod before_turbo;
 mod polkit;
+mod user_profiles;
 mod validate;
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::Result;
-use bigame_core::profiles::USER_PROFILES_DIR;
+use bigame_core::profiles::{USER_PROFILES_DIRS, user_dir};
 use tracing::{Level, error, info, warn};
 use tracing_subscriber::FmtSubscriber;
 use zbus::{connection, interface};
@@ -41,7 +44,7 @@ struct BiGameDaemon {
     /// Held by every method that writes. zbus runs calls concurrently, and two
     /// writes of one file, or two backend switches, must not interleave: the
     /// second switch would record the first one's result as the prior state.
-    writes: tokio::sync::Mutex<()>,
+    writes: Arc<tokio::sync::Mutex<backend::Coordination>>,
 }
 
 impl BiGameDaemon {
@@ -84,7 +87,8 @@ impl BiGameDaemon {
         validate::not_a_root_process(name, &validate::root_process_names(Path::new("/proc")))
             .map_err(invalid)?;
 
-        let dir = Path::new(USER_PROFILES_DIR);
+        user_profiles::settle();
+        let dir = user_dir();
         std::fs::create_dir_all(dir)
             .map_err(|e| failed(&format!("create {}: {e}", dir.display())))?;
 
@@ -112,14 +116,14 @@ impl BiGameDaemon {
         let _write = self.writes.lock().await;
         validate::profile_name(name).map_err(invalid)?;
 
-        let path = Path::new(USER_PROFILES_DIR).join(format!("{name}.conf"));
-        match std::fs::remove_file(&path) {
-            Ok(()) => {
+        user_profiles::settle();
+        match user_profiles::delete(name, user_dir(), &USER_PROFILES_DIRS.map(Path::new)) {
+            Ok(true) => {
                 info!(profile = name, "profile deleted");
                 backend::reload(&self.connection).await;
                 Ok(())
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Ok(false) => {
                 info!(profile = name, "profile already absent");
                 Ok(())
             }
@@ -135,7 +139,7 @@ impl BiGameDaemon {
         #[zbus(header)] hdr: zbus::message::Header<'_>,
     ) -> Result<(), zbus::fdo::Error> {
         self.authorize(&hdr, actions::WRITE_CONFIG).await?;
-        let _write = self.writes.lock().await;
+        let mut write = self.writes.lock().await;
         validate::config_payload(config_payload).map_err(invalid)?;
 
         let path = Path::new(FALCOND_CONFIG);
@@ -143,23 +147,21 @@ impl BiGameDaemon {
             std::fs::create_dir_all(parent)
                 .map_err(|e| failed(&format!("create {}: {e}", parent.display())))?;
         }
-        let before = std::fs::read_to_string(path).ok();
+        let before = std::fs::read_to_string(path).unwrap_or_default();
+        let restarts = startup_settings(&before) != startup_settings(config_payload);
+        if restarts {
+            backend::before_new_settings(&self.connection)
+                .await
+                .map_err(|e| failed(&format!("record what falcond found: {e:#}")))?;
+        }
         write_atomic(path, config_payload.as_bytes(), 0o644)
             .map_err(|e| failed(&format!("write falcond config: {e:#}")))?;
 
         info!(path = FALCOND_CONFIG, "falcond configuration written");
-        if startup_settings(before.as_deref().unwrap_or_default())
-            == startup_settings(config_payload)
-        {
-            backend::reload(&self.connection).await;
-        } else if backend::game_profile_active() {
-            info!(
-                "a setting falcond reads only at start-up changed while a game's profile is active; restarting it once the game ends"
-            );
-            backend::restart_when_no_game(self.connection.clone());
+        if restarts {
+            backend::apply_startup_settings(&self.connection, &self.writes, &mut write).await;
         } else {
-            info!("a setting falcond reads only at start-up changed; restarting it");
-            backend::restart_if_running(&self.connection).await;
+            backend::reload(&self.connection).await;
         }
         Ok(())
     }
@@ -273,8 +275,8 @@ impl BiGameDaemon {
         #[zbus(header)] hdr: zbus::message::Header<'_>,
     ) -> Result<bool, zbus::fdo::Error> {
         self.authorize(&hdr, actions::CONTROL_BACKEND).await?;
-        let _write = self.writes.lock().await;
-        backend::release(&self.connection)
+        let mut held = self.writes.lock().await;
+        backend::release(&self.connection, &mut held)
             .await
             .map(|record| record.is_some())
             .map_err(|e| failed(&format!("{e:#}")))
@@ -304,7 +306,8 @@ fn failed(reason: &str) -> zbus::fdo::Error {
 ///
 /// A reader — falcond, in every case here — must never observe a partially
 /// written configuration, and a crash mid-write must not truncate the file that
-/// was already there. The temp file is new and unique (`O_EXCL`, never through
+/// was already there. Not synced: Turbo would wait seconds for a disk busy
+/// with a download. The temp file is new and unique (`O_EXCL`, never through
 /// a symlink), so nothing that already exists under its name is written into.
 fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -325,19 +328,11 @@ fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {
         .mode(mode)
         .custom_flags(libc::O_NOFOLLOW)
         .open(&tmp)
-        .and_then(|mut f| {
-            f.write_all(content)?;
-            f.sync_all()
-        })
+        .and_then(|mut f| f.write_all(content))
         .and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
         return Err(e.into());
-    }
-    // The rename is durable only once the directory entry is. The file has
-    // already been replaced, so a failure here is reported, not returned.
-    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
-        warn!(dir = %dir.display(), error = %e, "could not sync the directory after a write");
     }
     Ok(())
 }
@@ -444,13 +439,17 @@ async fn main() -> Result<()> {
     // for Polkit calls, then the well-known name is requested once the object
     // is serving — a client that sees the name is guaranteed a live object.
     let connection = connection::Builder::system()?.build().await?;
+    if user_profiles::settle() {
+        backend::reload(&connection).await;
+    }
+
     connection
         .object_server()
         .at(
             "/com/biglinux/BiGameMode",
             BiGameDaemon {
                 connection: connection.clone(),
-                writes: tokio::sync::Mutex::new(()),
+                writes: Arc::default(),
             },
         )
         .await?;

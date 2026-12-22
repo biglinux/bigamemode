@@ -137,7 +137,7 @@ impl Problems {
         group.set_title(&i18n("Recommendations"));
         crate::widgets::layout::icon(&group, "starred-symbolic");
         group.set_description(Some(&i18n(
-            "What would help this machine and its games, what is already fine, and what this hardware cannot do. Nothing is applied from here: commands are copied, never run, and a setting is changed only on its own page.",
+            "What would help this machine and its games. To use a command, copy it, paste it into a terminal and press Enter: Big Game Mode never runs it for you.",
         )));
         let copy_all = gtk4::Button::builder()
             .icon_name("edit-copy-symbolic")
@@ -229,7 +229,7 @@ impl Problems {
         for w in self.runtime_rows.borrow_mut().drain(..) {
             self.group.remove(&w);
         }
-        let game = snap.game.is_some();
+        let game = snap.standing.game.is_some();
         let mut findings: Vec<Finding> = Vec::new();
         let mut add =
             |state: State, title: &str, detail: String, command: Option<&str>, go: Option<Go>| {
@@ -252,7 +252,7 @@ impl Problems {
         add(
             snap.turbo_state(),
             &i18n("Turbo"),
-            match (snap.turbo_state(), &snap.backend_failure) {
+            match (snap.turbo_state(), snap.standing.service.failure()) {
                 // The cause systemd gives, explained: an illegal instruction
                 // is a package built for a newer CPU, which turning Turbo off
                 // and on again only repeats.
@@ -596,7 +596,7 @@ pub fn measure_group() -> adw::PreferencesGroup {
     group.add(&problem_row(
         &i18n("Whether Turbo makes a game faster here"),
         &i18n(
-            "No setting is called faster without measuring it. Measure the difference, in a game's menu in Games, runs the game with and without Turbo, alternating, and calls a change an improvement only when it beats the variation.",
+            "No setting is called faster without measuring it. Measure in this game, in a game's menu in Games, runs the game with and without Turbo, alternating, and calls a change an improvement only when it beats the variation.",
         ),
         Class::Measure,
         None,

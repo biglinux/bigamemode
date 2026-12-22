@@ -2,18 +2,87 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
+use crate::falcond_compat::Build;
 use crate::text::N_;
 
 /// Default system profiles directory.
 pub const SYSTEM_PROFILES_DIR: &str = "/usr/share/falcond/profiles";
 
-/// User override profiles directory.
-pub const USER_PROFILES_DIR: &str = "/usr/share/falcond/profiles/user";
+/// The directories falcond's packages read user profiles from. Which one is
+/// built into falcond ([`user_dir`]).
+pub const USER_PROFILES_DIRS: [&str; 2] = [
+    "/etc/falcond/profiles/user",
+    "/usr/share/falcond/profiles/user",
+];
+
+/// The directory the installed falcond reads user profiles from. Without
+/// falcond, or with one that names none of [`USER_PROFILES_DIRS`], a plain
+/// falcond build's.
+#[must_use]
+pub fn user_dir() -> &'static Path {
+    let [_, plain] = USER_PROFILES_DIRS;
+    named_user_dir().unwrap_or(Path::new(plain))
+}
+
+/// The one of [`USER_PROFILES_DIRS`] the installed falcond names, if any.
+fn named_user_dir() -> Option<&'static Path> {
+    static KNOWN: Mutex<Option<(Build, &str)>> = Mutex::new(None);
+    let binary = Path::new(crate::falcond_compat::BINARY);
+    let build = Build::of(binary)?;
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((of, dir)) = &*known
+        && *of == build
+    {
+        return Some(Path::new(*dir));
+    }
+    let Some(dir) = crate::falcond_compat::named_directory(binary, &USER_PROFILES_DIRS) else {
+        tracing::warn!("falcond names no known user profile directory");
+        return None;
+    };
+    *known = Some((build, dir));
+    Some(Path::new(dir))
+}
+
+/// The user profiles in a directory the installed falcond does not read:
+/// written for another falcond build, and never applied. None while it is not
+/// known which one it reads.
+#[must_use]
+pub fn unread() -> Vec<PathBuf> {
+    named_user_dir().map_or_else(Vec::new, |read| {
+        unread_in(&USER_PROFILES_DIRS.map(Path::new), read)
+    })
+}
+
+/// Have the helper started when there are [`unread`] profiles: it moves
+/// them as it starts.
+///
+/// # Errors
+/// Returns an error if the helper cannot be reached.
+pub fn settle_unread() -> Result<()> {
+    if unread().is_empty() {
+        return Ok(());
+    }
+    crate::dbus_client::daemon_proxy_blocking()?.ping()?;
+    Ok(())
+}
+
+fn unread_in(dirs: &[&Path], read: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = dirs
+        .iter()
+        .filter(|d| **d != read)
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flat_map(|entries| entries.flatten().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "conf"))
+        .collect();
+    found.sort();
+    found
+}
 
 /// A falcond game profile.
 ///
@@ -286,10 +355,7 @@ pub fn beyond_falcond_limit(refs: &[ProfileRef]) -> usize {
 /// lays the user's over the shipped one.
 #[must_use]
 pub fn index() -> Vec<ProfileRef> {
-    index_in(&[
-        (Path::new(USER_PROFILES_DIR), false),
-        (Path::new(SYSTEM_PROFILES_DIR), true),
-    ])
+    index_in(&[(user_dir(), false), (Path::new(SYSTEM_PROFILES_DIR), true)])
 }
 
 /// [`index`] over `dirs`, each with whether it holds shipped profiles.
@@ -691,7 +757,7 @@ fn resolve_path(name: &str) -> PathBuf {
 }
 
 fn user_path(name: &str) -> PathBuf {
-    Path::new(USER_PROFILES_DIR).join(format!("{name}.conf"))
+    user_dir().join(format!("{name}.conf"))
 }
 
 fn system_path(name: &str) -> PathBuf {

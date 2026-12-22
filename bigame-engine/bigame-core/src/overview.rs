@@ -11,11 +11,10 @@
 //! Collecting reads `/proc`, sysfs, one D-Bus property and a few files: a few
 //! milliseconds, off the main thread.
 
-use std::path::PathBuf;
-
 use crate::capabilities::{self, SchedExtCaps, Support};
 use crate::running::{GameIdentity, InGame};
-use crate::status::FalcondStatus;
+use crate::standing::{AppliedProfile, Service, Standing};
+use crate::turbo::WithoutFalcond;
 
 /// The one state vocabulary for everything the pages show. Each state has a
 /// meaning of its own; two states are never the same word for different
@@ -77,147 +76,6 @@ pub fn feature_state(
         (true, true, true, Some(false)) => State::NotDetected,
         (true, true, true, None) => State::Configured,
     }
-}
-
-/// How the machine stands, in one line at the top of the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Headline {
-    /// Turbo is off: nothing is optimized.
-    TurboOff,
-    /// Turbo is on and no game runs.
-    ReadyWaiting,
-    /// Turbo is on and a game runs under falcond's profile.
-    Optimizing,
-    /// Turbo is on, a game runs, and falcond reports no profile for it.
-    GameWithoutProfile,
-    /// falcond's service is on but its status cannot be read.
-    FalcondSilent,
-    /// falcond's service failed.
-    FalcondFailed,
-    /// Turbo's state could not be read (systemd did not answer).
-    TurboUnreadable,
-    /// A game runs whose own profile falcond has, and falcond is not
-    /// applying it ([`ProfileNotApplied`]).
-    ProfileNotApplied,
-}
-
-/// The headline from Turbo, falcond and the game.
-#[must_use]
-pub fn headline(
-    turbo_on: bool,
-    unit_failed: bool,
-    falcond: Option<&FalcondStatus>,
-    game: bool,
-) -> Headline {
-    if unit_failed {
-        return Headline::FalcondFailed;
-    }
-    if !turbo_on {
-        return Headline::TurboOff;
-    }
-    let Some(st) = falcond else {
-        return Headline::FalcondSilent;
-    };
-    if !game {
-        return Headline::ReadyWaiting;
-    }
-    if st
-        .active_profile
-        .as_deref()
-        .is_some_and(|p| !p.is_empty() && p != "None")
-    {
-        Headline::Optimizing
-    } else {
-        Headline::GameWithoutProfile
-    }
-}
-
-/// falcond's active profile, explained: falcond's generic `Proton` profile
-/// is what a Proton game without a profile of its own gets, and the name
-/// alone reads as if it were the game's.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum AppliedProfile {
-    /// No profile is active.
-    #[default]
-    None,
-    /// A profile written for this process.
-    Own {
-        /// The profile's name (the process name).
-        name: String,
-        /// Where the file is, when it was found.
-        path: Option<PathBuf>,
-        /// The user's own, as opposed to one falcond ships.
-        user: bool,
-    },
-    /// falcond's generic profile for Proton games.
-    GenericProton,
-    /// A profile falcond reports under a name no file explains.
-    Other(String),
-}
-
-/// Classify falcond's `ACTIVE_PROFILE`.
-#[must_use]
-pub fn applied_profile(
-    active: Option<&str>,
-    matched: Option<&crate::running::ProfileMatch>,
-) -> AppliedProfile {
-    match active {
-        None | Some("" | "None") => AppliedProfile::None,
-        Some("Proton") => AppliedProfile::GenericProton,
-        Some(name) => match matched {
-            Some(m) if m.name == name => AppliedProfile::Own {
-                name: name.to_owned(),
-                path: Some(m.path.clone()),
-                user: m.user,
-            },
-            _ => AppliedProfile::Other(name.to_owned()),
-        },
-    }
-}
-
-/// The running game's own falcond profile, which falcond is not applying.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProfileNotApplied {
-    /// The profile's name (the game's process name).
-    pub name: String,
-    /// What the game's main thread renamed itself to (`GameThread`), when
-    /// the name no longer looks like the executable's.
-    pub renamed_to: Option<String>,
-    /// Whether the installed falcond is one that never looks at such a
-    /// process: before 2.0.3 it inspects a process only when its thread
-    /// name starts with `wine`, holds `.exe`, is cut at 15 characters or is
-    /// a profile's name (`couldMatch`, fixed upstream in 2d9b455).
-    pub falcond_misses_renamed: bool,
-}
-
-/// What a game's main thread is called, when that is no longer its
-/// executable's name: the kernel keeps 15 characters of it
-/// (`Cyberpunk2077.e`), and Wine names it after the program or the
-/// preloader; a game's engine can rename it (`REDengine`: `GameThread`).
-#[must_use]
-pub fn renamed_main_thread(comm: &str, process_name: &str) -> Option<String> {
-    let comm = comm.trim();
-    let lower = comm.to_ascii_lowercase();
-    let looks_like_exe = comm.is_empty()
-        || process_name.to_ascii_lowercase().starts_with(&lower)
-        || lower.contains(".exe")
-        || lower.starts_with("wine");
-    (!looks_like_exe).then(|| comm.to_owned())
-}
-
-/// Whether falcond `version` (`2.0.2-2`) predates the 2.0.3 fix that makes
-/// it look at processes whose main thread renamed itself.
-#[must_use]
-pub fn falcond_misses_renamed(version: &str) -> bool {
-    let numbers: Vec<u32> = version
-        .split(['-', '+'])
-        .next()
-        .unwrap_or_default()
-        .split('.')
-        .map_while(|n| n.parse().ok())
-        .collect();
-    matches!(numbers.as_slice(), [2, 0, patch, ..] if *patch < 3)
-        || numbers.first().is_some_and(|major| *major < 2)
 }
 
 /// The sched-ext scheduler: what can be switched, what was asked, what runs.
@@ -326,31 +184,14 @@ pub struct Lsfg {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
-    /// Turbo, as falcond's unit state says.
-    pub turbo_on: bool,
-    /// systemd could not be asked (no system bus): `turbo_on` is a guess and
-    /// nothing may be said from it.
-    pub turbo_unreadable: bool,
-    /// falcond's unit failed (systemd `failed`).
-    pub unit_failed: bool,
-    /// Why falcond's service last failed, when it did and systemd says why.
-    pub backend_failure: Option<crate::systemd::Failure>,
-    /// falcond is installed.
-    pub falcond_installed: bool,
-    /// falcond's status, when its file is there and trusted.
-    pub falcond: Option<FalcondStatus>,
-    /// The profile falcond applied, explained.
-    pub profile: AppliedProfile,
-    /// The game's own profile, when falcond has one and is not applying it.
-    pub profile_not_applied: Option<ProfileNotApplied>,
+    /// Turbo, falcond and the running game.
+    pub standing: Standing,
     /// power-profiles-daemon's active profile.
     pub power_profile: Option<String>,
     /// The scheduler.
     pub scheduler: Scheduler,
     /// 3D V-Cache.
     pub vcache: VCache,
-    /// The running game.
-    pub game: Option<GameIdentity>,
     /// What the running game really has.
     pub in_game: Option<InGame>,
     /// `WINE_FULLSCREEN_FSR` is in the running game's environment.
@@ -386,67 +227,6 @@ pub struct Snapshot {
 /// For a running Steam game, whether its profile put a Gamescope wrapper in
 /// its Steam launch options (`None` for a game Steam does not start), and
 /// whether Big Game Mode switched Wine FSR off for it there.
-/// The game's own profile, when falcond has one and, the game having
-/// settled, still applies another or none.
-fn profile_not_applied(
-    game: Option<&GameIdentity>,
-    matched: Option<&crate::running::ProfileMatch>,
-    applied: &AppliedProfile,
-) -> Option<ProfileNotApplied> {
-    let (game, matched) = (game?, matched?);
-    if matches!(applied, AppliedProfile::Own { name, .. } if *name == matched.name) {
-        return None;
-    }
-    // falcond takes a few seconds to see a new game.
-    if crate::running::running_for(game.pid).is_none_or(|secs| secs < 20) {
-        return None;
-    }
-    let comm = std::fs::read_to_string(format!("/proc/{}/comm", game.pid)).unwrap_or_default();
-    let renamed_to = renamed_main_thread(&comm, &game.process_name);
-    let falcond_misses_renamed = renamed_to.is_some()
-        && crate::health::package_version(
-            std::path::Path::new(crate::health::PACMAN_DB),
-            "falcond",
-        )
-        .is_some_and(|v| falcond_misses_renamed(&v));
-    Some(ProfileNotApplied {
-        name: matched.name.clone(),
-        renamed_to,
-        falcond_misses_renamed,
-    })
-}
-
-/// The falcond profile for a running game: under its own process name, or,
-/// for a game started by a launcher stub (Unreal's bootstrap) that runs as
-/// another executable, under the name the library gives the game — the
-/// stub's, which falcond sees running for as long as the game does.
-#[must_use]
-pub fn running_profile(game: &GameIdentity, mode: &str) -> Option<crate::running::ProfileMatch> {
-    crate::running::matching_profile(&game.process_name, mode).or_else(|| {
-        library_key(game)
-            .filter(|key| !key.eq_ignore_ascii_case(&game.process_name))
-            .and_then(|key| crate::running::matching_profile(&key, mode))
-    })
-}
-
-/// The profile key the library gives the running game, read once per game
-/// process: finding it walks every launcher's records, and a snapshot is
-/// taken every few seconds.
-fn library_key(game: &GameIdentity) -> Option<String> {
-    static CACHE: std::sync::Mutex<Option<(u32, Option<String>)>> = std::sync::Mutex::new(None);
-    let mut cache = CACHE.lock().ok()?;
-    if let Some((pid, key)) = cache.as_ref()
-        && *pid == game.pid
-    {
-        return key.clone();
-    }
-    // The running game's own file, through its Wine prefix, before its name:
-    // two library games can share a name such as `Game.exe`.
-    let key = crate::games::installed_game_for_running(game).map(|g| g.profile_key().to_owned());
-    *cache = Some((game.pid, key.clone()));
-    key
-}
-
 fn steam_launch_facts(game: Option<&GameIdentity>) -> (Option<bool>, bool) {
     let Some(g) = game else {
         return (None, false);
@@ -460,67 +240,17 @@ fn steam_launch_facts(game: Option<&GameIdentity>) -> (Option<bool>, bool) {
     )
 }
 
-/// Turbo as falcond's unit says it.
-struct TurboReading {
-    /// Turbo is on.
-    on: bool,
-    /// falcond's unit failed (systemd `failed`).
-    failed: bool,
-    /// Why, when it failed and systemd says.
-    failure: Option<crate::systemd::Failure>,
-    /// systemd could not be asked at all.
-    unreadable: bool,
-}
-
-/// Turbo from falcond's unit: whether it is on, whether the unit failed
-/// (and why), and whether systemd could not be asked at all. Without
-/// falcond, Turbo's own state (Booster only), as Home shows it.
-fn read_turbo() -> TurboReading {
-    // A build that crashed on this processor is not started again: Turbo is
-    // the Booster's, and falcond stays a failure to explain, after a reboot
-    // too, when systemd no longer says why.
-    if crate::falcond_compat::crashes_here() {
-        let state = crate::turbo::state_blocking();
-        return TurboReading {
-            on: state.as_ref().is_ok_and(|s| *s == crate::turbo::State::On),
-            failed: true,
-            failure: Some(crate::systemd::Failure::IllegalInstruction),
-            unreadable: state.is_err(),
-        };
-    }
-    let unit = crate::systemd::Reader::shared()
-        .and_then(|r| r.unit_state(crate::turbo::BACKEND_UNIT))
-        .filter(crate::systemd::UnitState::is_installed);
-    if let Some(unit) = unit {
-        return TurboReading {
-            on: unit.is_active(),
-            failed: unit.is_failed(),
-            failure: unit.is_failed().then(|| unit.failure()).flatten(),
-            unreadable: false,
-        };
-    }
-    let state = crate::turbo::state_blocking();
-    TurboReading {
-        on: state.as_ref().is_ok_and(|s| *s == crate::turbo::State::On),
-        failed: false,
-        failure: None,
-        unreadable: state.is_err(),
-    }
-}
-
 impl Snapshot {
     /// Read everything. Never fails: what cannot be read is `None`.
     #[must_use]
     pub fn collect(game: Option<GameIdentity>) -> Self {
-        let TurboReading {
-            on: turbo_on,
-            failed: unit_failed,
-            failure: backend_failure,
-            unreadable: turbo_unreadable,
-        } = read_turbo();
-        // A status file a stopped (or killed) falcond left behind still names
-        // the profile it had active: believed only while falcond runs.
-        let falcond = crate::status::live(crate::status::read(), turbo_on);
+        let standing = Standing::read(game);
+        let Standing {
+            game,
+            profile,
+            falcond,
+            ..
+        } = &standing;
         // No `Capabilities::detect` here: it runs `gamescope --help` and
         // `systemctl`, too much for a reading taken every few seconds.
         let sched_caps = SchedExtCaps::detect();
@@ -528,15 +258,10 @@ impl Snapshot {
         let video = crate::video_config::load();
 
         let in_game = game.as_ref().map(crate::running::in_game);
-        let mode = falcond.as_ref().map_or("", |s| s.profile_mode.as_str());
-        let matched = game.as_ref().and_then(|g| running_profile(g, mode));
-        let active = falcond.as_ref().and_then(|s| s.active_profile.as_deref());
-        let profile = applied_profile(active, matched.as_ref());
-        let profile_not_applied = profile_not_applied(game.as_ref(), matched.as_ref(), &profile);
 
         // What the active profile asks for; the global configuration
         // otherwise.
-        let profile_file = match &profile {
+        let profile_file = match profile {
             AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
                 crate::profiles::load(name).ok()
             }
@@ -589,13 +314,6 @@ impl Snapshot {
         let (steam_launch, wine_fsr_off_for_game) = steam_launch_facts(game.as_ref());
 
         Self {
-            turbo_on,
-            turbo_unreadable,
-            unit_failed,
-            backend_failure,
-            falcond_installed: capabilities::which("falcond").is_some(),
-            profile,
-            profile_not_applied,
             power_profile: crate::dbus::power_profile_get(),
             scheduler,
             vcache,
@@ -620,30 +338,8 @@ impl Snapshot {
             steam_launch,
             wine_fsr_off_for_game,
             video,
-            falcond,
             in_game,
-            game,
-        }
-    }
-
-    /// The headline.
-    #[must_use]
-    pub fn headline(&self) -> Headline {
-        if self.turbo_unreadable {
-            return Headline::TurboUnreadable;
-        }
-        match headline(
-            self.turbo_on,
-            self.unit_failed,
-            self.falcond.as_ref(),
-            self.game.is_some(),
-        ) {
-            Headline::Optimizing | Headline::GameWithoutProfile
-                if self.profile_not_applied.is_some() =>
-            {
-                Headline::ProfileNotApplied
-            }
-            other => other,
+            standing,
         }
     }
 
@@ -661,7 +357,7 @@ impl Snapshot {
         feature_state(
             configured,
             self.gamescope_installed,
-            self.game.is_some(),
+            self.standing.game.is_some(),
             self.in_game.as_ref().map(|g| g.gamescope),
         )
     }
@@ -673,8 +369,14 @@ impl Snapshot {
         // Graphics files (its own launch leaves it out) and one whose Steam
         // launch options carry WINE_FULLSCREEN_FSR=0 from Big Game Mode.
         let asked = self.video.upscaling.wine_fsr_enabled
-            && !(self.game.is_some() && (self.ai_graphics.is_some() || self.wine_fsr_off_for_game));
-        match feature_state(asked, true, self.game.is_some(), self.wine_fsr_in_game) {
+            && !(self.standing.game.is_some()
+                && (self.ai_graphics.is_some() || self.wine_fsr_off_for_game));
+        match feature_state(
+            asked,
+            true,
+            self.standing.game.is_some(),
+            self.wine_fsr_in_game,
+        ) {
             // The variable in the game says Wine FSR is ready, not that it
             // scales: it does only when the game picks a fullscreen mode below
             // the display's, which cannot be read from outside. Tomb Raider
@@ -690,7 +392,7 @@ impl Snapshot {
         feature_state(
             self.video.upscaling.vkbasalt_enabled,
             self.vkbasalt_installed,
-            self.game.is_some(),
+            self.standing.game.is_some(),
             self.in_game
                 .as_ref()
                 .map(|g| g.vkbasalt || g.vkbasalt_in_gamescope),
@@ -703,15 +405,15 @@ impl Snapshot {
     pub fn frame_generation_state(&self) -> State {
         // Asked for: the global switch on, and for a running game an entry
         // of its own; with no game the switch alone is the request.
-        let configured =
-            self.lsfg.global_on && (self.lsfg.game_multiplier.is_some() || self.game.is_none());
+        let configured = self.lsfg.global_on
+            && (self.lsfg.game_multiplier.is_some() || self.standing.game.is_none());
         if configured && !self.lsfg.dll_ready {
             return State::Missing;
         }
         feature_state(
             configured,
             self.lsfg.installed,
-            self.game.is_some(),
+            self.standing.game.is_some(),
             self.in_game.as_ref().map(|g| g.frame_generation.is_some()),
         )
     }
@@ -722,7 +424,7 @@ impl Snapshot {
         feature_state(
             self.mangohud_for_game != crate::mangohud::Mode::Off,
             self.mangohud_installed,
-            self.game.is_some(),
+            self.standing.game.is_some(),
             self.in_game.as_ref().map(|g| g.mangohud),
         )
     }
@@ -730,26 +432,31 @@ impl Snapshot {
     /// Turbo.
     #[must_use]
     pub fn turbo_state(&self) -> State {
-        if self.unit_failed {
-            State::Error
-        } else if self.turbo_unreadable {
-            State::NotDetected
-        } else if !self.falcond_installed {
-            State::Missing
-        } else if self.turbo_on {
-            State::Active
-        } else {
-            State::Off
+        match self.standing.service {
+            Service::Failed(_) | Service::Without(WithoutFalcond::CannotRun) => State::Error,
+            Service::Unreadable => State::NotDetected,
+            Service::Without(WithoutFalcond::NotInstalled) => State::Missing,
+            Service::Without(WithoutFalcond::Masked)
+            | Service::Stopped
+            | Service::Changing
+            | Service::Running => {
+                if self.standing.on {
+                    State::Active
+                } else {
+                    State::Off
+                }
+            }
         }
     }
 
     /// falcond as a service.
     #[must_use]
     pub fn falcond_state(&self) -> State {
-        match (self.turbo_state(), &self.falcond) {
+        match (self.turbo_state(), &self.standing.falcond) {
             (State::Error, _) => State::Error,
             (State::Missing, _) => State::Missing,
             (State::Off, _) => State::Off,
+            _ if matches!(self.standing.service, Service::Without(_)) => State::Off,
             (_, Some(_)) => State::Active,
             (_, None) => State::NotDetected,
         }
@@ -762,10 +469,10 @@ impl Snapshot {
         let Some(p) = self.power_profile.as_deref() else {
             return State::Missing;
         };
-        if !self.turbo_on && !self.turbo_unreadable {
+        if !self.standing.on && self.standing.service != Service::Unreadable {
             return State::Off;
         }
-        match (self.game.is_some(), p) {
+        match (self.standing.game.is_some(), p) {
             (true, "performance") => State::Active,
             (true, _) => State::NotDetected,
             (false, _) => State::Waiting,
@@ -806,8 +513,8 @@ impl Snapshot {
             self.turbo_state(),
             self.falcond_state(),
             self.power_state(),
-            self.scheduler.state(self.game.is_some()),
-            self.vcache.state(self.game.is_some()),
+            self.scheduler.state(self.standing.game.is_some()),
+            self.vcache.state(self.standing.game.is_some()),
             self.gamescope_state(),
             self.wine_fsr_state(),
             self.vkbasalt_state(),
@@ -881,123 +588,6 @@ mod tests {
         for s in [State::NotDetected, State::Missing, State::Error] {
             assert!(s.needs_attention(), "{s:?}");
         }
-    }
-
-    fn status(active: Option<&str>) -> FalcondStatus {
-        FalcondStatus {
-            active_profile: active.map(str::to_owned),
-            ..FalcondStatus::default()
-        }
-    }
-
-    #[test]
-    fn the_headline_follows_turbo_falcond_and_the_game() {
-        assert_eq!(headline(false, false, None, false), Headline::TurboOff);
-        assert_eq!(headline(false, false, None, true), Headline::TurboOff);
-        assert_eq!(headline(true, true, None, false), Headline::FalcondFailed);
-        assert_eq!(headline(true, false, None, false), Headline::FalcondSilent);
-        assert_eq!(
-            headline(true, false, Some(&status(None)), false),
-            Headline::ReadyWaiting
-        );
-        assert_eq!(
-            headline(true, false, Some(&status(Some("Proton"))), true),
-            Headline::Optimizing
-        );
-        assert_eq!(
-            headline(true, false, Some(&status(None)), true),
-            Headline::GameWithoutProfile
-        );
-    }
-
-    #[test]
-    fn a_main_thread_that_renamed_itself_is_told_apart() {
-        // Cyberpunk 2077 under Proton: REDengine renames its main thread.
-        assert_eq!(
-            renamed_main_thread("GameThread\n", "Cyberpunk2077.exe").as_deref(),
-            Some("GameThread")
-        );
-        // The kernel's 15 characters, Wine's own names: not renamed.
-        assert_eq!(
-            renamed_main_thread("Cyberpunk2077.e", "Cyberpunk2077.exe"),
-            None
-        );
-        assert_eq!(renamed_main_thread("SOTTR.exe", "SOTTR.exe"), None);
-        assert_eq!(renamed_main_thread("wine64-preloade", "Game.exe"), None);
-        assert_eq!(renamed_main_thread("", "Game.exe"), None);
-    }
-
-    #[test]
-    fn falcond_before_2_0_3_misses_a_renamed_game() {
-        assert!(falcond_misses_renamed("2.0.2-2"));
-        assert!(falcond_misses_renamed("1.9.0-1"));
-        assert!(!falcond_misses_renamed("2.0.3-1"));
-        assert!(!falcond_misses_renamed("2.0.14-1"));
-        assert!(!falcond_misses_renamed("2.1.0-1"));
-        assert!(!falcond_misses_renamed("3.0.0-1"));
-        assert!(
-            !falcond_misses_renamed("unknown"),
-            "no claim without a version"
-        );
-    }
-
-    #[test]
-    fn the_games_own_profile_not_applied_changes_the_headline() {
-        let mut s = Snapshot {
-            turbo_on: true,
-            falcond: Some(status(None)),
-            game: Some(crate::running::GameIdentity {
-                display_name: "Cyberpunk 2077".into(),
-                steam_app_id: Some("1091500".into()),
-                install_path: None,
-                compatdata_path: None,
-                pid: 1,
-                process_name: "Cyberpunk2077.exe".into(),
-                executable: "S:\\x\\Cyberpunk2077.exe".into(),
-                runtime: crate::running::Runtime::Proton(String::new()),
-                graphics: crate::running::Graphics::Vkd3dProton,
-                render_card: None,
-                tree: vec![],
-            }),
-            ..Snapshot::default()
-        };
-        assert_eq!(s.headline(), Headline::GameWithoutProfile);
-        s.profile_not_applied = Some(ProfileNotApplied {
-            name: "Cyberpunk2077.exe".into(),
-            renamed_to: Some("GameThread".into()),
-            falcond_misses_renamed: true,
-        });
-        assert_eq!(s.headline(), Headline::ProfileNotApplied);
-        // falcond's Proton profile in its place is not the game's either.
-        s.falcond = Some(status(Some("Proton")));
-        assert_eq!(s.headline(), Headline::ProfileNotApplied);
-    }
-
-    #[test]
-    fn falconds_proton_profile_is_explained_not_shown_as_the_games() {
-        assert_eq!(applied_profile(None, None), AppliedProfile::None);
-        assert_eq!(applied_profile(Some("None"), None), AppliedProfile::None);
-        assert_eq!(
-            applied_profile(Some("Proton"), None),
-            AppliedProfile::GenericProton
-        );
-        let m = crate::running::ProfileMatch {
-            name: "SOTTR.exe".into(),
-            path: "/usr/share/falcond/profiles/user/SOTTR.exe.conf".into(),
-            user: true,
-        };
-        assert_eq!(
-            applied_profile(Some("SOTTR.exe"), Some(&m)),
-            AppliedProfile::Own {
-                name: "SOTTR.exe".into(),
-                path: Some(m.path.clone()),
-                user: true
-            }
-        );
-        assert_eq!(
-            applied_profile(Some("Elsewhere"), Some(&m)),
-            AppliedProfile::Other("Elsewhere".into())
-        );
     }
 
     fn switchable() -> SchedExtCaps {
@@ -1111,42 +701,50 @@ mod tests {
 
     #[test]
     fn turbo_and_falcond_states_are_read_from_the_unit() {
-        let s = Snapshot {
-            turbo_on: true,
-            falcond_installed: true,
-            falcond: Some(status(None)),
+        let with = |on, service, falcond: Option<crate::status::FalcondStatus>| Snapshot {
+            standing: Standing {
+                on,
+                service,
+                falcond,
+                ..Standing::default()
+            },
             ..Snapshot::default()
         };
+        let s = with(
+            true,
+            Service::Running,
+            Some(crate::status::FalcondStatus::default()),
+        );
         assert_eq!(s.turbo_state(), State::Active);
         assert_eq!(s.falcond_state(), State::Active);
-        let s = Snapshot { falcond: None, ..s };
+        let s = with(true, Service::Running, None);
         assert_eq!(s.falcond_state(), State::NotDetected, "running, but silent");
-        let s = Snapshot {
-            unit_failed: true,
-            ..s
-        };
-        assert_eq!(s.turbo_state(), State::Error);
-        // Why it failed rides along, for the page to explain; the state is
-        // the same error.
-        let sigill = Snapshot {
-            backend_failure: Some(crate::systemd::Failure::IllegalInstruction),
-            ..s.clone()
-        };
-        assert_eq!(sigill.turbo_state(), State::Error);
-        assert_eq!(sigill.headline(), Headline::FalcondFailed);
-        let s = Snapshot {
-            falcond_installed: false,
-            unit_failed: false,
-            ..s
-        };
-        assert_eq!(s.turbo_state(), State::Missing);
-        let s = Snapshot {
-            turbo_on: false,
-            falcond_installed: true,
-            ..s
-        };
-        assert_eq!(s.turbo_state(), State::Off);
-        assert_eq!(s.falcond_state(), State::Off);
+        for (on, service, turbo, falcond) in [
+            (false, Service::Failed(None), State::Error, State::Error),
+            (
+                true,
+                Service::Without(WithoutFalcond::CannotRun),
+                State::Error,
+                State::Error,
+            ),
+            (
+                true,
+                Service::Without(WithoutFalcond::NotInstalled),
+                State::Missing,
+                State::Missing,
+            ),
+            (
+                true,
+                Service::Without(WithoutFalcond::Masked),
+                State::Active,
+                State::Off,
+            ),
+            (false, Service::Stopped, State::Off, State::Off),
+        ] {
+            let s = with(on, service, None);
+            assert_eq!(s.turbo_state(), turbo, "{:?}", s.standing.service);
+            assert_eq!(s.falcond_state(), falcond, "{:?}", s.standing.service);
+        }
     }
 
     #[test]
@@ -1187,19 +785,22 @@ mod tests {
     #[test]
     fn wine_fsr_in_the_game_is_ready_not_proven_scaling() {
         let mut s = Snapshot {
-            game: Some(crate::running::GameIdentity {
-                display_name: "Tomb Raider".into(),
-                steam_app_id: Some("203160".into()),
-                install_path: None,
-                compatdata_path: None,
-                pid: 1,
-                process_name: "TombRaider.exe".into(),
-                executable: "S:\\x\\TombRaider.exe".into(),
-                runtime: crate::running::Runtime::Proton("Proton - Experimental".into()),
-                graphics: crate::running::Graphics::Dxvk,
-                render_card: None,
-                tree: vec![],
-            }),
+            standing: Standing {
+                game: Some(crate::running::GameIdentity {
+                    display_name: "Tomb Raider".into(),
+                    steam_app_id: Some("203160".into()),
+                    install_path: None,
+                    compatdata_path: None,
+                    pid: 1,
+                    process_name: "TombRaider.exe".into(),
+                    executable: "S:\\x\\TombRaider.exe".into(),
+                    runtime: crate::running::Runtime::Proton("Proton - Experimental".into()),
+                    graphics: crate::running::Graphics::Dxvk,
+                    render_card: None,
+                    tree: vec![],
+                }),
+                ..Standing::default()
+            },
             wine_fsr_in_game: Some(true),
             ..Snapshot::default()
         };
@@ -1213,28 +814,30 @@ mod tests {
     fn an_unreadable_turbo_is_not_reported_as_off() {
         // No system bus: systemd cannot be asked. That is not Turbo off.
         let s = Snapshot {
-            turbo_unreadable: true,
-            falcond_installed: true,
+            standing: Standing {
+                service: Service::Unreadable,
+                ..Standing::default()
+            },
             power_profile: Some("performance".into()),
             ..Snapshot::default()
         };
-        assert_eq!(s.headline(), Headline::TurboUnreadable);
         assert_eq!(s.turbo_state(), State::NotDetected);
         assert_ne!(s.power_state(), State::Off);
     }
 
     #[test]
     fn the_power_profile_is_judged_only_while_a_game_runs_under_turbo() {
-        let s = Snapshot {
-            turbo_on: true,
+        let mut s = Snapshot {
+            standing: Standing {
+                on: true,
+                service: Service::Running,
+                ..Standing::default()
+            },
             power_profile: Some("balanced".into()),
             ..Snapshot::default()
         };
         assert_eq!(s.power_state(), State::Waiting);
-        let s = Snapshot {
-            turbo_on: false,
-            ..s
-        };
+        s.standing.on = false;
         assert_eq!(s.power_state(), State::Off);
         let s = Snapshot {
             power_profile: None,

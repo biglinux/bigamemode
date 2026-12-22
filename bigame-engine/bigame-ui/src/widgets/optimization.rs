@@ -170,6 +170,28 @@ pub enum Scope<'a> {
     Game(&'a str),
 }
 
+/// Says, while a game is open, that a change waits: launch settings are read as
+/// a game starts, and falcond is not restarted under a running one.
+fn while_playing() -> gtk4::Label {
+    let label = gtk4::Label::builder()
+        .label(i18n(
+            "A game is open. What you change here applies from the next time you play.",
+        ))
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["heading"])
+        .build();
+    let weak = label.downgrade();
+    crate::game_watch::subscribe(move |game| {
+        let Some(label) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        label.set_visible(game.is_some());
+        glib::ControlFlow::Continue
+    });
+    label
+}
+
 /// The card at the top of Tuning and of a profile that says whose settings
 /// these are, in the same words on both pages.
 #[must_use]
@@ -208,6 +230,7 @@ pub fn scope_banner(scope: Scope<'_>) -> adw::PreferencesGroup {
     words.set_hexpand(true);
     words.append(&heading);
     words.append(&body);
+    words.append(&while_playing());
     let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
     card.add_css_class("scope-card");
     card.append(&image);

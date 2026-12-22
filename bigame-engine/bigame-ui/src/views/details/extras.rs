@@ -846,6 +846,7 @@ pub fn report_group() -> adw::PreferencesGroup {
         .bottom_margin(12)
         .css_classes(["log-view"])
         .build();
+    view.update_property(&[gtk4::accessible::Property::Label(&i18n("Support report"))]);
 
     let scroll = gtk4::ScrolledWindow::builder()
         .child(&view)

@@ -18,7 +18,6 @@
 
 pub mod journal;
 pub mod knob;
-pub mod measure;
 pub mod plan;
 pub mod report;
 pub mod snapshot;
@@ -129,6 +128,18 @@ impl BoosterEngine {
             .ok()
             .flatten()
             .map(|record| record.applied.len())
+    }
+
+    /// The settings Booster changed and has not put back.
+    #[must_use]
+    pub fn in_force() -> Vec<Knob> {
+        let Some(record) = Self::current_journal().ok().flatten() else {
+            return Vec::new();
+        };
+        let changed = record.plan.changes.into_iter().map(|c| c.knob);
+        changed
+            .filter(|knob| record.applied.contains(&knob.id()))
+            .collect()
     }
 
     /// The journal, if it describes this boot.
@@ -315,31 +326,6 @@ impl BoosterEngine {
         Ok(report)
     }
 
-    /// Measure what this machine's Booster plan is actually worth.
-    ///
-    /// Deliberately separate from [`BoosterEngine::activate`]: measuring takes
-    /// minutes and runs a workload, and doing that because someone pressed
-    /// "Booster Mode" would be worse than not measuring. The caller supplies
-    /// the workload and asks for this explicitly.
-    ///
-    /// The machine is left as it was found, on every path including failure.
-    ///
-    /// # Errors
-    /// Returns an error if the measurement plan is unusable, if the
-    /// optimization plan is empty, or if too few runs succeeded to compare.
-    pub async fn measure<F: FnMut(measure::MeasureProgress)>(
-        &self,
-        measurement: &measure::MeasurementPlan,
-        log_dir: &std::path::Path,
-        progress: F,
-    ) -> Result<measure::Measurement> {
-        // A previous boot's record is settled first: the measurement adds to
-        // one of this boot, or writes its own.
-        Self::current_journal()?;
-        let (snapshot, plan) = self.dry_run();
-        measure::run(measurement, &plan, &snapshot, log_dir, progress).await
-    }
-
     /// Turn Booster off: restore the journalled baseline exactly.
     ///
     /// Returns the per-knob outcomes. The journal is cleared only when every
@@ -360,7 +346,10 @@ impl BoosterEngine {
 
         // Only the knobs this run actually applied are put back. Writing a
         // knob we never wrote would be a fresh change, not a restoration.
-        let outcomes = record.snapshot.restore_applied(&record.applied).await;
+        let outcomes = record
+            .snapshot
+            .restore_applied(&record.plan, &record.applied)
+            .await;
         let all_ok = outcomes.iter().all(|o| o.status.is_ok());
         if all_ok {
             Journal::clear();

@@ -27,12 +27,14 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 
 use bigame_core::hardware::Hardware;
-use bigame_core::overview::{AppliedProfile, Snapshot, State as Fact};
+use bigame_core::overview::{Snapshot, State as Fact};
 use bigame_core::running::GameIdentity;
+use bigame_core::standing::{AppliedProfile, Headline, Standing};
 use bigame_core::turbo::{self, Report, Section, Step};
 
 use bigame_core::turbo_preset;
 
+use super::optimization;
 use crate::i18n::{error_text, i18n, labelled, ni18n, tr};
 use crate::widgets::booster_button::{self, BoosterButton, State};
 use crate::widgets::launcher_notice::LauncherNotice;
@@ -45,9 +47,8 @@ use crate::widgets::turbo_presets::{Mode, PresetPicker};
 enum Event {
     /// A stage began.
     Step(Step),
-    /// The transition finished, and whether Turbo is on afterwards as
-    /// systemd says (`None` when it could not be read).
-    Done(Box<Report>, Option<bool>),
+    /// The transition finished, and how Turbo stands afterwards.
+    Done(Box<Report>, Box<Standing>),
     /// It could not start at all.
     Failed(String),
 }
@@ -122,7 +123,7 @@ pub fn build(
     let normal = gtk4::Button::builder()
         .label(i18n("Back to normal"))
         .tooltip_text(i18n(
-            "Turbo off, the choice back to Fastest, every setting as it started",
+            "Turbo off, the choice back to Performance, every setting as it started",
         ))
         .action_name("win.back-to-normal")
         .halign(gtk4::Align::Center)
@@ -160,6 +161,9 @@ pub fn build(
     home_root.append(page.widget());
 
     let turbo_on = Rc::new(Cell::new(false));
+    // What the last switch from here did not manage, while it still explains
+    // how Turbo stands.
+    let attempt: Rc<RefCell<Option<Report>>> = Rc::new(RefCell::new(None));
     // A preset is being put in force while Turbo is on: Turbo and the
     // presets wait for it.
     let switching_preset = Rc::new(Cell::new(false));
@@ -216,12 +220,11 @@ pub fn build(
     }
     {
         let presets_weak = Rc::downgrade(&presets);
-        let (button, switching, publish, card, turbo_on, notice) = (
+        let (button, switching, publish, card, notice) = (
             Rc::clone(&button),
             Rc::clone(&switching_preset),
             Rc::clone(&publish),
             card.clone(),
-            Rc::clone(&turbo_on),
             Rc::clone(&launcher_notice),
         );
         presets.connect_picked(move |preset| {
@@ -245,12 +248,11 @@ pub fn build(
             presets.set_mode(Mode::Locked);
             button.widget().set_sensitive(false);
             publish();
-            let (button, switching, publish, card, turbo_on, notice) = (
+            let (button, switching, publish, card, notice) = (
                 Rc::clone(&button),
                 Rc::clone(&switching),
                 Rc::clone(&publish),
                 card.clone(),
-                Rc::clone(&turbo_on),
                 Rc::clone(&notice),
             );
             // Quit waits for the session's environment to be in one state.
@@ -286,7 +288,7 @@ pub fn build(
                 } else {
                     Mode::Next
                 });
-                card.show(crate::game_watch::current().as_ref(), turbo_on.get());
+                card.show_again();
                 card.refresh_preset();
                 publish();
             });
@@ -311,75 +313,12 @@ pub fn build(
         });
     }
 
-    // ── Initial state, from the systems that hold it ────────────────────
     // The button is deliberately NOT focused on start-up: a focused button is
     // the target of any activation the toolkit delivers, and this one changes
     // system state. It is one Tab away.
     button.set_state(&State::Working {
         step: i18n("Reading Turbo's state"),
     });
-    {
-        let button = Rc::clone(&button);
-        let turbo_on = Rc::clone(&turbo_on);
-        let card = card.clone();
-        let notice = Rc::clone(&launcher_notice);
-        glib::spawn_future_local(async move {
-            let state = gtk4::gio::spawn_blocking(turbo::state_blocking).await;
-            let on = matches!(state, Ok(Ok(turbo::State::On)));
-            let readable = matches!(state, Ok(Ok(_)));
-            turbo_on.set(on);
-            card.turbo_readable.set(readable);
-            // A preset lives only in the running session: after a login it
-            // is set again while Turbo is on, and dropped if Turbo is off.
-            // Then a launcher opened before that is asked to reopen.
-            if readable {
-                let card = card.clone();
-                glib::spawn_future_local(async move {
-                    let _ = gio::spawn_blocking(move || {
-                        if let Err(e) = turbo_preset::resync(on) {
-                            tracing::warn!(error = %format!("{e:#}"), "could not bring the Turbo preset back");
-                        }
-                    })
-                    .await;
-                    card.refresh_preset();
-                    if on {
-                        notice.check(false);
-                    }
-                });
-            }
-            let state = if !readable {
-                // No system bus: saying "off" would be a guess.
-                State::Error {
-                    detail: i18n("Turbo's state cannot be read: systemd did not answer"),
-                }
-            } else if on {
-                State::On {
-                    detail: on_detail(crate::game_watch::current().as_ref()),
-                }
-            } else {
-                State::Off
-            };
-            button.set_state(&state);
-            booster_button::set_pulse(button.widget(), !on);
-            card.show(crate::game_watch::current().as_ref(), on);
-        });
-    }
-
-    // ── The running game ────────────────────────────────────────────────
-    {
-        let card = card.clone();
-        let button = Rc::clone(&button);
-        let turbo_on = Rc::clone(&turbo_on);
-        crate::game_watch::subscribe(move |current| {
-            card.show(current, turbo_on.get());
-            if turbo_on.get() && matches!(button.state(), State::On { .. }) {
-                button.set_state(&State::On {
-                    detail: on_detail(current),
-                });
-            }
-            glib::ControlFlow::Continue
-        });
-    }
 
     // ── Activation: the button, or `app.turbo` from the tray ────────────
     let start: Rc<dyn Fn(bool)> = {
@@ -387,6 +326,7 @@ pub fn build(
         let last = Rc::clone(&last_report);
         let show = Rc::clone(&show_report);
         let turbo_on = Rc::clone(&turbo_on);
+        let attempt = Rc::clone(&attempt);
         let card = card.clone();
         let notice = Rc::clone(&launcher_notice);
         let switching = Rc::clone(&switching_preset);
@@ -414,6 +354,7 @@ pub fn build(
             let last = Rc::clone(&last);
             let show = Rc::clone(&show);
             let turbo_on = Rc::clone(&turbo_on);
+            let attempt = Rc::clone(&attempt);
             let card = card.clone();
             let notice = Rc::clone(&notice);
             glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
@@ -442,26 +383,25 @@ pub fn build(
                                 button.set_progress(step_progress(&step));
                             }
                         }
-                        Event::Done(report, now) => {
+                        Event::Done(report, standing) => {
                             busy.borrow_mut().take();
                             let report = *report;
-                            let (state, on) = finished_state(&report, now);
-                            turbo_on.set(on);
-                            button.set_state(&state);
-                            booster_button::set_pulse(button.widget(), !on);
+                            turbo_on.set(standing.on);
+                            button.set_state(&shown(&standing, Some(&report)));
+                            booster_button::set_pulse(button.widget(), !standing.on);
+                            attempt.replace(Some(report.clone()));
                             // The session's environment changed: a launcher
                             // opened before keeps the old one.
                             notice.check(true);
-                            let failed = report.count(Section::Failed) > 0;
                             *last.borrow_mut() = Some(report);
-                            card.show(crate::game_watch::current().as_ref(), on);
+                            card.show(&standing);
                             card.refresh_preset();
                             crate::game_watch::check();
-                            // Kept in Records; opened there on its own only
-                            // when something went wrong, a clean run is
-                            // summarised on Home.
+                            crate::standing::refresh();
+                            // Kept in Records. Home stays: what went wrong
+                            // and the way to try again are here.
                             if let Some(r) = last.borrow().as_ref() {
-                                show(r, failed);
+                                show(r, false);
                             }
                             return glib::ControlFlow::Break;
                         }
@@ -476,7 +416,8 @@ pub fn build(
             });
         })
     };
-    // On switches off, off switches on. After an error, what a failed start
+    // On switches off, off switches on, and what a Turbo off left is
+    // restored again. After an error, what a failed start
     // may have left (falcond enabled, a preset, Booster changes) is switched
     // off first: an error must never be a state nothing can leave.
     let toggle: Rc<dyn Fn()> = {
@@ -488,7 +429,7 @@ pub fn build(
                 return;
             }
             if !matches!(state, State::Error { .. }) {
-                start(state.is_on());
+                start(state.is_on() || matches!(state, State::NotRestored { .. }));
                 return;
             }
             let start = Rc::clone(&start);
@@ -517,12 +458,10 @@ pub fn build(
         });
     }
 
-    // ── Turbo changed elsewhere ─────────────────────────────────────────
-    // The command-line tool, systemctl, or another session can turn falcond
-    // on or off; Home follows what systemd says rather than what it last did
-    // itself. The application's status loop reads falcond's unit every 10 s,
-    // with the window hidden too, so the tray never shows a Turbo that is no
-    // longer so; Home takes the same reading.
+    // ── Every reading of how Turbo stands ───────────────────────────────
+    // The first one, a game starting or ending, falcond applying a profile,
+    // and Turbo changed elsewhere (the command-line tool, systemctl, another
+    // session): Home follows what the system says, not what it last did.
     {
         let button = Rc::clone(&button);
         let turbo_on = Rc::clone(&turbo_on);
@@ -531,81 +470,53 @@ pub fn build(
         let notice = Rc::clone(&launcher_notice);
         let switching = Rc::clone(&switching_preset);
         let root = home_root.clone();
-        let busy = Rc::new(Cell::new(false));
         let show = Rc::clone(&show_report);
-        crate::app::follow_backend_unit(move |unit| {
-            // No reading: systemd could not be asked, and saying "off"
-            // would be a guess.
-            let Some(unit) = unit.cloned() else {
-                return;
-            };
-            if !button.state().is_interactive() || switching.get() || busy.replace(true) {
+        let known = Cell::new(false);
+        crate::standing::subscribe(move |standing| {
+            // A switch from here answers for itself when it ends.
+            if switching.get() || (known.get() && !button.state().is_interactive()) {
                 return;
             }
-            let (button, turbo_on, last, card, busy, notice, root, show) = (
-                Rc::clone(&button),
-                Rc::clone(&turbo_on),
-                Rc::clone(&last),
-                card.clone(),
-                Rc::clone(&busy),
-                Rc::clone(&notice),
-                root.clone(),
-                Rc::clone(&show),
-            );
-            glib::spawn_future_local(async move {
-                let reading = gio::spawn_blocking(move || {
-                    // A falcond that crashed on this processor is not
-                    // Turbo's state: Turbo is the Booster's then, as without
-                    // falcond, and its unit staying inactive is not Turbo
-                    // going off.
-                    let governing = turbo::backend_governs(&unit).then(|| unit.is_active());
-                    (governing, Report::load_last())
-                })
-                .await;
-                busy.set(false);
-                let Ok((governing, report)) = reading else {
-                    return;
-                };
-                let on = governing.unwrap_or_else(|| turbo_on.get());
-                let switched = on != turbo_on.get();
-                // A launcher opened again, or closed, by hand leaves the
-                // notice.
-                if root.is_mapped() {
-                    notice.recheck();
+            let headline = standing.headline();
+            // Between two states, or unreadable: what is shown stays, since
+            // neither is Turbo going off.
+            if known.get() && matches!(headline, Headline::Changing | Headline::TurboUnreadable) {
+                return;
+            }
+            let first = !known.replace(true);
+            let on = standing.on;
+            let switched = !first && on != turbo_on.get();
+            turbo_on.set(on);
+            if switched {
+                attempt.take();
+                // falcond stopped without Big Game Mode (systemctl, a crash,
+                // Settings → Hand back): what Turbo laid over the session and
+                // the machine goes too, as Turbo off does.
+                if !on {
+                    tidy_up(&root, &card);
                 }
-                // The preset's flag follows what the session holds: read
-                // while it is on screen (and when the page is shown), or
-                // when Turbo went on or off.
-                if root.is_mapped() || switched {
-                    card.refresh_preset();
-                }
-                if switched || report.as_ref().map(|r| r.at) != last.borrow().as_ref().map(|r| r.at)
+                if let Some(report) = Report::load_last()
+                    && last.borrow().as_ref().map(|r| r.at) != Some(report.at)
                 {
-                    // falcond stopped without Big Game Mode (systemctl, a
-                    // crash, Settings → Hand back): what Turbo laid over the
-                    // session and the machine goes too, as Turbo off does.
-                    if switched && !on {
-                        tidy_up(&root, &card);
-                    }
-                    turbo_on.set(on);
-                    if let Some(r) = &report {
-                        show(r, false);
-                    }
-                    *last.borrow_mut() = report;
-                    button.set_state(&if on {
-                        State::On {
-                            detail: on_detail(crate::game_watch::current().as_ref()),
-                        }
-                    } else {
-                        State::Off
-                    });
-                    booster_button::set_pulse(button.widget(), !on);
-                    card.show(crate::game_watch::current().as_ref(), on);
-                    if switched {
-                        notice.check(false);
-                    }
+                    show(&report, false);
+                    last.replace(Some(report));
                 }
-            });
+                notice.check(false);
+            }
+            if first && headline != Headline::TurboUnreadable {
+                resync_preset(on, &card, &notice);
+            }
+            let state = shown(standing, attempt.borrow().as_ref());
+            if button.state() != state {
+                button.set_state(&state);
+                booster_button::set_pulse(button.widget(), !on);
+            }
+            card.show(standing);
+            // A launcher opened again, or closed, by hand leaves the notice.
+            if root.is_mapped() {
+                notice.recheck();
+                card.refresh_preset();
+            }
         });
     }
     // The preset's flag, read again when the page is shown: the unit
@@ -640,6 +551,15 @@ pub fn build(
                 machine.set_label(&line);
                 machine.set_tooltip_text(tooltip.as_deref());
                 *hw.borrow_mut() = Some(std::sync::Arc::new(read));
+            });
+        }
+        {
+            let card = card.clone();
+            home_root.connect_root_notify(move |page| {
+                let card = card.clone();
+                if let Some(window) = page.root().and_downcast::<gtk4::Window>() {
+                    window.connect_is_active_notify(move |_| card.tick());
+                }
             });
         }
         let tick = Cell::new(0u32);
@@ -785,6 +705,7 @@ fn tidy_up(anchor: &gtk4::Box, card: &InfoCard) {
             ),
         }
         card.refresh_preset();
+        crate::standing::refresh();
     });
 }
 
@@ -815,12 +736,23 @@ impl Refresh {
     }
 }
 
-/// The button's line while Turbo is on (its accessible description).
-fn on_detail(game: Option<&GameIdentity>) -> String {
-    match game {
-        Some(g) => i18n("Optimizing %s").replace("%s", &g.display_name),
-        None => i18n("Watching for games"),
-    }
+/// A preset lives only in the running session: after a login it is set again
+/// while Turbo is on, and dropped if Turbo is off. Then a launcher opened
+/// before that is asked to reopen.
+fn resync_preset(on: bool, card: &InfoCard, notice: &Rc<LauncherNotice>) {
+    let (card, notice) = (card.clone(), Rc::clone(notice));
+    glib::spawn_future_local(async move {
+        let _ = gio::spawn_blocking(move || {
+            if let Err(e) = turbo_preset::resync(on) {
+                tracing::warn!(error = %format!("{e:#}"), "could not bring the Turbo preset back");
+            }
+        })
+        .await;
+        card.refresh_preset();
+        if on {
+            notice.check(false);
+        }
+    });
 }
 
 fn step_text(step: &Step) -> String {
@@ -844,126 +776,60 @@ fn step_progress(step: &Step) -> f64 {
     }
 }
 
-/// The button's state, and whether Turbo is on, after a transition: from
-/// the report, and from what systemd says now (`now`), which is Turbo's
-/// state whatever the report expected.
-fn finished_state(report: &Report, now: Option<bool>) -> (State, bool) {
-    let (state, on) = expected_state(report);
-    match now {
-        // falcond came up although its start reported an error.
-        Some(true) if !on => {
-            let failed = report.count(Section::Failed).max(1);
-            (
-                State::Partial {
-                    detail: ni18n(
-                        "%n did not take effect — see details",
-                        "%n did not take effect — see details",
-                        failed,
-                    ),
-                },
-                true,
-            )
-        }
-        Some(false) if on => (
-            State::Error {
-                detail: ni18n(
-                    "%n did not take effect — see details",
-                    "%n did not take effect — see details",
-                    report.count(Section::Failed).max(1),
-                ),
-            },
-            false,
-        ),
-        _ => (state, on),
-    }
-}
-
-/// [`finished_state`] from the report alone.
-fn expected_state(report: &Report) -> (State, bool) {
-    let failed = report.count(Section::Failed);
-    let backend_item = report
-        .items
-        .iter()
-        .find(|i| i.section == Section::Failed && i.kind == turbo::Kind::GameBackend);
-    let backend_failed = backend_item.is_some();
-    if !report.turned_on {
-        return if failed == 0 {
-            (State::Off, false)
-        } else {
-            (
-                State::Error {
-                    detail: i18n("Some settings could not be put back"),
-                },
-                false,
-            )
-        };
-    }
-    if backend_failed {
-        // What is wrong, when systemd said why ("falcond is not compatible
-        // with this processor"); the report holds the rest.
-        let detail = backend_item
+/// What the button shows for how Turbo stands. `attempt`, the last switch
+/// made from here, adds what the system cannot say by itself: what did not
+/// take effect, and why Turbo did not come on.
+fn shown(standing: &Standing, attempt: Option<&Report>) -> State {
+    let detail = crate::standing::line(standing);
+    let failed = attempt.map_or(0, |r| r.count(Section::Failed));
+    let not_applied = |r: &Report| {
+        r.items
+            .iter()
+            .find(|i| i.section == Section::Failed && i.kind == turbo::Kind::GameBackend)
+            // What is wrong, when systemd said why ("falcond is not compatible
+            // with this processor"); the report holds the rest.
             .and_then(|i| i.title.as_ref())
-            .map_or_else(|| i18n("Per-game optimization could not be started"), tr);
-        return (State::Error { detail }, false);
-    }
-    let state = if failed > 0 {
-        State::Partial {
+            .map_or_else(|| i18n("Per-game optimization could not be started"), tr)
+    };
+    match (standing.headline(), attempt) {
+        (Headline::TurboUnreadable | Headline::FalcondFailed, _) => State::Error { detail },
+        (Headline::RestorePending, _) => State::NotRestored { detail },
+        (_, Some(r)) if !standing.on && r.turned_on => State::Error {
+            detail: not_applied(r),
+        },
+        (_, Some(r)) if !standing.on && failed > 0 => State::NotRestored {
+            detail: crate::standing::still_to_restore(&not_restored(r)),
+        },
+        _ if !standing.on => State::Off,
+        (Headline::Partial(_), _) => State::Partial { detail },
+        (_, Some(r)) if r.turned_on && failed > 0 => State::Partial {
             detail: ni18n(
                 "%n did not take effect — see details",
                 "%n did not take effect — see details",
                 failed,
             ),
-        }
-    } else {
-        State::On {
-            detail: on_detail(crate::game_watch::current().as_ref()),
-        }
-    };
-    (state, true)
+        },
+        _ => State::On { detail },
+    }
 }
 
-/// "2 applied · 3 per game · 1 skipped · 1 conflict avoided"
-fn summary_line(report: &Report) -> String {
-    let count = |section| report.count(section);
-    [
-        (
-            Section::Verified,
-            ni18n("%n applied", "%n applied", count(Section::Verified)),
-        ),
-        (
-            Section::Restored,
-            ni18n("%n restored", "%n restored", count(Section::Restored)),
-        ),
-        (
-            Section::ManagedPerGame,
-            ni18n("%n per game", "%n per game", count(Section::ManagedPerGame)),
-        ),
-        (
-            Section::Skipped,
-            ni18n("%n skipped", "%n skipped", count(Section::Skipped)),
-        ),
-        (
-            Section::ConflictAvoided,
-            ni18n(
-                "%n conflict avoided",
-                "%n conflicts avoided",
-                count(Section::ConflictAvoided),
-            ),
-        ),
-        (
-            Section::Failed,
-            ni18n("%n failed", "%n failed", count(Section::Failed)),
-        ),
-    ]
-    .into_iter()
-    .filter(|(section, _)| count(*section) > 0)
-    .map(|(_, text)| text)
-    .collect::<Vec<_>>()
-    .join(" · ")
+/// What a Turbo off could not put back, by name.
+fn not_restored(report: &Report) -> Vec<String> {
+    report
+        .items
+        .iter()
+        .filter(|i| i.section == Section::Failed)
+        .map(|i| match (&i.title, &i.kind) {
+            (Some(title), _) => tr(title),
+            (None, turbo::Kind::Scheduler) => i18n("Scheduler"),
+            (None, _) => i.owner.clone(),
+        })
+        .collect()
 }
 
 /// Run a transition off the main thread.
 fn spawn_worker(tx: mpsc::Sender<Event>, turning_off: bool) {
+    let game = crate::game_watch::current();
     let spawned = std::thread::Builder::new()
         .name("bigame-turbo".into())
         .spawn(move || {
@@ -977,29 +843,21 @@ fn spawn_worker(tx: mpsc::Sender<Event>, turning_off: bool) {
                     return;
                 }
             };
-            runtime.block_on(async {
-                let steps = tx.clone();
-                let on_step = move |s| {
-                    let _ = steps.send(Event::Step(s));
-                };
-                let result = if turning_off {
+            let steps = tx.clone();
+            let on_step = move |s| {
+                let _ = steps.send(Event::Step(s));
+            };
+            let result = runtime.block_on(async {
+                if turning_off {
                     turbo::turn_off(on_step).await
                 } else {
                     turbo::turn_on(on_step).await
-                };
-                // Turbo's state is falcond's unit, read back, not what the
-                // transition meant to reach.
-                let now = match turbo::state().await {
-                    Ok(state) => Some(state == turbo::State::On),
-                    Err(e) => {
-                        tracing::warn!(error = %format!("{e:#}"), "Turbo's state could not be read back");
-                        None
-                    }
-                };
-                let _ = tx.send(match result {
-                    Ok(report) => Event::Done(Box::new(report), now),
-                    Err(e) => Event::Failed(error_text(&e)),
-                });
+                }
+            });
+            let _ = tx.send(match result {
+                // Read back, not what the transition meant to reach.
+                Ok(report) => Event::Done(Box::new(report), Box::new(Standing::read(game))),
+                Err(e) => Event::Failed(error_text(&e)),
             });
         });
     if let Err(e) = spawned {
@@ -1054,14 +912,13 @@ struct InfoCard {
     launcher: Rc<Cell<Option<&'static str>>>,
     flags_title: gtk4::Label,
     flags: adw::WrapBox,
-    summary: gtk4::Label,
     details: gtk4::Button,
     create: gtk4::Button,
+    /// Opens where the state is explained.
+    explain: gtk4::Button,
     open_games: gtk4::Button,
     game: Rc<RefCell<Option<GameIdentity>>>,
     turbo_on: Rc<Cell<bool>>,
-    /// Turbo's state could be read; when not, the card says nothing from it.
-    turbo_readable: Rc<Cell<bool>>,
     /// The Turbo preset the session really holds, read off the main thread
     /// ([`turbo_preset::in_session`]); the record alone outlives a login.
     preset_in_session: Rc<Cell<Option<turbo_preset::Preset>>>,
@@ -1142,8 +999,6 @@ impl InfoCard {
         flags.set_line_spacing(6);
         flags.set_align(0.5);
 
-        let summary = centred(&["caption", "dim-label"]);
-
         let details = gtk4::Button::builder()
             .label(i18n("View the Turbo report"))
             .css_classes(["flat", "home-details"])
@@ -1172,12 +1027,31 @@ impl InfoCard {
             .action_name("win.go")
             .action_target(&"games".to_variant())
             .build();
+        let explain = gtk4::Button::builder()
+            .css_classes(["pill"])
+            .visible(false)
+            .build();
+        explain.connect_clicked(|button| {
+            let shown = crate::standing::current().map(|s| s.headline());
+            let Some((_, tab)) = shown.and_then(crate::standing::explained_in) else {
+                return;
+            };
+            // Details is hidden in simple mode; Overview says it in brief.
+            let hidden = optimization::ADVANCED_TABS.contains(&tab)
+                && !crate::settings::load().advanced_mode;
+            let tab = if hidden { "overview" } else { tab };
+            let place = format!("optimization/{tab}").to_variant();
+            if let Err(e) = button.activate_action("win.go", Some(&place)) {
+                tracing::warn!(error = %e, "could not open Optimization");
+            }
+        });
         let actions = adw::WrapBox::new();
         actions.set_child_spacing(8);
         actions.set_line_spacing(6);
         actions.set_align(0.5);
         actions.set_margin_top(6);
         actions.append(&create);
+        actions.append(&explain);
         actions.append(&open_games);
         actions.append(&details);
 
@@ -1193,7 +1067,6 @@ impl InfoCard {
         body.append(&players);
         body.append(&flags_title);
         body.append(&flags);
-        body.append(&summary);
         body.append(&actions);
 
         let root = layout::panel(&i18n("Now"), "input-gaming-symbolic");
@@ -1216,13 +1089,12 @@ impl InfoCard {
             launcher: Rc::new(Cell::new(None)),
             flags_title,
             flags,
-            summary,
             details,
             create,
+            explain,
             open_games,
             game: Rc::new(RefCell::new(None)),
             turbo_on: Rc::new(Cell::new(false)),
-            turbo_readable: Rc::new(Cell::new(true)),
             preset_in_session: Rc::new(Cell::new(None)),
             fsr4_applies: Rc::new(Cell::new(None)),
             last_report,
@@ -1241,7 +1113,7 @@ impl InfoCard {
                 glib::ControlFlow::Continue
             });
         }
-        me.show(None, false);
+        me.show(&Standing::default());
         me
     }
 
@@ -1262,22 +1134,24 @@ impl InfoCard {
         self.flags_title.set_visible(!flags.is_empty());
     }
 
-    /// The report's summary line and its button.
+    /// The report's button.
     fn show_report(&self) {
-        let last = self.last_report.borrow();
-        let text = last
-            .as_ref()
-            .map(|r| labelled(&i18n("Last Turbo report"), &summary_line(r)))
-            .unwrap_or_default();
-        self.summary.set_label(&text);
-        self.summary
-            .set_visible(last.as_ref().is_some_and(|r| !summary_line(r).is_empty()));
-        self.details.set_visible(last.is_some());
+        self.details
+            .set_visible(self.last_report.borrow().is_some());
+    }
+
+    /// Show the last reading again: the preset changed.
+    fn show_again(&self) {
+        if let Some(standing) = crate::standing::current() {
+            self.show(&standing);
+        }
     }
 
     // The empty card and the game's, side by side: one reads as the other.
     #[allow(clippy::too_many_lines)]
-    fn show(&self, game: Option<&GameIdentity>, turbo_on: bool) {
+    fn show(&self, standing: &Standing) {
+        let game = standing.game.as_ref();
+        let turbo_on = standing.on;
         // The same game shown again (its graphics API found, Turbo or the
         // preset changed): its cover, name, launcher and tags stay.
         let same_game =
@@ -1285,6 +1159,11 @@ impl InfoCard {
         *self.game.borrow_mut() = game.cloned();
         self.turbo_on.set(turbo_on);
         self.show_report();
+        let explained = crate::standing::explained_in(standing.headline());
+        self.explain.set_visible(explained.is_some());
+        if let Some((label, _)) = explained {
+            self.explain.set_label(&label);
+        }
         let Some(g) = game else {
             self.cover_frame.set_visible(false);
             self.cover.set_paintable(None::<&gtk4::gdk::Paintable>);
@@ -1299,12 +1178,15 @@ impl InfoCard {
                 self.tags.remove(&child);
             }
             self.facts.set_visible(true);
+            self.name.set_label(&i18n("No game running"));
+            // Whether a game started now is optimized is said beside the
+            // Turbo button; here, where to start one.
+            self.facts.set_label(&match standing.headline() {
+                Headline::Partial(why) => crate::standing::why_partial(why),
+                _ => i18n("Start one from Steam, Heroic, Lutris, the application menu or Games."),
+            });
             if turbo_on {
                 self.icon.remove_css_class("dim-label");
-                self.name.set_label(&i18n("No game running"));
-                self.facts.set_label(&i18n(
-                    "Turbo is watching: the next game you start gets its profile as it starts. Start one from Steam, Heroic, Lutris, the application menu or Games.",
-                ));
                 let mut flags = vec![Flag::new(Fact::Active, i18n("Turbo"))];
                 if let Some(preset) = self.preset_in_session.get() {
                     flags.push(Flag::new(Fact::Active, i18n(preset.label())));
@@ -1312,13 +1194,10 @@ impl InfoCard {
                 self.set_flags(&flags);
             } else {
                 self.icon.add_css_class("dim-label");
-                self.name.set_label(&i18n("No game running"));
-                self.facts.set_label(&i18n(
-                    "Turbo is off: games run without Big Game Mode's optimizations. Turn it on, then start a game.",
-                ));
                 self.set_flags(&[Flag::new(Fact::Off, i18n("Turbo"))]);
             }
-            self.root.set_visible(self.turbo_readable.get());
+            self.root
+                .set_visible(standing.headline() != Headline::TurboUnreadable);
             return;
         };
         self.root.set_visible(true);
@@ -1445,7 +1324,7 @@ impl InfoCard {
                 Err(_) => None,
             };
             if me.preset_in_session.replace(preset) != preset && me.game.borrow().is_none() {
-                me.show(None, me.turbo_on.get());
+                me.show_again();
             }
         });
     }
@@ -1455,24 +1334,29 @@ impl InfoCard {
         let Some(g) = self.game.borrow().clone() else {
             return;
         };
-        self.running_text
-            .set_label(&match bigame_core::running::running_for(g.pid) {
-                Some(secs) => labelled(
-                    &i18n("Running"),
-                    &format!(
-                        "{:02}:{:02}:{:02}",
-                        secs / 3600,
-                        (secs / 60) % 60,
-                        secs % 60
-                    ),
+        // Behind the game nothing is read, and a clock that stopped would be
+        // wrong: then the card says only that the game runs.
+        let in_front = crate::views::details::showing(&self.root);
+        let clock = in_front
+            .then(|| bigame_core::running::running_for(g.pid))
+            .flatten();
+        self.running_text.set_label(&match clock {
+            Some(secs) => labelled(
+                &i18n("Running"),
+                &format!(
+                    "{:02}:{:02}:{:02}",
+                    secs / 3600,
+                    (secs / 60) % 60,
+                    secs % 60
                 ),
-                None => i18n("Running"),
-            });
+            ),
+            None => i18n("Running"),
+        });
         // The flags read the game's process, its install folder (the FSR 4
         // question) and the GPU: not for a card nobody sees, such as a
         // window in the tray while the game loads. The page's loop reads
         // them once it is in front again.
-        if !crate::views::details::showing(&self.root) {
+        if !in_front {
             return;
         }
         // Everything the flags say is read from the running game and the
@@ -1485,7 +1369,6 @@ impl InfoCard {
             .filter(|(pid, _)| *pid == g.pid)
             .map(|(_, a)| a);
         let turbo_on = self.turbo_on.get();
-        let turbo_readable = self.turbo_readable.get();
         glib::spawn_future_local(async move {
             let pid = g.pid;
             let Ok((snap, applies, native_fsr4)) = gio::spawn_blocking(move || {
@@ -1504,12 +1387,11 @@ impl InfoCard {
                 return;
             }
             fsr4_cache.set(Some((pid, applies)));
-            let flags = game_flags(&snap, native_fsr4, turbo_on && turbo_readable);
+            let flags = game_flags(&snap, native_fsr4, turbo_on);
             me.set_flags(&flags);
-            let offer = turbo_readable
-                && turbo_on
+            let offer = turbo_on
                 && matches!(
-                    snap.profile,
+                    snap.standing.profile,
                     AppliedProfile::None | AppliedProfile::GenericProton
                 );
             me.create.set_visible(offer);
@@ -1538,7 +1420,7 @@ fn game_flags(snap: &Snapshot, native_fsr4: Option<bool>, turbo: bool) -> Vec<Fl
     use crate::views::details::overview::{frame_generation_summary, upscaling_summary};
     let mut flags = Vec::new();
     if turbo {
-        flags.push(match &snap.profile {
+        flags.push(match &snap.standing.profile {
             AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
                 Flag::new(Fact::Active, name.clone())
             }
@@ -1727,6 +1609,7 @@ impl MiniTile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bigame_core::standing::Service;
 
     #[test]
     fn an_unnamed_processor_is_named_by_its_maker() {
@@ -1759,20 +1642,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_summary_names_only_what_happened() {
-        let r = report(&[
-            Section::Verified,
-            Section::ManagedPerGame,
-            Section::ManagedPerGame,
-            Section::Skipped,
-        ]);
-        assert_eq!(summary_line(&r), "1 applied · 2 per game · 1 skipped");
-        assert_eq!(summary_line(&report(&[])), "");
+    fn standing(on: bool) -> Standing {
+        Standing {
+            on,
+            service: if on {
+                Service::Running
+            } else {
+                Service::Stopped
+            },
+            falcond: on.then(Default::default),
+            ..Standing::default()
+        }
     }
 
-    #[test]
-    fn a_backend_that_did_not_start_is_not_reported_as_on() {
+    fn backend_failed(title: Option<&'static str>) -> Report {
         let mut r = report(&[]);
         r.items.push(turbo::Item {
             kind: turbo::Kind::GameBackend,
@@ -1780,55 +1663,87 @@ mod tests {
             owner: "falcond".into(),
             detail: "systemd reports it failed".into(),
             text: None,
-            title: None,
+            title: title.map(bigame_core::text::Text::plain),
         });
-        let (state, on) = finished_state(&r, Some(false));
-        assert!(!on);
-        assert!(matches!(state, State::Error { .. }));
+        r
+    }
+
+    #[test]
+    fn a_backend_that_did_not_start_is_not_reported_as_on() {
+        let r = backend_failed(None);
+        assert!(matches!(
+            shown(&standing(false), Some(&r)),
+            State::Error { .. }
+        ));
         // A start that reported an error but brought falcond up is on:
         // Turbo's state is the unit's.
-        let (state, on) = finished_state(&r, Some(true));
-        assert!(on);
-        assert!(matches!(state, State::Partial { .. }));
+        assert!(matches!(
+            shown(&standing(true), Some(&r)),
+            State::Partial { .. }
+        ));
     }
 
     #[test]
     fn a_falcond_that_cannot_run_here_says_why_on_home() {
         // Issue #4: the report names the cause, and Home shows it rather
         // than a generic failure.
-        let mut r = report(&[]);
-        r.items.push(turbo::Item {
-            kind: turbo::Kind::GameBackend,
-            section: Section::Failed,
-            owner: "falcond".into(),
-            detail: String::new(),
-            text: None,
-            title: Some(bigame_core::text::Text::plain(
-                "falcond is not compatible with this processor",
-            )),
-        });
-        let (state, on) = finished_state(&r, Some(false));
-        assert!(!on);
-        match state {
-            State::Error { detail } => {
-                assert_eq!(detail, "falcond is not compatible with this processor");
-            }
-            other => panic!("expected an error, got {other:?}"),
-        }
+        let why = "falcond is not compatible with this processor";
+        assert_eq!(
+            shown(&standing(false), Some(&backend_failed(Some(why)))),
+            State::Error { detail: why.into() }
+        );
     }
 
     #[test]
     fn a_partial_failure_is_on_but_says_so() {
         let r = report(&[Section::Verified, Section::Failed]);
-        let (state, on) = finished_state(&r, Some(true));
-        assert!(on);
-        assert!(matches!(state, State::Partial { .. }));
-        // systemd unreadable: the report decides.
-        assert!(finished_state(&r, None).1);
+        assert!(matches!(
+            shown(&standing(true), Some(&r)),
+            State::Partial { .. }
+        ));
         // A Turbo on that reads off afterwards is not shown on.
-        let (state, on) = finished_state(&report(&[Section::Verified]), Some(false));
-        assert!(!on);
-        assert!(matches!(state, State::Error { .. }));
+        assert!(matches!(
+            shown(&standing(false), Some(&report(&[Section::Verified]))),
+            State::Error { .. }
+        ));
+    }
+
+    #[test]
+    fn what_is_not_restored_is_named_and_can_be_tried_again() {
+        let left = Standing {
+            left: vec![bigame_core::text::Text::plain("Power profile")],
+            ..standing(false)
+        };
+        let State::NotRestored { detail } = shown(&left, None) else {
+            panic!("shown as {:?}", shown(&left, None));
+        };
+        assert!(detail.contains("Power profile"));
+        // Known only from the switch itself.
+        let mut r = report(&[]);
+        r.turned_on = false;
+        r.items.push(turbo::Item {
+            kind: turbo::Kind::Scheduler,
+            section: Section::Failed,
+            owner: "falcond".into(),
+            detail: String::new(),
+            text: None,
+            title: None,
+        });
+        assert!(matches!(
+            shown(&standing(false), Some(&r)),
+            State::NotRestored { .. }
+        ));
+        assert_eq!(shown(&standing(false), None), State::Off);
+    }
+
+    #[test]
+    fn turbo_without_falcond_is_only_partly_on() {
+        let s = Standing {
+            service: Service::Without(bigame_core::turbo::WithoutFalcond::Masked),
+            falcond: None,
+            ..standing(true)
+        };
+        assert!(matches!(shown(&s, None), State::Partial { .. }));
     }
 
     #[test]

@@ -40,6 +40,11 @@ pub enum State {
         /// What failed.
         detail: String,
     },
+    /// Off, with something Turbo changed not back yet.
+    NotRestored {
+        /// What.
+        detail: String,
+    },
     /// Turbo could not be turned on.
     Error {
         /// Why.
@@ -50,28 +55,30 @@ pub enum State {
 }
 
 impl State {
-    /// Heading shown inside the button.
-    #[must_use]
-    pub fn title(&self) -> String {
-        match self {
-            Self::Off => i18n("Turbo is OFF"),
-            Self::Working { .. } => i18n("Turning On"),
-            Self::On { .. } | Self::Partial { .. } => i18n("Turbo is ON"),
-            Self::Error { .. } => i18n("Turbo Could Not Start"),
-            Self::Restoring => i18n("Turning Off"),
-        }
-    }
-
-    /// Supporting line shown under the heading.
+    /// The line under the control: how Turbo stands.
     #[must_use]
     pub fn subtitle(&self) -> String {
         match self {
-            Self::Off => i18n("Off · Big Game Mode is not intervening in games"),
+            Self::Off => i18n("Turn Turbo on to use your games' profiles."),
             Self::Working { step } => step.clone(),
-            Self::On { detail } | Self::Partial { detail } | Self::Error { detail } => {
-                detail.clone()
-            }
+            Self::On { detail }
+            | Self::Partial { detail }
+            | Self::NotRestored { detail }
+            | Self::Error { detail } => detail.clone(),
             Self::Restoring => i18n("Putting everything back as it was"),
+        }
+    }
+
+    /// What pressing it does now, or, while it cannot be pressed, what it is
+    /// doing.
+    #[must_use]
+    pub fn action(&self) -> String {
+        match self {
+            Self::Off => i18n("Turn Turbo on"),
+            Self::On { .. } | Self::Partial { .. } => i18n("Turn Turbo off"),
+            Self::NotRestored { .. } | Self::Error { .. } => i18n("Try again"),
+            Self::Working { .. } => i18n("Turning On"),
+            Self::Restoring => i18n("Turning Off"),
         }
     }
 
@@ -81,7 +88,7 @@ impl State {
     #[must_use]
     pub fn level(&self) -> f64 {
         match self {
-            Self::Off | Self::Error { .. } => 0.0,
+            Self::Off | Self::NotRestored { .. } | Self::Error { .. } => 0.0,
             Self::Working { .. } => 0.12,
             Self::Restoring => 0.2,
             Self::On { .. } | Self::Partial { .. } => 1.0,
@@ -90,7 +97,7 @@ impl State {
 
     fn tint(&self) -> super::turbo_art::Tint {
         match self {
-            Self::Partial { .. } => super::turbo_art::Tint::Warning,
+            Self::Partial { .. } | Self::NotRestored { .. } => super::turbo_art::Tint::Warning,
             Self::Error { .. } => super::turbo_art::Tint::Error,
             _ => super::turbo_art::Tint::Spectrum,
         }
@@ -103,7 +110,7 @@ impl State {
             Self::Off => "booster-ready",
             Self::Working { .. } | Self::Restoring => "booster-working",
             Self::On { .. } => "booster-active",
-            Self::Partial { .. } => "booster-partial",
+            Self::Partial { .. } | Self::NotRestored { .. } => "booster-partial",
             Self::Error { .. } => "booster-error",
         }
     }
@@ -174,6 +181,7 @@ type Ticker = std::rc::Rc<std::cell::RefCell<Option<gtk4::TickCallbackId>>>;
 /// The Turbo Mode control.
 pub struct BoosterButton {
     button: gtk4::Button,
+    action: gtk4::Label,
     caption: gtk4::Label,
     area: gtk4::DrawingArea,
     art: std::rc::Rc<std::cell::RefCell<Art>>,
@@ -222,10 +230,16 @@ impl BoosterButton {
             });
         }
 
-        // Nothing is written on the disc: the symbol says on or off, and
-        // what is happening goes under it (`caption`).
+        // The symbol says on or off; the words under it say what a press
+        // does, and the caption below how Turbo stands.
+        let action = gtk4::Label::new(Some(&State::Off.action()));
+        action.add_css_class("booster-action");
+        action.set_halign(gtk4::Align::Center);
+        let face = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        face.append(&area);
+        face.append(&action);
         let button = gtk4::Button::builder()
-            .child(&area)
+            .child(&face)
             .halign(gtk4::Align::Center)
             .valign(gtk4::Align::Center)
             .css_classes(["booster-button", "booster-ready"])
@@ -256,12 +270,13 @@ impl BoosterButton {
 
         // Screen readers announce the state, not just the word "button".
         button.update_property(&[
-            gtk4::accessible::Property::Label(&State::Off.title()),
+            gtk4::accessible::Property::Label(&State::Off.action()),
             gtk4::accessible::Property::Description(&State::Off.subtitle()),
         ]);
 
         Rc::new(Self {
             button,
+            action,
             caption,
             area,
             art,
@@ -298,23 +313,13 @@ impl BoosterButton {
         }
         self.button.add_css_class(state.css_class());
 
-        let title = state.title();
-        let subtitle = state.subtitle();
         // Always a line in words: the disc's glow alone says nothing to
         // someone who cannot tell its colours apart, or does not know them.
-        let caption = match state {
-            State::Off => Some(format!(
-                "{title} · {}",
-                i18n("Games run normally. Press to make them faster.")
-            )),
-            State::On { detail } => Some(format!("{title} · {detail}")),
-            State::Working { step } => Some(step.clone()),
-            State::Restoring => Some(subtitle.clone()),
-            State::Partial { detail } | State::Error { detail } => Some(detail.clone()),
-        };
-        self.caption.set_visible(caption.is_some());
-        self.caption
-            .set_label(caption.as_deref().unwrap_or_default());
+        let subtitle = state.subtitle();
+        let action = state.action();
+        self.caption.set_visible(!subtitle.is_empty());
+        self.caption.set_label(&subtitle);
+        self.action.set_label(&action);
         self.button.set_sensitive(state.is_interactive());
 
         {
@@ -327,7 +332,7 @@ impl BoosterButton {
         wake(&self.area, &self.art, &self.ticker);
 
         self.button.update_property(&[
-            gtk4::accessible::Property::Label(&title),
+            gtk4::accessible::Property::Label(&action),
             gtk4::accessible::Property::Description(&subtitle),
         ]);
 
@@ -477,6 +482,9 @@ mod tests {
             State::Partial {
                 detail: "1 thing failed".into(),
             },
+            State::NotRestored {
+                detail: "Power profile".into(),
+            },
             State::Error {
                 detail: "daemon unreachable".into(),
             },
@@ -498,6 +506,7 @@ mod tests {
         assert!(State::On { detail: "x".into() }.is_on());
         assert!(State::Partial { detail: "x".into() }.is_on());
         assert!(!State::Off.is_on());
+        assert!(!State::NotRestored { detail: "x".into() }.is_on());
         assert!(!State::Error { detail: "x".into() }.is_on());
     }
 
@@ -505,7 +514,7 @@ mod tests {
     fn every_state_has_text_and_a_tracked_class() {
         let classes = State::all_css_classes();
         for state in all() {
-            assert!(!state.title().is_empty(), "{state:?} has no title");
+            assert!(!state.action().is_empty(), "{state:?} has no action");
             assert!(!state.subtitle().is_empty(), "{state:?} has no subtitle");
             assert!(classes.contains(&state.css_class()), "{state:?}");
         }

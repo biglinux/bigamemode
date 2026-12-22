@@ -144,6 +144,11 @@ pub struct Comparison {
     /// *means* anything is what the verdict says. Reports must not quote this
     /// without the verdict beside it.
     pub delta_pct: f64,
+    /// The 95 % confidence interval of the difference of the means, in the
+    /// metric's unit. `None` with fewer than two runs in an arm, and in
+    /// results saved before it was recorded.
+    #[serde(default)]
+    pub ci95: Option<(f64, f64)>,
     pub verdict: Verdict,
     /// Why the verdict came out as it did, in words.
     pub rationale: String,
@@ -162,6 +167,7 @@ impl Comparison {
 
         let (verdict, rationale) = Self::judge(&baseline, &candidate, delta_pct);
         Self {
+            ci95: difference_ci95(&baseline, &candidate),
             metric,
             baseline,
             candidate,
@@ -248,11 +254,26 @@ impl Comparison {
     }
 }
 
-/// Welch's t statistic for two samples of unequal variance.
-fn welch_t(a: &ArmSummary, b: &ArmSummary) -> f64 {
+/// Standard error of the difference of two means.
+fn standard_error(a: &ArmSummary, b: &ArmSummary) -> f64 {
     #[allow(clippy::cast_precision_loss)]
     let (na, nb) = (a.runs.len() as f64, b.runs.len() as f64);
-    let se = (a.stddev.powi(2) / na + b.stddev.powi(2) / nb).sqrt();
+    (a.stddev.powi(2) / na + b.stddev.powi(2) / nb).sqrt()
+}
+
+/// Welch's 95 % confidence interval of `b`'s mean minus `a`'s.
+fn difference_ci95(a: &ArmSummary, b: &ArmSummary) -> Option<(f64, f64)> {
+    if a.runs.len() < 2 || b.runs.len() < 2 {
+        return None;
+    }
+    let difference = b.mean - a.mean;
+    let margin = t_critical_95(welch_df(a, b)) * standard_error(a, b);
+    Some((difference - margin, difference + margin))
+}
+
+/// Welch's t statistic for two samples of unequal variance.
+fn welch_t(a: &ArmSummary, b: &ArmSummary) -> f64 {
+    let se = standard_error(a, b);
     if se < f64::EPSILON {
         // Identical, zero-variance samples: no difference to detect. A nonzero
         // difference with zero variance is treated as decisive.
@@ -384,6 +405,23 @@ mod tests {
         assert_eq!(c.verdict, Verdict::Regression);
         assert!(c.delta_pct < 0.0);
         assert!(c.rationale.contains("slower"));
+    }
+
+    /// By hand: means 400 and 520, standard deviations 2 and 2, standard
+    /// error sqrt(4/3 + 4/3) = 1.633, 4 degrees of freedom, t = 2.776.
+    #[test]
+    fn the_interval_of_the_difference_is_welchs() {
+        let c = Comparison::new(
+            "avg_fps",
+            arm("off", &[400.0, 402.0, 398.0]),
+            arm("on", &[520.0, 522.0, 518.0]),
+        );
+        let (low, high) = c.ci95.unwrap();
+        assert!((low - 115.467).abs() < 1e-3, "{low}");
+        assert!((high - 124.533).abs() < 1e-3, "{high}");
+
+        let one = Comparison::new("avg_fps", arm("off", &[400.0]), arm("on", &[520.0, 522.0]));
+        assert_eq!(one.ci95, None);
     }
 
     #[test]

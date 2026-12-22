@@ -114,6 +114,18 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// The metric it is about.
+    #[must_use]
+    pub fn metric(&self) -> Option<&str> {
+        match self {
+            Self::NotMeasured => None,
+            Self::Improved { metric, .. }
+            | Self::NoChange { metric }
+            | Self::Inconclusive { metric }
+            | Self::Regressed { metric, .. } => Some(metric),
+        }
+    }
+
     /// Text safe to show a user. Never invents a number.
     #[must_use]
     pub fn describe_text(&self) -> Text {

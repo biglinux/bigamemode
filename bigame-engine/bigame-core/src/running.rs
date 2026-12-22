@@ -808,7 +808,7 @@ pub fn known_native_games() -> HashMap<String, String> {
 fn profile_names() -> Vec<String> {
     let mut profiles = Vec::new();
     let base = Path::new(crate::profiles::SYSTEM_PROFILES_DIR);
-    for dir in [base.to_path_buf(), base.join("user")] {
+    for dir in [base, crate::profiles::user_dir()] {
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let Ok(content) = std::fs::read_to_string(entry.path()) else {
                 continue;
@@ -1664,7 +1664,7 @@ pub struct ProfileMatch {
     pub name: String,
     /// The file it came from.
     pub path: PathBuf,
-    /// Whether it is a user profile (`profiles/user/`).
+    /// Whether it is a user profile.
     pub user: bool,
 }
 
@@ -1681,19 +1681,21 @@ pub fn profile_name_field(content: &str) -> Option<String> {
 /// The profile falcond would apply to `process_name`, other than its generic
 /// Proton fallback.
 ///
-/// Looks where falcond looks — the directory for the configured profile
-/// mode, then `user/` — and matches the `name` field, not the file name, the
-/// way falcond does: exactly, then case-insensitively.
+/// Looks where falcond looks (the directory for the configured profile mode,
+/// then the user's) and matches the `name` field, not the file name, the way
+/// falcond does: exactly, then case-insensitively.
 #[must_use]
 pub fn matching_profile(process_name: &str, profile_mode: &str) -> Option<ProfileMatch> {
     matching_profile_in(
         Path::new(crate::profiles::SYSTEM_PROFILES_DIR),
+        crate::profiles::user_dir(),
         process_name,
         profile_mode,
     )
 }
 
-/// [`matching_profile`] among the profiles under `base`.
+/// [`matching_profile`] among the shipped profiles under `base` and the
+/// user's in `user_dir`.
 ///
 /// falcond loads the mode's profiles, then lets each user profile override
 /// the one of the same name, compared without regard to case, and matches a
@@ -1702,6 +1704,7 @@ pub fn matching_profile(process_name: &str, profile_mode: &str) -> Option<Profil
 /// in effect — over a system one, or as its own.
 fn matching_profile_in(
     base: &Path,
+    user_dir: &Path,
     process_name: &str,
     profile_mode: &str,
 ) -> Option<ProfileMatch> {
@@ -1710,8 +1713,8 @@ fn matching_profile_in(
         _ => base.to_path_buf(),
     };
     let mut candidates = Vec::new();
-    for (dir, user) in [(mode_dir, false), (base.join("user"), true)] {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+    for (dir, user) in [(mode_dir.as_path(), false), (user_dir, true)] {
+        let Ok(entries) = std::fs::read_dir(dir) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -2998,16 +3001,19 @@ mod tests {
         std::fs::write(base.join("user/mine.conf"), "name = \"game.exe\"\n").unwrap();
         std::fs::write(base.join("proton.conf"), "name = \"proton\"\n").unwrap();
         std::fs::write(base.join("other.conf"), "name = \"Other.exe\"\n").unwrap();
-        let found = matching_profile_in(&base, "Game.exe", "default").unwrap();
+        let found = matching_profile_in(&base, &base.join("user"), "Game.exe", "default").unwrap();
         assert!(found.user, "the user's file overrides falcond's: {found:?}");
         assert_eq!(found.path, base.join("user/mine.conf"));
         assert_eq!(
-            matching_profile_in(&base, "OTHER.EXE", "default")
+            matching_profile_in(&base, &base.join("user"), "OTHER.EXE", "default")
                 .unwrap()
                 .name,
             "Other.exe"
         );
-        assert_eq!(matching_profile_in(&base, "Proton", "default"), None);
+        assert_eq!(
+            matching_profile_in(&base, &base.join("user"), "Proton", "default"),
+            None
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 

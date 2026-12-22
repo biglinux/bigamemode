@@ -139,6 +139,77 @@ impl LaunchPlan {
         )
     }
 
+    /// The plan to start `command` with the profile and launch settings kept
+    /// for `process`. `None` for an empty command.
+    #[must_use]
+    pub fn for_process(command: &[String], process: &str) -> Option<Self> {
+        let (program, args) = command.split_first()?;
+        let profile = crate::profiles::load(process).ok();
+        let mode = profile
+            .as_ref()
+            .map_or(gamescope::Mode::Auto, |p| p.gamescope_mode);
+        let own = profile.and_then(|p| p.gamescope);
+        Some(Self::build_for_game(
+            program,
+            args,
+            process,
+            &crate::video_config::load(),
+            own.as_ref(),
+            mode,
+        ))
+    }
+
+    /// The same launch with `MangoHud` logging every frame time to `folder`,
+    /// for `duration_s` seconds from `start_delay_s` seconds after the start.
+    /// A cap `MangoHud` holds in this launch stays.
+    ///
+    /// # Errors
+    /// Returns an error when the logging configuration cannot be written.
+    pub fn logging_to(
+        mut self,
+        folder: &std::path::Path,
+        duration_s: u32,
+        start_delay_s: u32,
+    ) -> Result<Self> {
+        // The variable would replace the file that asks for the log.
+        let options = self.env.remove("MANGOHUD_CONFIG").unwrap_or_default();
+        self.unset.push("MANGOHUD_CONFIG".to_owned());
+        let limit = self.mangohud_fps_limit.take().or_else(|| {
+            options
+                .split(',')
+                .find_map(|o| o.trim().strip_prefix("fps_limit=")?.parse().ok())
+        });
+        let config = folder.join("mangohud.conf");
+        let text = crate::benchmark::mangohud_config(
+            folder,
+            duration_s,
+            start_delay_s,
+            limit.unwrap_or(0),
+        );
+        std::fs::write(&config, text).with_context(|| format!("write {}", config.display()))?;
+        self.wrap_in_mangohud();
+        self.env.insert("MANGOHUD".into(), "1".into());
+        self.env.insert(
+            "MANGOHUD_CONFIGFILE".into(),
+            config.to_string_lossy().into_owned(),
+        );
+        Ok(self)
+    }
+
+    /// Put `MangoHud`'s wrapper in front of the game, inside Gamescope when
+    /// there is one: its Vulkan layer alone does not reach an OpenGL game.
+    fn wrap_in_mangohud(&mut self) {
+        if self.program == "mangohud" || self.args.iter().any(|a| a == "mangohud") {
+            return;
+        }
+        if let Some(sep) = self.args.iter().position(|a| a == "--") {
+            self.args.insert(sep + 1, "mangohud".into());
+        } else {
+            self.args
+                .insert(0, std::mem::replace(&mut self.program, "mangohud".into()));
+        }
+    }
+
     /// A plan on a given machine rather than this one, with no per-game
     /// Gamescope choice.
     #[cfg(test)]
@@ -427,15 +498,7 @@ impl LaunchPlan {
         mangohud: crate::mangohud::Mode,
         inherited: &HashMap<String, String>,
     ) {
-        let wrapped = self.program == "mangohud" || self.args.iter().any(|a| a == "mangohud");
-        if !wrapped {
-            if let Some(sep) = self.args.iter().position(|a| a == "--") {
-                self.args.insert(sep + 1, "mangohud".into());
-            } else {
-                self.args
-                    .insert(0, std::mem::replace(&mut self.program, "mangohud".into()));
-            }
-        }
+        self.wrap_in_mangohud();
         if mangohud == crate::mangohud::Mode::Off {
             self.env.insert(
                 "MANGOHUD_CONFIG".into(),

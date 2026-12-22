@@ -28,6 +28,9 @@ pub struct PresetPicker {
     generating: std::cell::RefCell<FrameGenerators>,
     /// Told of every preset picked, by a click or by [`Self::select`].
     picked: std::cell::RefCell<Vec<Picked>>,
+    mode: std::cell::Cell<Mode>,
+    /// Another preset was picked while the game open now was running.
+    game_is_behind: std::cell::Cell<bool>,
     /// Set while the buttons are moved to show a preset, not picked.
     quiet: std::cell::Cell<bool>,
 }
@@ -109,6 +112,30 @@ fn describe(preset: Preset, machine: Option<Machine>, generating: &FrameGenerato
     text
 }
 
+/// One goal: its picture over its name.
+fn tile(preset: Preset, active: bool) -> gtk4::ToggleButton {
+    let image = gtk4::Image::from_icon_name(icon(preset));
+    image.set_pixel_size(22);
+    let label = gtk4::Label::new(Some(&i18n(preset.label())));
+    label.set_wrap(true);
+    label.set_justify(gtk4::Justification::Center);
+    label.set_max_width_chars(12);
+    label.add_css_class("heading");
+    let content = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    content.set_margin_top(6);
+    content.set_margin_bottom(6);
+    content.append(&image);
+    content.append(&label);
+    let button = gtk4::ToggleButton::builder()
+        .child(&content)
+        .css_classes(["turbo-preset"])
+        .hexpand(true)
+        .active(active)
+        .build();
+    button.update_property(&[gtk4::accessible::Property::Label(&i18n(preset.label()))]);
+    button
+}
+
 impl PresetPicker {
     /// Build it, showing the preset chosen last.
     #[must_use]
@@ -121,25 +148,7 @@ impl PresetPicker {
         let mut buttons = Vec::new();
         let mut first: Option<gtk4::ToggleButton> = None;
         for preset in turbo_preset::ALL {
-            let image = gtk4::Image::from_icon_name(icon(preset));
-            image.set_pixel_size(22);
-            let label = gtk4::Label::new(Some(&i18n(preset.label())));
-            label.set_wrap(true);
-            label.set_justify(gtk4::Justification::Center);
-            label.set_max_width_chars(12);
-            label.add_css_class("heading");
-            let content = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-            content.set_margin_top(6);
-            content.set_margin_bottom(6);
-            content.append(&image);
-            content.append(&label);
-            let button = gtk4::ToggleButton::builder()
-                .child(&content)
-                .css_classes(["turbo-preset"])
-                .hexpand(true)
-                .active(preset == chosen)
-                .build();
-            button.update_property(&[gtk4::accessible::Property::Label(&i18n(preset.label()))]);
+            let button = tile(preset, preset == chosen);
             if let Some(first) = &first {
                 button.set_group(Some(first));
             } else {
@@ -190,8 +199,23 @@ impl PresetPicker {
             machine: std::cell::Cell::new(None),
             generating: std::cell::RefCell::new(FrameGenerators::default()),
             picked: std::cell::RefCell::new(Vec::new()),
+            mode: std::cell::Cell::new(Mode::Locked),
+            game_is_behind: std::cell::Cell::new(false),
             quiet: std::cell::Cell::new(false),
         });
+        {
+            let weak = Rc::downgrade(&me);
+            crate::game_watch::subscribe(move |game| {
+                let Some(me) = weak.upgrade() else {
+                    return gtk4::glib::ControlFlow::Break;
+                };
+                if game.is_none() {
+                    me.game_is_behind.set(false);
+                    me.show_note();
+                }
+                gtk4::glib::ControlFlow::Continue
+            });
+        }
         {
             let weak = Rc::downgrade(&me);
             gtk4::glib::spawn_future_local(async move {
@@ -228,6 +252,8 @@ impl PresetPicker {
                 };
                 me.refresh();
                 if !me.quiet.get() {
+                    me.game_is_behind
+                        .set(crate::game_watch::current().is_some());
                     for f in me.picked.borrow().iter() {
                         f(preset);
                     }
@@ -288,10 +314,17 @@ impl PresetPicker {
         for (_, b) in &self.buttons {
             b.set_sensitive(mode != Mode::Locked);
         }
-        let note = match mode {
+        self.mode.set(mode);
+        self.show_note();
+    }
+
+    fn show_note(&self) {
+        let note = match self.mode.get() {
             Mode::Next => Some(i18n("Used when Turbo is switched on.")),
-            Mode::Live => Some(i18n("Close and reopen your game to see the change.")),
-            Mode::Locked => None,
+            Mode::Live if self.game_is_behind.get() => {
+                Some(i18n("Close and reopen your game to see the change."))
+            }
+            Mode::Live | Mode::Locked => None,
         };
         self.note.set_label(note.as_deref().unwrap_or_default());
         self.note.set_visible(note.is_some());

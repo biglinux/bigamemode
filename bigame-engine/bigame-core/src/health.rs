@@ -102,6 +102,84 @@ fn install(packages: &[&str]) -> Option<Fix> {
     }
 }
 
+/// `GameMode` is installed: whether it can go, given the titles of the games
+/// that call it. A game whose launch options name a program that is gone does
+/// not start, so those come first.
+fn gamemode_check(db: &Path, callers: &[String]) -> Check {
+    let packages: Vec<&str> = ["gamemode", "lib32-gamemode"]
+        .into_iter()
+        .filter(|p| package_version(db, p).is_some())
+        .collect();
+    let remove = (!packages.is_empty()).then(|| format!("sudo pacman -Rs {}", packages.join(" ")));
+    if callers.is_empty() {
+        return check(
+            N_("Feral GameMode"),
+            Status::Warning,
+            N_(
+                "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings",
+            ),
+            remove.map(Fix::Command),
+        );
+    }
+    check(
+        N_("Feral GameMode"),
+        Status::Warning,
+        Text::with(
+            N_("installed alongside falcond, and these games call it when they start: %s. Two controllers save and restore the same settings"),
+            [callers.join(", ")],
+        ),
+        Some(Fix::Advice(remove.map_or_else(
+            || Text::plain(N_("Take gamemoderun out of those games' launch options")),
+            |command| {
+                Text::with(
+                    N_("Take gamemoderun out of those games' launch options first: without it installed they do not start. Then run %s"),
+                    [command],
+                )
+            },
+        ))),
+    )
+}
+
+/// Titles of the installed games that Steam or Heroic start through
+/// `gamemoderun`. A Flatpak launcher runs its own copy, which removing the
+/// system's package does not touch.
+fn gamemode_callers() -> Vec<String> {
+    const WRAPPER: &str = "gamemoderun";
+    let steam: Vec<_> = crate::steam::users(&crate::paths::home_dir())
+        .into_iter()
+        .filter(|user| !user.flatpak())
+        .collect();
+    let mut titles: Vec<String> = crate::games::detect_all()
+        .into_iter()
+        .filter(|game| match (&game.launcher, &game.app_id) {
+            (
+                Some(
+                    launcher @ crate::games::LauncherRef::Heroic {
+                        app_name,
+                        config_dir,
+                        ..
+                    },
+                ),
+                _,
+            ) => {
+                launcher.flatpak_id().is_none()
+                    && crate::heroic_launch::calls_wrapper(config_dir, app_name, WRAPPER)
+            }
+            (None, Some(id)) if game.source == crate::games::Source::Steam => {
+                steam.iter().any(|user| {
+                    crate::steam::launch_options(&user.config, id)
+                        .is_some_and(|o| crate::steam::mentions_wrapper(&o, WRAPPER))
+                })
+            }
+            _ => false,
+        })
+        .map(|game| game.name)
+        .collect();
+    titles.sort();
+    titles.dedup();
+    titles
+}
+
 /// A value shown as it is — a version, a list of names.
 fn verbatim(value: impl Into<String>) -> Text {
     Text::raw(value)
@@ -427,8 +505,28 @@ pub fn falcond_dirs_check(dirs: &[&Path]) -> Option<Check> {
     ))
 }
 
+/// User profiles in a directory the installed falcond does not read
+/// ([`crate::profiles::unread`]). The helper moves the ones Big Game Mode
+/// can write itself; what is left was written by hand.
+fn unread_profiles_check(unread: &[std::path::PathBuf]) -> Option<Check> {
+    let first = unread.first()?;
+    Some(check(
+        N_("Game profiles"),
+        Status::Warning,
+        Text::with(
+            N_("falcond does not read the profiles in %s, so their games run without them"),
+            [first.parent().unwrap_or(first).display().to_string()],
+        ),
+        cmd(format!(
+            "sudo mv -n '{}'/*.conf '{}'/",
+            first.parent().unwrap_or(first).display(),
+            crate::profiles::user_dir().display()
+        )),
+    ))
+}
+
 /// `MangoHud` without its 32-bit build: 32-bit games (and 32-bit Vulkan in
-/// Proton) get no overlay and no capture for Measure the difference.
+/// Proton) get no overlay and no capture for Measure in this game.
 #[must_use]
 pub fn mangohud_32bit_check(mangohud: bool, lib32: &Path) -> Option<Check> {
     (mangohud && !lib32.join("mangohud/libMangoHud.so").exists()).then(|| {
@@ -478,23 +576,33 @@ pub fn vulkan_32bit(vendor: GpuVendor, lib32: &Path) -> (bool, &'static str) {
     (lib32.join(file).exists(), package)
 }
 
-/// The command that brings power-profiles-daemon back, or installs it when
-/// its unit is not there.
+/// The command that brings back the service games' power profiles go through.
 ///
-/// `BigLinux` starts the daemon from its own unit, which also picks the driver,
-/// and masks the stock one: enabling the stock unit there starts a second
-/// daemon that cannot own the bus name and fails until systemd gives up.
+/// power-profiles-daemon, tuned-ppd and tlp-pd answer the same bus name and
+/// conflict as packages, so the one that is installed is started, and `TLP`
+/// or `TuneD` alone gets its own: installing another would replace what the
+/// person chose.
+///
+/// `BigLinux` starts power-profiles-daemon from its own unit, which also picks
+/// the driver, and masks the stock one: enabling the stock unit there starts a
+/// second daemon that cannot own the bus name and fails until systemd gives up.
 #[must_use]
 pub fn power_profiles_fix(unit_dir: &Path) -> &'static str {
-    if !unit_dir.join("power-profiles-daemon.service").exists() {
-        "sudo pacman -S --needed power-profiles-daemon"
-    } else if unit_dir
-        .join("power-profiles-daemon-biglinux.service")
-        .exists()
-    {
+    let has = |unit: &str| unit_dir.join(unit).exists();
+    if has("tuned-ppd.service") {
+        "sudo systemctl enable --now tuned-ppd"
+    } else if has("tlp-pd.service") {
+        "sudo systemctl enable --now tlp-pd"
+    } else if has("power-profiles-daemon-biglinux.service") {
         "sudo systemctl enable power-profiles-daemon-biglinux && sudo systemctl restart power-profiles-daemon-biglinux"
-    } else {
+    } else if has("power-profiles-daemon.service") {
         "sudo systemctl enable --now power-profiles-daemon"
+    } else if has("tlp.service") {
+        "sudo pacman -S --needed tlp-pd && sudo systemctl enable --now tlp-pd"
+    } else if has("tuned.service") {
+        "sudo pacman -S --needed tuned-ppd && sudo systemctl enable --now tuned-ppd"
+    } else {
+        "sudo pacman -S --needed power-profiles-daemon"
     }
 }
 
@@ -640,7 +748,7 @@ pub fn cpu_throttle_check(cpu_dir: &Path) -> Option<Check> {
                 )
             },
             advice(N_(
-                "Keep the vents clear; on a laptop, measure whether Turbo helps this game (Measure the difference) before keeping it on",
+                "Keep the vents clear; on a laptop, measure whether Turbo helps this game (Measure in this game) before keeping it on",
             )),
         )
     })
@@ -654,9 +762,8 @@ pub fn cpu_throttle_check(cpu_dir: &Path) -> Option<Check> {
 pub fn collect() -> Vec<Check> {
     let hw = Hardware::detect();
     let caps = Capabilities::detect();
-    let status = crate::status::read();
-    let backend =
-        crate::systemd::Reader::shared().and_then(|r| r.unit_state(crate::turbo::BACKEND_UNIT));
+    let status = crate::status::last_written();
+    let backend = crate::turbo::read_backend();
     let db = Path::new(PACMAN_DB);
     let mut out = Vec::new();
 
@@ -664,6 +771,15 @@ pub fn collect() -> Vec<Check> {
     let version = package_version(db, "falcond");
     let v = version.as_deref().unwrap_or("?");
     out.push(match (&backend, caps.falcond_installed) {
+        (_, true) if caps.falcond_masked => check(
+            N_("falcond"),
+            Status::Warning,
+            Text::with(
+                N_("%s · blocked by an administrator (masked): no per-game performance profiles; Turbo applies only the general settings"),
+                [v],
+            ),
+            cmd("sudo systemctl unmask falcond.service"),
+        ),
         // Recorded as crashing here: not started again, so systemd no longer
         // says why after a reboot; the record does.
         (_, true) if !caps.falcond_usable => {
@@ -719,12 +835,11 @@ pub fn collect() -> Vec<Check> {
             None,
         ),
     });
-    if backend
+    if let Some(c) = backend
         .as_ref()
-        .is_some_and(crate::systemd::UnitState::is_active)
-        && let Some(c) = crate::systemd::Reader::shared()
-            .and_then(|r| r.restarts(crate::turbo::BACKEND_UNIT))
-            .and_then(restart_check)
+        .filter(|u| u.is_active())
+        .and_then(|u| u.service.as_ref())
+        .and_then(|s| restart_check(s.restarts))
     {
         out.push(c);
     }
@@ -801,8 +916,9 @@ pub fn collect() -> Vec<Check> {
     if caps.falcond_installed {
         out.extend(falcond_dirs_check(&[
             Path::new("/etc/falcond"),
-            Path::new("/usr/share/falcond/profiles/user"),
+            crate::profiles::user_dir(),
         ]));
+        out.extend(unread_profiles_check(&crate::profiles::unread()));
     }
     out.extend(mangohud_32bit_check(caps.mangohud, Path::new("/usr/lib32")));
     out.extend(lossless_dll_check());
@@ -839,14 +955,14 @@ pub fn collect() -> Vec<Check> {
 
     // GameMode
     out.push(if caps.gamemode {
+        gamemode_check(Path::new(PACMAN_DB), &gamemode_callers())
+    } else {
         check(
             N_("Feral GameMode"),
-            Status::Warning,
-            N_("installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"),
+            Status::Ok,
+            N_("not installed · no conflict with falcond"),
             None,
         )
-    } else {
-        check(N_("Feral GameMode"), Status::Ok, N_("not installed · no conflict with falcond"), None)
     });
 
     // Hybrid graphics
@@ -1048,6 +1164,40 @@ fn resizable_bar(bar: u64, vram: u64) -> Check {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gamemode_goes_only_after_the_games_that_call_it() {
+        let db = std::env::temp_dir().join(format!("bigame-gm-{}", std::process::id()));
+        for name in ["gamemode", "lib32-gamemode"] {
+            let dir = db.join(format!("{name}-1.8.2-1"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("desc"),
+                format!("%NAME%\n{name}\n\n%VERSION%\n1.8.2-1\n"),
+            )
+            .unwrap();
+        }
+
+        let free = gamemode_check(&db, &[]);
+        assert_eq!(
+            free.fix,
+            cmd("sudo pacman -Rs gamemode lib32-gamemode"),
+            "no game depends on it"
+        );
+        let used = gamemode_check(&db, &["Hades II".into()]);
+        assert!(used.detail.english().contains("Hades II"));
+        let Some(Fix::Advice(advice)) = used.fix else {
+            panic!("a bare command would leave the game unable to start");
+        };
+        assert!(advice.english().contains("gamemoderun"));
+
+        std::fs::remove_dir_all(&db).unwrap();
+        assert_eq!(
+            gamemode_check(&db, &[]).fix,
+            None,
+            "not pacman's: nothing to run"
+        );
+    }
 
     #[test]
     fn dmem_is_reported_only_when_unavailable_or_failing() {
@@ -1276,6 +1426,30 @@ mod tests {
             "{fix}"
         );
         assert!(!fix.contains("--now power-profiles-daemon"), "{fix}");
+    }
+
+    #[test]
+    fn another_power_manager_is_not_replaced() {
+        let fix = |units: &[&str]| {
+            let dir = tempfile::tempdir().unwrap();
+            for unit in units {
+                std::fs::write(dir.path().join(unit), "").unwrap();
+            }
+            power_profiles_fix(dir.path())
+        };
+        for units in [
+            &["tlp.service"][..],
+            &["tlp.service", "tlp-pd.service"],
+            &["tuned.service"],
+            &["tuned.service", "tuned-ppd.service"],
+        ] {
+            let command = fix(units);
+            assert!(!command.contains("power-profiles-daemon"), "{command}");
+            assert!(
+                command.contains(&units[0].replace(".service", "")),
+                "{command}"
+            );
+        }
     }
 
     #[test]

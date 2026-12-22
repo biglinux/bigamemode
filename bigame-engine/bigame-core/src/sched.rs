@@ -12,7 +12,7 @@
 #[must_use]
 pub fn detect_installed() -> Vec<String> {
     let installed = installed_binaries(std::path::Path::new("/usr/bin"));
-    let known = crate::status::read()
+    let known = crate::status::last_written()
         .map(|s| s.available_scx)
         .unwrap_or_default();
     choices(&installed, &known)

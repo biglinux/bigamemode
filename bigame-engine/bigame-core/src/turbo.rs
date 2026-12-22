@@ -36,6 +36,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::booster::BoosterEngine;
+use crate::booster::knob::Knob;
 use crate::booster::plan::Skipped;
 use crate::booster::report::Report as BoosterReport;
 use crate::capabilities::Capabilities;
@@ -50,6 +51,125 @@ pub const OWNERSHIP_RECORD: &str = "/var/lib/bigame-mode/game-backend.json";
 
 /// Where the helper notes a hand-back, until Big Game Mode takes charge again.
 pub const RELEASE_RECORD: &str = "/var/lib/bigame-mode/game-backend.released.json";
+
+/// What ran before falcond was started, kept by the helper until it has been
+/// put back: there while Turbo is off, something is still to be restored.
+pub const BEFORE_RECORD: &str = "/var/lib/bigame-mode/before-turbo.json";
+
+/// How `scx_loader` runs a scheduler: in a mode, or with arguments of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchedulerSetup {
+    /// The loader's number for the mode; 0 is the scheduler's own default.
+    pub mode: u32,
+    /// The arguments given in place of a mode.
+    pub args: Vec<String>,
+}
+
+/// What [`BEFORE_RECORD`] holds: what was in force before falcond ran, each
+/// part until it is back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BeforeTurbo {
+    /// When that kernel started: no scheduler outlives a boot.
+    pub kernel_started: Option<u64>,
+    pub power: Option<PowerBefore>,
+    pub scheduler: Option<SchedulerBefore>,
+}
+
+/// The power profile in force before falcond ran.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerBefore {
+    pub profile: String,
+    /// falcond ended without putting back what a game changed.
+    pub in_doubt: bool,
+}
+
+/// The sched-ext scheduler in force before falcond ran.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchedulerBefore {
+    /// As the kernel names it (`lavd`); `None` when none was loaded.
+    pub name: Option<String>,
+    /// How it ran, when `scx_loader` is what ran it.
+    pub setup: Option<SchedulerSetup>,
+    /// `scx_loader` did not run: falcond starts it by asking for a scheduler,
+    /// and it then loads its own default too.
+    pub loader_was_off: bool,
+    /// What falcond's general configuration named each time it started since.
+    pub falconds: Vec<String>,
+    /// falcond ended without putting back what a game changed.
+    pub in_doubt: bool,
+    /// Big Game Mode unloaded the scheduler: none loaded, or the boot's own,
+    /// is its doing and not anyone's choice.
+    pub unloaded: bool,
+}
+
+/// The power profile a game's falcond profile asks for.
+const BOOSTED: &str = "performance";
+
+impl BeforeTurbo {
+    /// The record, while there is one that can be read.
+    #[must_use]
+    pub fn load() -> Option<Self> {
+        let text = std::fs::read_to_string(BEFORE_RECORD).ok()?;
+        serde_json::from_str(&text)
+            .inspect_err(|e| {
+                tracing::warn!(error = %e, "the record of what ran before Turbo is unreadable");
+            })
+            .ok()
+    }
+
+    /// Whether the machine restarted since the record was taken.
+    #[must_use]
+    pub fn is_from_another_boot(&self, kernel_started: Option<u64>) -> bool {
+        self.kernel_started
+            .zip(kernel_started)
+            .is_some_and(|(then, now)| then != now)
+    }
+
+    /// The power profile falcond may have left changed, if it is `current`.
+    #[must_use]
+    pub fn power_due(&self, current: Option<&str>) -> Option<&str> {
+        self.power.as_ref()?.to_put_back(current)
+    }
+
+    /// What, with falcond stopped, is still not as recorded. Asks
+    /// power-profiles-daemon, so not for an async context.
+    #[must_use]
+    pub fn still_left(&self) -> Vec<Text> {
+        let mut left = Vec::new();
+        if self
+            .power_due(crate::dbus::power_profile_get().as_deref())
+            .is_some()
+        {
+            left.push(Knob::PowerProfile.title_text());
+        }
+        let loaded = crate::running::loaded_scheduler();
+        if self
+            .scheduler
+            .as_ref()
+            .is_some_and(|before| before.is_left(loaded.as_deref()))
+        {
+            left.push(Text::plain(N_("Scheduler")));
+        }
+        left
+    }
+}
+
+impl PowerBefore {
+    /// The profile to return to after a falcond that may not have put it
+    /// back, unless something else than falcond's was chosen since.
+    #[must_use]
+    pub fn to_put_back(&self, current: Option<&str>) -> Option<&str> {
+        (self.profile != BOOSTED && current == Some(BOOSTED)).then_some(self.profile.as_str())
+    }
+}
+
+impl SchedulerBefore {
+    /// Whether, with falcond stopped, `loaded` is not the scheduler recorded.
+    #[must_use]
+    pub fn is_left(&self, loaded: Option<&str>) -> bool {
+        loaded != self.name.as_deref() && (loaded.is_some() || self.unloaded)
+    }
+}
 
 /// Whether Turbo is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,21 +189,63 @@ impl State {}
 pub async fn state() -> Result<State> {
     let connection = zbus::Connection::system().await?;
     let unit = crate::systemd::unit_state(&connection, BACKEND_UNIT).await?;
-    let on = if backend_governs(&unit) {
-        unit.is_active()
-    } else {
-        BoosterEngine::is_active()
-    };
-    Ok(if on { State::On } else { State::Off })
+    Ok(if is_on(&unit) { State::On } else { State::Off })
 }
 
-/// Whether Turbo's state is falcond's: it is installed, and not a build that
-/// crashed on this processor. Otherwise Turbo is the Booster's, as without
+/// Whether Turbo is on, for falcond's unit as read: its state when it governs
+/// Turbo, otherwise the Booster's.
+#[must_use]
+pub fn is_on(unit: &crate::systemd::UnitState) -> bool {
+    if backend_governs(unit) {
+        unit.is_active()
+    } else {
+        general_settings_on(BoosterEngine::is_active(), Report::load_last().as_ref())
+    }
+}
+
+/// Changes in force after a Turbo off are what it could not put back, not a
+/// Turbo that is on.
+fn general_settings_on(in_force: bool, last: Option<&Report>) -> bool {
+    in_force && last.is_none_or(|report| report.turned_on)
+}
+
+/// Why Turbo works without falcond, and so without per-game profiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WithoutFalcond {
+    /// It is not installed.
+    NotInstalled,
+    /// An administrator masked its service, which is respected.
+    Masked,
+    /// The installed build crashed on this processor.
+    CannotRun,
+}
+
+/// Why `unit`, falcond's, cannot be Turbo's, if it cannot. One masked while
+/// it runs still is, until it is stopped.
+#[must_use]
+pub fn without_falcond(unit: &crate::systemd::UnitState) -> Option<WithoutFalcond> {
+    if !unit.is_installed() {
+        Some(WithoutFalcond::NotInstalled)
+    } else if crate::falcond_compat::crashes_here() {
+        Some(WithoutFalcond::CannotRun)
+    } else {
+        (unit.is_masked() && !unit.is_active()).then_some(WithoutFalcond::Masked)
+    }
+}
+
+/// Whether Turbo's state is falcond's ([`without_falcond`]). Otherwise Turbo is the Booster's, as without
 /// falcond. Every surface that reads Turbo from falcond's unit asks this
 /// first: an inactive falcond that does not govern is not a Turbo off.
 #[must_use]
 pub fn backend_governs(unit: &crate::systemd::UnitState) -> bool {
-    unit.is_installed() && !crate::falcond_compat::crashes_here()
+    without_falcond(unit).is_none()
+}
+
+/// falcond's unit as systemd reports it now, or `None` if systemd could not
+/// be asked. For the UI's worker threads.
+#[must_use]
+pub fn read_backend() -> Option<crate::systemd::UnitState> {
+    crate::systemd::read_unit(BACKEND_UNIT)
 }
 
 /// Blocking variant, for the UI's worker threads.
@@ -110,13 +272,19 @@ pub fn state_blocking() -> Result<State> {
 pub async fn reconcile() -> Result<usize> {
     let connection = zbus::Connection::system().await?;
     let unit = crate::systemd::unit_state(&connection, BACKEND_UNIT).await?;
-    // Without falcond the journal *is* Turbo's state; nothing to reconcile.
-    if !backend_governs(&unit) || unit.is_active() || !BoosterEngine::is_active() {
+    if !is_settled_off(&unit) || !BoosterEngine::is_active() {
         return Ok(0);
     }
     tracing::info!(target: "turbo", "Turbo is off but Booster changes are in force; restoring them");
     let outcomes = BoosterEngine::deactivate().await?;
     Ok(outcomes.iter().filter(|o| o.status.is_ok()).count())
+}
+
+/// Whether Turbo is off and stays so: a unit that is `activating` is a falcond
+/// systemd restarts after a crash.
+fn is_settled_off(unit: &crate::systemd::UnitState) -> bool {
+    !is_on(unit)
+        && (!backend_governs(unit) || matches!(unit.active_state.as_str(), "inactive" | "failed"))
 }
 
 /// Blocking variant of [`reconcile`], for the application's startup thread.
@@ -194,8 +362,7 @@ pub fn released_at() -> Option<u64> {
 /// # Errors
 /// Returns an error if systemd cannot be reached.
 pub fn control_blocking() -> Result<Control> {
-    let unit = crate::systemd::Reader::shared()
-        .and_then(|r| r.unit_state(BACKEND_UNIT))
+    let unit = read_backend()
         .ok_or_else(|| anyhow::anyhow!("systemd could not be asked about {BACKEND_UNIT}"))?;
     Ok(control_from(
         unit.is_installed(),
@@ -364,11 +531,11 @@ impl Report {
 
     fn save(&self) {
         let Some(path) = Self::path() else { return };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Ok(json) = serde_json::to_vec_pretty(self) {
-            let _ = std::fs::write(path, json);
+        let written = serde_json::to_string_pretty(self)
+            .map_err(anyhow::Error::from)
+            .and_then(|json| crate::turbo_preset::write_atomic(&path, &json));
+        if let Err(e) = written {
+            tracing::warn!(target: "turbo", error = %format!("{e:#}"), "could not keep the Turbo report");
         }
     }
 
@@ -472,19 +639,7 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
     let mut running = true;
     let mut backend = caps.falcond_usable;
     if caps.falcond_usable {
-        // What runs before Turbo, so Turbo off can tell what falcond left. A
-        // scheduler an earlier falcond left behind is the helper's to unload
-        // as falcond starts, so nothing ran before Turbo then.
-        let leftover = leftover_scheduler().await;
-        if leftover.is_some() {
-            remember_scheduler(None);
-        } else {
-            remember_scheduler(current_scheduler().await.as_deref());
-        }
         running = enable_backend(&hardware, &mut report, &mut progress).await;
-        if let Some(name) = leftover.filter(|_| running) {
-            note_leftover_cleared(&name, &mut report).await;
-        }
         if !running && crate::falcond_compat::crashes_here() {
             // It crashed on this processor just now, and the helper
             // recorded it: Turbo goes on without it, as without falcond.
@@ -493,18 +648,8 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
             running = true;
             backend = false;
         }
-    } else if caps.falcond_installed {
-        push_cannot_run(&mut report);
     } else {
-        report.push(
-            Kind::GameBackend,
-            Section::Unavailable,
-            "falcond",
-            Text::plain(N_(
-                "falcond is not installed, so there are no per-game profiles; only \
-                 global settings can be applied",
-            )),
-        );
+        push_without_falcond(&caps, &mut report);
     }
 
     let why = caps.sched_ext.switchable().describe();
@@ -555,6 +700,30 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
         "turbo on"
     );
     Ok(report)
+}
+
+/// Say why Turbo goes on without falcond.
+fn push_without_falcond(caps: &Capabilities, report: &mut Report) {
+    let why = if caps.falcond_masked {
+        N_(
+            "an administrator blocked falcond's service (masked), so it is not started; \
+             Turbo applies the general settings without per-game profiles",
+        )
+    } else if caps.falcond_installed {
+        push_cannot_run(report);
+        return;
+    } else {
+        N_(
+            "falcond is not installed, so there are no per-game profiles; only \
+             global settings can be applied",
+        )
+    };
+    report.push(
+        Kind::GameBackend,
+        Section::Unavailable,
+        "falcond",
+        Text::plain(why),
+    );
 }
 
 /// A falcond build that crashed on this processor, in the report: Turbo goes
@@ -688,7 +857,6 @@ async fn enable_backend<F: FnMut(Step)>(
     }
 
     progress(Step::SwitchingBackend);
-    let started = std::time::SystemTime::now();
     let result = async {
         let proxy = crate::dbus_client::daemon_proxy().await?;
         anyhow::Ok(proxy.set_game_backend(true).await?)
@@ -697,7 +865,7 @@ async fn enable_backend<F: FnMut(Step)>(
     match result {
         Ok(reached) if reached == "active" => {
             // systemd says it runs; falcond's own status says it has loaded.
-            let status = wait_for_fresh_status(started).await;
+            let status = first_status().await;
             let detail = match status {
                 Some(s) => Text::with(
                     N_(
@@ -927,23 +1095,25 @@ pub fn explain_backend_failure(
     }
 }
 
-/// falcond's status once it has been rewritten after `since`, or, if it is
-/// not rewritten within three seconds, the one it last wrote.
-async fn wait_for_fresh_status(
-    since: std::time::SystemTime,
-) -> Option<crate::status::FalcondStatus> {
-    for _ in 0..30 {
-        let fresh = std::fs::metadata(crate::status::status_path())
-            .and_then(|m| m.modified())
-            .is_ok_and(|m| m >= since);
-        if fresh && let Some(s) = crate::status::read() {
-            return Some(s);
+/// How long a started falcond gets to publish its first status: it asks
+/// power-profiles-daemon and `scx_loader` first, which can be starting too.
+const FIRST_STATUS: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The status of the falcond running now, waited for up to [`FIRST_STATUS`].
+/// `None` when it has published none, or stopped meanwhile.
+async fn first_status() -> Option<crate::status::FalcondStatus> {
+    let connection = zbus::Connection::system().await.ok()?;
+    let deadline = tokio::time::Instant::now() + FIRST_STATUS;
+    loop {
+        let unit = crate::systemd::unit_state(&connection, BACKEND_UNIT)
+            .await
+            .ok()?;
+        let status = crate::status::current(&unit);
+        if status.is_some() || !unit.is_active() || tokio::time::Instant::now() >= deadline {
+            return status;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
-    // A falcond that was already running is not restarted by Turbo on, so it
-    // has no reason to write its status again: what it last wrote is current.
-    crate::status::read()
 }
 
 fn absorb_booster(booster: &BoosterReport, report: &mut Report) {
@@ -1018,14 +1188,27 @@ pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
     };
 
     // falcond first: its snapshot of a running game sits on top of Booster's.
-    if caps.falcond_installed {
+    // Uninstalled since, what it left changed is still the helper's to undo.
+    if caps.falcond_installed || BeforeTurbo::load().is_some() {
         progress(Step::SwitchingBackend);
+        // Without falcond, Turbo has nothing of it to report as put back.
+        let governed = read_backend().is_none_or(|unit| backend_governs(&unit));
+        let power_due = tokio::task::spawn_blocking(|| {
+            let current = crate::dbus::power_profile_get();
+            BeforeTurbo::load()?
+                .power_due(current.as_deref())
+                .map(str::to_owned)
+        })
+        .await
+        .ok()
+        .flatten();
         let result = async {
             let proxy = crate::dbus_client::daemon_proxy().await?;
             anyhow::Ok(proxy.set_game_backend(false).await?)
         }
         .await;
         match result {
+            Ok(reached) if reached == "inactive" && !governed => {}
             Ok(reached) if reached == "inactive" => report.push(
                 Kind::GameBackend,
                 Section::Restored,
@@ -1047,10 +1230,7 @@ pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
                 crate::error::describe(&e),
             ),
         }
-    }
-
-    if caps.falcond_installed {
-        note_scheduler_left(&mut report).await;
+        note_put_back(&mut report, power_due).await;
     }
 
     progress(Step::Restoring);
@@ -1088,6 +1268,9 @@ async fn restore_booster(report: &mut Report) {
                         crate::booster::snapshot::RestoreStatus::AlreadyCorrect => {
                             already(&outcome.target)
                         }
+                        crate::booster::snapshot::RestoreStatus::Kept { current } => {
+                            Text::with(N_("changed to %s after Turbo went on; kept"), [current])
+                        }
                         crate::booster::snapshot::RestoreStatus::Failed { error } => Text::with(
                             N_("could not restore %s: %s"),
                             [Arg::from(&outcome.target), Arg::Text(error.clone())],
@@ -1100,219 +1283,34 @@ async fn restore_booster(report: &mut Report) {
     }
 }
 
-// ── The scheduler falcond leaves behind ─────────────────────────────────────
+// ── What falcond leaves behind ──────────────────────────────────────────────
 
-/// Where the scheduler loaded before Turbo on is noted.
-fn scheduler_record() -> PathBuf {
-    crate::paths::state_home()
-        .join("bigame-mode")
-        .join("scheduler-before-turbo.json")
-}
-
-/// Note the sched-ext scheduler loaded before Turbo on (`None`: none).
-fn remember_scheduler(loaded: Option<&str>) {
-    let path = scheduler_record();
-    let written = (|| {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(
-            &path,
-            serde_json::to_vec(&serde_json::json!({ "loaded": loaded }))?,
-        )?;
-        anyhow::Ok(())
-    })();
-    if let Err(e) = written {
-        tracing::warn!(target: "turbo", error = %format!("{e:#}"), "could not note the scheduler loaded before Turbo");
-    }
-}
-
-/// What was noted at Turbo on about the sched-ext scheduler.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum SchedulerBefore {
-    /// Nothing was noted (Turbo was switched on by an earlier build).
-    Unknown,
-    /// None was loaded.
-    Nothing,
-    /// This one was.
-    Loaded(String),
-}
-
-/// The scheduler noted at Turbo on.
-fn remembered_scheduler() -> SchedulerBefore {
-    let Some(value) = std::fs::read_to_string(scheduler_record())
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-    else {
-        return SchedulerBefore::Unknown;
+/// Say what of falcond's was put back, and what is not back yet. `power_due`
+/// is the power profile that had to come back.
+async fn note_put_back(report: &mut Report, power_due: Option<String>) {
+    let read = tokio::task::spawn_blocking(|| {
+        let left = BeforeTurbo::load().map_or_else(Vec::new, |before| before.still_left());
+        (crate::dbus::power_profile_get(), left)
+    });
+    let Ok((power, left)) = read.await else {
+        tracing::warn!(target: "turbo", "what falcond left behind could not be read");
+        return;
     };
-    match value.get("loaded") {
-        Some(serde_json::Value::String(name)) => SchedulerBefore::Loaded(name.clone()),
-        Some(serde_json::Value::Null) => SchedulerBefore::Nothing,
-        _ => SchedulerBefore::Unknown,
-    }
-}
-
-/// The scheduler still loaded after falcond stopped that Turbo put there.
-///
-/// falcond (2.0.14, `daemon.zig`) loads the scheduler its general
-/// configuration names when it starts, and on stopping only puts back what
-/// a game's profile changed: the general one stays loaded through
-/// `scx_loader`. One that ran before Turbo on is not Turbo's; with nothing
-/// noted then, the general configuration's own is.
-fn scheduler_left(
-    before: &SchedulerBefore,
-    after: Option<&str>,
-    general: Option<&str>,
-) -> Option<String> {
-    let after = after?;
-    let turbos = match before {
-        SchedulerBefore::Loaded(name) => name != after,
-        SchedulerBefore::Nothing => true,
-        SchedulerBefore::Unknown => general == Some(after),
-    };
-    turbos.then(|| after.to_owned())
-}
-
-/// The sched-ext scheduler running or being started: `scx_loader`'s
-/// `CurrentScheduler`, else what the kernel has attached.
-///
-/// The loader names a scheduler as soon as it is asked to start one; the
-/// kernel shows it only once its BPF program is attached, a second or two
-/// later. A Turbo off right after a Turbo on (checked: on at :23, off at
-/// :24, lavd attached at :25) would otherwise find nothing loaded, and the
-/// scheduler falcond leaves behind would go unreported.
-async fn current_scheduler() -> Option<String> {
-    match loader_scheduler().await {
-        Some(name) => name,
-        None => crate::running::loaded_scheduler(),
-    }
-}
-
-/// `scx_loader`'s `CurrentScheduler`: `Some(None)` when it runs none,
-/// `None` when the loader cannot be asked (not running: nothing starts a
-/// scheduler then, and the kernel's answer stands).
-async fn loader_scheduler() -> Option<Option<String>> {
-    let connection = zbus::Connection::system().await.ok()?;
-    let dbus = zbus::fdo::DBusProxy::new(&connection).await.ok()?;
-    let name = zbus::names::BusName::try_from("org.scx.Loader").ok()?;
-    // Asked only of a running loader: a property read would start it.
-    if !dbus.name_has_owner(name).await.ok()? {
-        return None;
-    }
-    let proxy = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(&connection)
-        .destination("org.scx.Loader")
-        .ok()?
-        .path("/org/scx/Loader")
-        .ok()?
-        .interface("org.scx.Loader")
-        .ok()?
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-        .ok()?;
-    let current: String = proxy.get_property("CurrentScheduler").await.ok()?;
-    Some(loader_name(&current))
-}
-
-/// `scx_lavd` → `lavd`; `unknown` (the loader's word for none) → `None`.
-fn loader_name(current: &str) -> Option<String> {
-    let name = current.trim();
-    let name = name.strip_prefix("scx_").unwrap_or(name);
-    (!name.is_empty() && name != "unknown").then(|| name.to_owned())
-}
-
-/// A scheduler loaded at Turbo on that nobody asked for: falcond's general
-/// configuration names none, and `scx_loader` starts none at boot. It is
-/// what an earlier falcond left behind, and it must go before falcond
-/// starts: falcond 2.0.14 takes the scheduler loaded when it starts as the
-/// one to put back after every game, so a leftover came back after each
-/// game for good (seen on the reference desktop: lavd reloaded at every
-/// game's exit).
-fn leftover_at_turbo_on(
-    loaded: Option<&str>,
-    general: Option<&str>,
-    boot_default: bool,
-) -> Option<String> {
-    let general_none = general.is_none_or(|g| g.trim().is_empty() || g.trim() == "none");
-    loaded
-        .filter(|_| general_none && !boot_default)
-        .map(str::to_owned)
-}
-
-/// The scheduler [`leftover_at_turbo_on`] finds before Turbo on: the
-/// helper unloads it as it starts falcond (by restarting `scx_loader`, as
-/// root: the session's own `StopScheduler` needs a password).
-async fn leftover_scheduler() -> Option<String> {
-    let loaded = current_scheduler().await;
-    let general = crate::config::read().ok().map(|c| c.scx_sched);
-    let boot_default = crate::health::scx_loader_default(
-        &crate::health::SCX_LOADER_CONFIGS.map(std::path::Path::new),
-    )
-    .is_some();
-    leftover_at_turbo_on(loaded.as_deref(), general.as_deref(), boot_default)
-}
-
-/// Say whether the leftover scheduler `name` went as falcond started.
-async fn note_leftover_cleared(name: &str, report: &mut Report) {
-    if current_scheduler().await.as_deref() == Some(name) {
-        report.push(
-            Kind::Scheduler,
-            Section::Failed,
-            "falcond",
-            Text::with(
-                N_("%s is loaded and nothing asks for it, but it could not be unloaded"),
-                [format!("scx_{name}")],
-            ),
-        );
-    } else {
-        report.push(
-            Kind::Scheduler,
+    if let Some(profile) = power_due.filter(|due| power.as_ref() == Some(due)) {
+        report.push_knob(
+            Knob::PowerProfile.title_text(),
             Section::Restored,
             "falcond",
-            Text::with(
-                N_(
-                    "%s was left loaded by an earlier falcond and nothing asks for it: unloaded, so falcond does not put it back after every game",
-                ),
-                [format!("scx_{name}")],
-            ),
+            Text::with(N_("restored to %s"), [profile]),
         );
     }
-}
-
-/// Report a scheduler falcond left loaded as it stopped.
-async fn note_scheduler_left(report: &mut Report) {
-    let before = remembered_scheduler();
-    let general = crate::config::read()
-        .ok()
-        .map(|c| c.scx_sched)
-        .filter(|s| !s.is_empty() && s != "none");
-    let left = scheduler_left(
-        &before,
-        current_scheduler().await.as_deref(),
-        general.as_deref(),
-    );
-    // The helper unloads one nobody asks for as falcond stops; what is
-    // still loaded here is said.
-    if let Some(name) = left {
+    for name in left {
         report.push(
             Kind::Scheduler,
             Section::Failed,
             "falcond",
-            Text::with(
-                N_(
-                    "%s is still loaded after falcond stopped: falcond does not unload the \
-                     scheduler its general configuration loads",
-                ),
-                [format!("scx_{name}")],
-            ),
+            Text::with(N_("Still to be restored: %s"), [name]),
         );
-    }
-    let path = scheduler_record();
-    if let Err(e) = std::fs::remove_file(&path)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(target: "turbo", file = %path.display(), error = %e, "could not remove the scheduler note");
     }
 }
 
@@ -1336,7 +1334,7 @@ pub fn something_left(
 /// [`something_left`] on this machine, for the UI's worker threads.
 #[must_use]
 pub fn something_left_blocking() -> bool {
-    let unit = crate::systemd::Reader::shared().and_then(|r| r.unit_state(BACKEND_UNIT));
+    let unit = read_backend();
     something_left(
         unit.as_ref(),
         crate::turbo_preset::has_record(),
@@ -1355,10 +1353,9 @@ pub fn something_left_blocking() -> bool {
 /// or the Booster's changes could not be put back; both are attempted
 /// either way.
 pub fn tidy_up_blocking() -> Result<()> {
-    let unit = crate::systemd::Reader::shared()
-        .and_then(|r| r.unit_state(BACKEND_UNIT))
+    let unit = read_backend()
         .ok_or_else(|| anyhow::anyhow!("systemd could not be asked about {BACKEND_UNIT}"))?;
-    if !backend_governs(&unit) || unit.is_active() {
+    if !is_settled_off(&unit) {
         return Ok(());
     }
     let preset = crate::turbo_preset::resync(false);
@@ -1378,11 +1375,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_loaders_scheduler_name_is_the_kernels() {
-        assert_eq!(loader_name("scx_lavd").as_deref(), Some("lavd"));
-        assert_eq!(loader_name("unknown"), None);
-        assert_eq!(loader_name(""), None);
-        assert_eq!(loader_name("bpfland").as_deref(), Some("bpfland"));
+    fn a_failed_restore_is_not_a_turbo_on() {
+        let report = |turned_on| Report {
+            turned_on,
+            at: 0,
+            items: Vec::new(),
+        };
+        assert!(general_settings_on(true, Some(&report(true))));
+        assert!(general_settings_on(true, None));
+        assert!(!general_settings_on(true, Some(&report(false))));
+        assert!(!general_settings_on(false, Some(&report(true))));
+    }
+
+    #[test]
+    fn only_falconds_own_power_profile_is_undone() {
+        // Killed during a game: the profile the game asked for is in force.
+        let undone = |recorded: Option<&str>, current| {
+            BeforeTurbo {
+                power: recorded.map(|profile| PowerBefore {
+                    profile: profile.to_owned(),
+                    in_doubt: true,
+                }),
+                ..BeforeTurbo::default()
+            }
+            .power_due(current)
+            .map(str::to_owned)
+        };
+        assert_eq!(
+            undone(Some("balanced"), Some("performance")).as_deref(),
+            Some("balanced")
+        );
+        for (recorded, current, why) in [
+            (Some("performance"), Some("performance"), "it was so before"),
+            (Some("balanced"), Some("power-saver"), "chosen since"),
+            (Some("balanced"), Some("balanced"), "already back"),
+            (Some("balanced"), None, "the daemon does not answer"),
+            (None, Some("performance"), "nothing recorded"),
+        ] {
+            assert_eq!(undone(recorded, current), None, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_record_knows_a_restart_since() {
+        let record = |kernel_started| BeforeTurbo {
+            kernel_started,
+            ..BeforeTurbo::default()
+        };
+        assert!(record(Some(1)).is_from_another_boot(Some(2)));
+        assert!(!record(Some(1)).is_from_another_boot(Some(1)));
+        assert!(!record(Some(1)).is_from_another_boot(None), "unread");
+        assert!(!record(None).is_from_another_boot(Some(1)), "unrecorded");
     }
 
     #[test]
@@ -1410,49 +1453,21 @@ mod tests {
     }
 
     #[test]
-    fn the_scheduler_falcond_leaves_loaded_is_reported_only_when_turbo_put_it_there() {
-        // lavd from falcond's general configuration, nothing loaded before.
-        use SchedulerBefore::{Loaded, Nothing, Unknown};
-        assert_eq!(
-            scheduler_left(&Nothing, Some("lavd"), Some("lavd")),
-            Some("lavd".into())
-        );
-        // Loaded before Turbo on: someone else's, left alone.
-        assert_eq!(
-            scheduler_left(&Loaded("lavd".into()), Some("lavd"), Some("lavd")),
-            None
-        );
-        // Another one than before is Turbo's doing.
-        assert_eq!(
-            scheduler_left(&Loaded("bpfland".into()), Some("lavd"), None),
-            Some("lavd".into())
-        );
-        // Nothing loaded: nothing to say.
-        assert_eq!(scheduler_left(&Nothing, None, Some("lavd")), None);
-        // Nothing noted at Turbo on: only the general configuration's own.
-        assert_eq!(
-            scheduler_left(&Unknown, Some("lavd"), Some("lavd")),
-            Some("lavd".into())
-        );
-        assert_eq!(scheduler_left(&Unknown, Some("rusty"), Some("lavd")), None);
-        // At Turbo on: loaded with nothing asking for it is a leftover.
-        assert_eq!(
-            leftover_at_turbo_on(Some("lavd"), Some("none"), false).as_deref(),
-            Some("lavd")
-        );
-        assert_eq!(
-            leftover_at_turbo_on(Some("lavd"), None, false).as_deref(),
-            Some("lavd")
-        );
-        // falcond's general configuration or scx_loader's boot default asks
-        // for one: it stays.
-        assert_eq!(
-            leftover_at_turbo_on(Some("lavd"), Some("lavd"), false),
-            None
-        );
-        assert_eq!(leftover_at_turbo_on(Some("lavd"), Some("none"), true), None);
-        assert_eq!(leftover_at_turbo_on(None, Some("none"), false), None);
-        assert_eq!(scheduler_left(&Unknown, Some("lavd"), None), None);
+    fn a_scheduler_that_is_not_back_is_said() {
+        let left = |recorded: Option<&str>, loaded, unloaded| {
+            SchedulerBefore {
+                name: recorded.map(str::to_owned),
+                unloaded,
+                ..SchedulerBefore::default()
+            }
+            .is_left(loaded)
+        };
+        assert!(left(None, Some("lavd"), false), "falcond's stays");
+        assert!(left(Some("bpfland"), Some("lavd"), false), "over another");
+        assert!(left(Some("bpfland"), None, true), "unloaded, not started");
+        assert!(!left(Some("bpfland"), None, false), "unloaded by someone");
+        assert!(!left(Some("lavd"), Some("lavd"), false), "ran before");
+        assert!(!left(None, None, true), "none, as before");
     }
 
     fn sandy_bridge() -> crate::isa::CpuIsa {
@@ -1530,6 +1545,8 @@ mod tests {
         let unit = |file: &str, active: &str| crate::systemd::UnitState {
             unit_file_state: file.into(),
             active_state: active.into(),
+            sub_state: String::new(),
+            invocation: String::new(),
             service: None,
         };
         // A failed start left falcond enabled: Turbo off disables it.

@@ -626,6 +626,23 @@ impl Target {
     }
 }
 
+/// Whether Heroic starts `app_name` through the program `wrapper`, by the
+/// game's own settings or, where it has none, by Heroic's defaults.
+#[must_use]
+pub fn calls_wrapper(config_dir: &Path, app_name: &str, wrapper: &str) -> bool {
+    let file = config_dir
+        .join("GamesConfig")
+        .join(format!("{app_name}.json"));
+    let own = std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|root| root.get(app_name)?.get(WRAPPERS)?.as_array().cloned());
+    own.unwrap_or_else(|| Defaults::read(config_dir).wrappers)
+        .iter()
+        .filter_map(|w| w.get("exe")?.as_str())
+        .any(|exe| crate::steam::mentions_wrapper(exe, wrapper))
+}
+
 /// The Heroic games whose process is `process`.
 #[must_use]
 pub fn targets(process: &str) -> Vec<Target> {
@@ -829,6 +846,29 @@ mod tests {
             ],
             ..Wanted::default()
         }
+    }
+
+    #[test]
+    fn a_wrapper_is_found_in_the_game_or_in_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("bigame-hw-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("GamesConfig")).unwrap();
+        let write = |file: &str, v: Value| std::fs::write(dir.join(file), v.to_string()).unwrap();
+        write(
+            "config.json",
+            json!({"defaultSettings": {"wrapperOptions": [{"exe": "/usr/bin/gamemoderun", "args": ""}]}}),
+        );
+        write(
+            "GamesConfig/own.json",
+            json!({"own": {"wrapperOptions": []}}),
+        );
+        write("GamesConfig/plain.json", json!({"plain": {}}));
+        assert!(
+            !calls_wrapper(&dir, "own", "gamemoderun"),
+            "its own empty list wins"
+        );
+        assert!(calls_wrapper(&dir, "plain", "gamemoderun"));
+        assert!(!calls_wrapper(&dir, "plain", "mangohud"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

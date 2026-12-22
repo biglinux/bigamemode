@@ -13,6 +13,7 @@ pub mod launch;
 pub mod launcher_notice;
 pub mod layout;
 pub mod notice;
+pub mod number_row;
 pub mod optimization;
 pub mod resolution;
 pub mod scheduler_info;

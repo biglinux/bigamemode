@@ -246,7 +246,7 @@ fn write_table(path: &Path, table: &Table) -> Result<()> {
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o644)
         .open(&tmp)
-        .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
+        .and_then(|mut f| f.write_all(text.as_bytes()));
     if let Err(e) = written {
         // Nothing to undo when the temporary was never created.
         if let Err(cleanup) = std::fs::remove_file(&tmp)

@@ -250,7 +250,7 @@ fn content(tab: &str) -> Help {
                 ),
                 (
                     "utilities-system-monitor-symbolic",
-                    i18n("Measure the difference"),
+                    i18n("Measure in this game"),
                     i18n(
                         "Runs the game with and without optimizations, alternating, and calls a change an improvement only when it beats the variation.",
                     ),

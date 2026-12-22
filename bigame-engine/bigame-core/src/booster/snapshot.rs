@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::knob::{Knob, NotAccepted, Verification};
+use super::plan::Plan;
 use crate::text::{N_, Text};
 
 /// The value a knob held before Booster touched it.
@@ -86,13 +87,28 @@ impl Snapshot {
     /// Knobs are restored in reverse application order, the usual
     /// transactional discipline, so a knob is put back before whatever was
     /// changed on top of it.
-    pub async fn restore_applied(&self, knob_ids: &[String]) -> Vec<RestoreOutcome> {
+    ///
+    /// A knob that holds neither its captured value nor the one `plan` gave
+    /// it was changed by someone else since, and keeps that value. All of
+    /// them are read before the first write: a power profile put back moves
+    /// the governor and the EPP by itself.
+    pub async fn restore_applied(&self, plan: &Plan, knob_ids: &[String]) -> Vec<RestoreOutcome> {
+        let entries: Vec<(&Captured, Option<String>)> = knob_ids
+            .iter()
+            .rev()
+            .filter_map(|id| self.entries.get(id))
+            .map(|entry| (entry, changed_since(entry, plan, entry.knob.read())))
+            .collect();
         let mut out = Vec::new();
-        for id in knob_ids.iter().rev() {
-            let Some(entry) = self.entries.get(id) else {
-                continue;
-            };
-            out.push(self.restore_one(entry).await);
+        for (entry, theirs) in entries {
+            out.push(match theirs {
+                Some(current) => RestoreOutcome {
+                    knob: entry.knob.clone(),
+                    target: entry.value.clone().unwrap_or_default(),
+                    status: RestoreStatus::Kept { current },
+                },
+                None => self.restore_one(entry).await,
+            });
         }
         out
     }
@@ -149,6 +165,19 @@ impl Snapshot {
     }
 }
 
+/// The value someone else gave the knob after `plan` was applied. `None` when
+/// there is none: it holds the captured or the planned value, or cannot be
+/// read as one value (a write that reached only some CPUs).
+fn changed_since(entry: &Captured, plan: &Plan, current: Option<String>) -> Option<String> {
+    let captured = entry.value.as_deref()?;
+    let planned = plan
+        .changes
+        .iter()
+        .find(|c| c.knob == entry.knob)
+        .map(|c| c.to.as_str())?;
+    current.filter(|v| v != captured && v != planned)
+}
+
 /// What happened when one knob was restored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreOutcome {
@@ -168,6 +197,11 @@ pub enum RestoreStatus {
     Restored,
     /// Already held the captured value; nothing was written.
     AlreadyCorrect,
+    /// Changed by someone else after Booster wrote it, and left as it is.
+    Kept {
+        /// The value it holds.
+        current: String,
+    },
     /// Could not be put back. The system is left in a known-reported state
     /// rather than a silently wrong one.
     Failed {
@@ -177,10 +211,13 @@ pub enum RestoreStatus {
 }
 
 impl RestoreStatus {
-    /// True when the knob now holds its captured value.
+    /// True when nothing of Booster's is left in the knob.
     #[must_use]
     pub fn is_ok(&self) -> bool {
-        matches!(self, Self::Restored | Self::AlreadyCorrect)
+        matches!(
+            self,
+            Self::Restored | Self::AlreadyCorrect | Self::Kept { .. }
+        )
     }
 }
 
@@ -286,14 +323,17 @@ mod tests {
         ]);
 
         // Nothing was applied, so nothing may be written.
-        assert!(snap.restore_applied(&[]).await.is_empty());
+        assert!(snap.restore_applied(&Plan::default(), &[]).await.is_empty());
 
         // Only the named knob is considered.
         let only_gpu = snap
-            .restore_applied(&[Knob::GpuDpmLevel {
-                card: "card999".into(),
-            }
-            .id()])
+            .restore_applied(
+                &Plan::default(),
+                &[Knob::GpuDpmLevel {
+                    card: "card999".into(),
+                }
+                .id()],
+            )
             .await;
         assert_eq!(only_gpu.len(), 1);
         assert_eq!(only_gpu[0].knob.id(), "gpu_dpm_level:card999");
@@ -328,7 +368,7 @@ mod tests {
             .id(),
         ];
         let order: Vec<String> = snap
-            .restore_applied(&applied)
+            .restore_applied(&Plan::default(), &applied)
             .await
             .iter()
             .map(|o| o.knob.id())
@@ -343,10 +383,34 @@ mod tests {
     async fn restore_ignores_ids_that_were_never_captured() {
         let snap = snapshot_of(&[(Knob::PowerProfile, Some("balanced"))]);
         assert!(
-            snap.restore_applied(&["cpu_governor".to_owned()])
+            snap.restore_applied(&Plan::default(), &["cpu_governor".to_owned()])
                 .await
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_value_changed_by_someone_else_is_kept() {
+        use crate::booster::plan::{Change, Risk};
+        let entry = Captured {
+            knob: Knob::PowerProfile,
+            value: Some("balanced".into()),
+        };
+        let plan = Plan {
+            changes: vec![Change {
+                knob: Knob::PowerProfile,
+                from: "balanced".into(),
+                to: "performance".into(),
+                rationale: String::new(),
+                risk: Risk::Thermal,
+            }],
+            skipped: Vec::new(),
+        };
+        let theirs = |current: Option<&str>| changed_since(&entry, &plan, current.map(Into::into));
+        assert_eq!(theirs(Some("power-saver")).as_deref(), Some("power-saver"));
+        assert_eq!(theirs(Some("performance")), None);
+        assert_eq!(theirs(Some("balanced")), None);
+        assert_eq!(theirs(None), None);
     }
 
     #[test]

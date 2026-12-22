@@ -15,8 +15,8 @@
     background: none;
     border: none;
     box-shadow: none;
-    padding: 0;
-    border-radius: 999px;
+    padding: 0 8px 8px;
+    border-radius: 32px;
     transition: box-shadow 200ms ease;
 }
 
@@ -26,7 +26,20 @@
     background: none;
 }
 
-/* Under the disc: what is happening while switching, or what went wrong. */
+/* What a press does, in words, under the disc. */
+.booster-action {
+    padding: 6px 20px;
+    border-radius: 999px;
+    font-weight: 700;
+    background: alpha(currentColor, 0.10);
+}
+
+.booster-ready .booster-action {
+    background: @accent_bg_color;
+    color: @accent_fg_color;
+}
+
+/* Under the control: how Turbo stands. */
 .turbo-caption {
     font-weight: 600;
     opacity: 0.85;
@@ -37,7 +50,7 @@
 }
 
 .home-card-icon {
-    color: @accent_color;
+    color: var(--accent-color);
     min-width: 88px;
 }
 
@@ -140,7 +153,7 @@
 /* Keep the focus ring clearly visible on the round control — this is the
  * primary action and is reachable by keyboard. */
 .booster-button:focus-visible {
-    outline: 2px solid @accent_color;
+    outline: 2px solid var(--accent-color);
     outline-offset: 3px;
 }
 
@@ -265,7 +278,7 @@ flowbox.game-library > flowboxchild:active {
 }
 
 .game-card:focus-visible {
-    outline: 2px solid @accent_color;
+    outline: 2px solid var(--accent-color);
     outline-offset: -2px;
 }
 
@@ -342,7 +355,7 @@ button.game-card-tag:hover {
 }
 
 button.game-card-tag:focus-visible {
-    outline: 2px solid @accent_color;
+    outline: 2px solid var(--accent-color);
     outline-offset: 1px;
 }
 
@@ -403,7 +416,7 @@ image.game-info-icon.ac-denied { color: #e01b24; }
 
 .state-chip.state-waiting {
     background-color: alpha(@accent_bg_color, 0.14);
-    color: @accent_color;
+    color: var(--accent-color);
 }
 
 .state-chip.state-attention {
@@ -418,7 +431,7 @@ image.game-info-icon.ac-denied { color: #e01b24; }
 
 .state-chip.state-neutral {
     background-color: alpha(@window_fg_color, 0.07);
-    color: alpha(@window_fg_color, 0.65);
+    color: alpha(@window_fg_color, 0.8);
 }
 
 /* A fact inside an expander: the value is what matters, so it keeps full
@@ -576,10 +589,10 @@ textview.log-view > text {
 }
 
 .pipeline-stage.state-active { color: @success_color; }
-.pipeline-stage.state-waiting { color: alpha(@window_fg_color, 0.55); }
+.pipeline-stage.state-waiting { color: alpha(@window_fg_color, 0.75); }
 .pipeline-stage.state-attention { color: @warning_color; }
 .pipeline-stage.state-error { color: @error_color; }
-.pipeline-stage.state-neutral { color: alpha(@window_fg_color, 0.45); }
+.pipeline-stage.state-neutral { color: alpha(@window_fg_color, 0.75); }
 
 /* ── Scope card (Tuning, a game's profile) ───────────────────────────
  *
@@ -591,7 +604,7 @@ textview.log-view > text {
 }
 
 .scope-card .scope-icon {
-    color: @accent_color;
+    color: var(--accent-color);
 }
 
 /* ── Notices (widgets/notice.rs) ─────────────────────────────────────
@@ -609,7 +622,7 @@ textview.log-view > text {
     margin-top: 1px;
 }
 
-.notice-info .notice-icon { color: @accent_color; }
+.notice-info .notice-icon { color: var(--accent-color); }
 .notice-warning { background-color: alpha(@warning_color, 0.12); }
 .notice-warning .notice-icon { color: @warning_color; }
 .notice-conflict { background-color: alpha(@warning_color, 0.14); }
@@ -653,7 +666,7 @@ button.wizard-button label.caption {
 .feature-row .feature-icon,
 .help-page-icon,
 .help-tip image {
-    color: @accent_color;
+    color: var(--accent-color);
 }
 
 .welcome-subtitle {
@@ -671,7 +684,7 @@ button.wizard-button label.caption {
     font-size: 0.9em;
     font-weight: 700;
     background-color: alpha(@accent_bg_color, 0.16);
-    color: @accent_color;
+    color: var(--accent-color);
 }
 
 .help-tip {

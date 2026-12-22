@@ -5,6 +5,7 @@
 
 pub mod benchmark;
 pub mod booster;
+pub mod bus;
 pub mod capabilities;
 pub mod config;
 pub mod dbus;
@@ -44,6 +45,7 @@ pub mod recommend;
 pub mod running;
 pub mod sched;
 pub mod screen;
+pub mod standing;
 pub mod status;
 pub mod steam;
 pub mod steam_gamescope;

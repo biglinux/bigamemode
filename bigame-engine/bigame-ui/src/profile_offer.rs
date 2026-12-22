@@ -77,9 +77,7 @@ fn decline_forever(process: &str) -> std::io::Result<()> {
 /// Whether Turbo is on (falcond's unit is active). Asks systemd, so it runs
 /// off the main thread.
 fn turbo_is_on() -> bool {
-    bigame_core::systemd::Reader::shared()
-        .and_then(|r| r.unit_state(bigame_core::turbo::BACKEND_UNIT))
-        .is_some_and(|u| u.is_active())
+    bigame_core::turbo::read_backend().is_some_and(|u| u.is_active())
 }
 
 /// Whether this game should be offered a profile now.
@@ -102,7 +100,7 @@ fn should_offer(game: &GameIdentity) -> bool {
     let mode = bigame_core::config::read()
         .map(|c| c.profile_mode)
         .unwrap_or_default();
-    bigame_core::overview::running_profile(game, &mode).is_none()
+    bigame_core::standing::running_profile(game, &mode).is_none()
 }
 
 /// Register the actions and start listening for games.
@@ -247,22 +245,20 @@ fn notify_offer(app: &adw::Application, game: &GameIdentity) {
 }
 
 /// With Turbo on, the profile falcond applies, as the notification names it;
-/// `None` with Turbo off. Reads systemd and falcond's status, so it runs off
-/// the main thread.
+/// `None` with Turbo off, or while falcond has not said. Reads systemd and
+/// falcond's status, so it runs off the main thread.
 fn detected_profile() -> Option<String> {
-    if !turbo_is_on() {
-        return None;
-    }
-    Some(
-        match bigame_core::status::read()
-            .and_then(|s| s.active_profile)
-            .as_deref()
-        {
-            None => i18n("no profile yet"),
-            Some("Proton") => i18n("falcond's general Proton profile"),
-            Some(p) => p.to_owned(),
-        },
-    )
+    let status = running_falcond()?;
+    Some(match status.active_profile.as_deref() {
+        None => i18n("no profile yet"),
+        Some("Proton") => i18n("falcond's general Proton profile"),
+        Some(p) => p.to_owned(),
+    })
+}
+
+/// What the falcond running now says of itself.
+fn running_falcond() -> Option<bigame_core::status::FalcondStatus> {
+    bigame_core::status::current(&bigame_core::turbo::read_backend()?)
 }
 
 /// A game started and Turbo is handling it: say which profile is in force.
@@ -310,7 +306,7 @@ fn save_and_verify(rec: &Recommendation) -> Created {
     // falcond reloads and rescans; the specific profile supersedes the
     // generic Proton one for the running game. Seen within a few seconds.
     for _ in 0..40 {
-        let active = bigame_core::status::read().and_then(|s| s.active_profile);
+        let active = running_falcond().and_then(|s| s.active_profile);
         if active.as_deref() == Some(rec.name.as_str()) {
             return Created::Active;
         }

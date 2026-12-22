@@ -2,7 +2,7 @@
 //!
 //! Usage: `bench_native_report <session-dir> [baseline-arm] [--vary=KEY,...]`
 //!
-//! Reads `<session-dir>/<arm>/run-NN/` as written by `scripts/bench-game.sh`:
+//! Reads `<session-dir>/<arm>/run-NN/` as written by `cargo xtask bench game`:
 //! the game's `*_frametimes_*.txt` and summary, and the `gpu.csv` sampled
 //! alongside. Writes the standard layout (judged on average frame rate) plus
 //! `metrics.md` and `metrics.json`, which judge the 1 % and 0.1 % lows the same
