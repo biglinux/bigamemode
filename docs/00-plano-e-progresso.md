@@ -1,7 +1,7 @@
 # Plano e progresso
 
-Situação em 22/12/2026. Base: `abdfac08`, branch `dev-ruscher`. As mudanças
-estão na árvore de trabalho, sem commit e sem envio a nenhum servidor.
+Situação da versão **3.1.0**, em 22/12/2026. Comparada com a 3.0.0 (commit
+`abdfac08`).
 
 **Pronto para teste em hardware real.** Nenhuma falha reproduzida ficou sem
 correção. O que falta depende de um computador com placa de vídeo, de outros
@@ -65,10 +65,6 @@ resta: **R** Rafael, **A** agente com o ambiente liberado.
 
 ## Próximos passos
 
-1. Instalar o pacote em um computador real e fazer o teste de cinco minutos de
-   [07-entrega-e-reversao.md](07-entrega-e-reversao.md).
+1. Fazer o teste de cinco minutos de
+   [07-entrega-e-reversao.md](07-entrega-e-reversao.md) com um jogo real.
 2. Autorizar uma máquina para o protocolo de medição.
-3. Rever o diff e decidir como dividir em commits. São mais de 100 arquivos: a
-   revisão fica melhor em partes.
-4. Decidir o número da versão. O pacote ainda se chama `3.0.0-1`, igual ao já
-   publicado.
