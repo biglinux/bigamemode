@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use anyhow::Context as _;
 use gtk4::{gio, glib};
 use libadwaita as adw;
 
@@ -172,7 +173,10 @@ impl LibraryView {
         self.grid.invalidate_filter();
         let entries = self.entries.borrow();
         if entries.is_empty() {
-            self.stack.set_visible_child_name("empty");
+            // Until the first scan is back, an empty list is not an answer.
+            if self.shown.borrow().is_some() {
+                self.stack.set_visible_child_name("empty");
+            }
             return;
         }
         if entries.iter().any(|e| self.matches(e)) {
@@ -615,10 +619,11 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
     // Rescanned whenever the list comes on screen: the first time the page is
     // shown, on return from a detail or create page, and after a profile was
     // made elsewhere (from Home or the notification offer). The grid already
-    // on screen stays until the scan is done.
+    // on screen stays until the scan is done. On the stack, not the grid: the
+    // grid is not on screen while the library is empty.
     {
         let on_map = Rc::clone(&view);
-        view.grid.connect_map(move |_| refresh_library(&on_map));
+        view.stack.connect_map(move |_| refresh_library(&on_map));
     }
 
     // Refreshing is driven by navigation and by the explicit button above,
@@ -1237,7 +1242,10 @@ fn advanced_group(
     let stem = if process.is_empty() { "…" } else { process };
     group.add(&file(
         &i18n("Profile file"),
-        format!("{}/{stem}.conf", bigame_core::profiles::USER_PROFILES_DIR),
+        bigame_core::profiles::user_dir()
+            .join(format!("{stem}.conf"))
+            .display()
+            .to_string(),
         "text-x-generic-symbolic",
         &i18n(
             "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it.",
@@ -1444,8 +1452,8 @@ fn refresh_library(view: &Rc<LibraryView>) {
         .unwrap_or_default();
         view.show_limit(beyond);
         if view.shown.borrow().as_ref() != Some(&scanned) {
+            *view.shown.borrow_mut() = Some(scanned.clone());
             show_library(&view, &scanned.0, &scanned.1);
-            *view.shown.borrow_mut() = Some(scanned);
         }
         view.refresh_btn.set_icon_name("view-refresh-symbolic");
         view.refresh_btn.set_sensitive(true);
@@ -1771,7 +1779,8 @@ fn launch_game(entry: &game_card::Entry, anchor: &gtk4::Widget) {
 fn start_game(entry: &game_card::Entry, anchor: &gtk4::Widget) {
     match entry.launch.clone() {
         Some(game_card::Launch::Direct(program, args)) => {
-            launch_directly(entry, program, args, anchor);
+            let command = std::iter::once(program).chain(args).collect();
+            launch_directly(entry, command, anchor);
         }
         Some(game_card::Launch::Through(start)) => launch_through(entry, start, anchor),
         None => {}
@@ -1779,12 +1788,7 @@ fn start_game(entry: &game_card::Entry, anchor: &gtk4::Widget) {
 }
 
 /// Start a game Big Game Mode runs itself, its launch settings around it.
-fn launch_directly(
-    entry: &game_card::Entry,
-    program: String,
-    args: Vec<String>,
-    anchor: &gtk4::Widget,
-) {
+fn launch_directly(entry: &game_card::Entry, command: Vec<String>, anchor: &gtk4::Widget) {
     let exe = entry.key.clone();
     let title = entry.title.clone();
     let anchor = anchor.clone();
@@ -1792,36 +1796,23 @@ fn launch_directly(
         let exe_for_launch = exe.clone();
         let title_for_log = title.clone();
         let result = gio::spawn_blocking(move || {
-            let profile = bigame_core::profiles::load(&exe_for_launch).ok();
-            let gs_mode = profile
-                .as_ref()
-                .map_or(bigame_core::gamescope::Mode::Auto, |p| p.gamescope_mode);
-            let gs_cfg = profile.and_then(|p| p.gamescope);
             tracing::info!(
                 game = %title_for_log,
                 profile = %exe_for_launch,
-                launch_program = %program,
-                launch_args = ?args,
+                launch_command = ?command,
                 "launch requested from Games"
             );
-            let video = bigame_core::video_config::load();
-            bigame_core::launcher::LaunchPlan::build_for_game(
-                &program,
-                &args,
-                &exe_for_launch,
-                &video,
-                gs_cfg.as_ref(),
-                gs_mode,
-            )
-            .spawn()
-            .map(|mut child| {
-                // Reaped off the UI thread: a dropped handle would leave an
-                // exited Gamescope a zombie for the life of the UI, and a
-                // zombie still matches "is it running".
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            })
+            bigame_core::launcher::LaunchPlan::for_process(&command, &exe_for_launch)
+                .context("empty launch command")?
+                .spawn()
+                .map(|mut child| {
+                    // Reaped off the UI thread: a dropped handle would leave an
+                    // exited Gamescope a zombie for the life of the UI, and a
+                    // zombie still matches "is it running".
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                })
         })
         .await;
         match result {
@@ -1853,11 +1844,11 @@ fn launch_through(
         let by = start.by;
         tracing::info!(game = %title, launcher = by, argv = ?start.argv, "launch through the launcher requested from Games");
         let result = gio::spawn_blocking(move || {
-            let unit = bigame_core::systemd::Reader::shared()
-                .and_then(|r| r.unit_state(bigame_core::turbo::BACKEND_UNIT))
-                .filter(bigame_core::systemd::UnitState::is_installed);
-            let falcond = unit.is_some();
-            let turbo_on = unit.is_some_and(|u| u.is_active());
+            let unit = bigame_core::turbo::read_backend();
+            let falcond = unit
+                .as_ref()
+                .is_some_and(bigame_core::turbo::backend_governs);
+            let turbo_on = unit.as_ref().is_some_and(bigame_core::turbo::is_on);
             start.spawn().map(|()| (falcond, turbo_on))
         })
         .await;
@@ -1866,7 +1857,7 @@ fn launch_through(
                 tracing::info!(game = %title, launcher = by, falcond, turbo_on, "launcher asked to start the game");
                 let text = if !falcond {
                     i18n(
-                        "Asked %l to start %s. falcond is not installed, so no game profile applies.",
+                        "Asked %l to start %s. Per-game profiles are unavailable on this computer.",
                     )
                 } else if !turbo_on {
                     i18n(
@@ -1959,7 +1950,7 @@ fn show_card_menu(
     // Measuring needs a handle on the game's own process, which only exists
     // for games that start without a launcher.
     if entry.launch_command.is_some() {
-        menu.append(Some(&i18n("Measure the difference")), Some("card.measure"));
+        menu.append(Some(&i18n("Measure in this game")), Some("card.measure"));
     }
     if entry.ai_installed {
         menu.append(
@@ -2039,9 +2030,10 @@ fn show_card_menu(
     if let Some(command) = entry.launch_command.clone() {
         let measure = gio::SimpleAction::new("measure", None);
         let title = entry.title.clone();
+        let process = entry.key.clone();
         let anchor = anchor.clone();
         measure.connect_activate(move |_, _| {
-            crate::views::measure_dialog::present(&anchor, &title, &command);
+            crate::views::measure_dialog::present(&anchor, &title, &process, &command);
         });
         group.add_action(&measure);
     }

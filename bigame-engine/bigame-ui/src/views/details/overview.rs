@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use adw::prelude::*;
 use libadwaita as adw;
 
-use bigame_core::overview::{AppliedProfile, Headline, Snapshot, State};
+use bigame_core::overview::{Snapshot, State};
+use bigame_core::standing::{AppliedProfile, Headline};
 
 use crate::i18n::{N_, i18n, ni18n, tr};
 use crate::widgets::status::Chip;
@@ -81,7 +82,7 @@ impl Overview {
             .build();
         let mut chips = Vec::new();
         for (id, name) in CHIPS {
-            let chip = Chip::new(State::Off);
+            let chip = Chip::checking();
             let caption = gtk4::Label::builder()
                 .label(i18n(name))
                 .css_classes(["caption", "dim-label"])
@@ -136,12 +137,32 @@ impl Overview {
     // the one place that maps the snapshot to the page.
     #[allow(clippy::too_many_lines)]
     pub fn show(&self, snap: &Snapshot) {
-        let game_name = snap.game.as_ref().map(|g| g.display_name.clone());
-        let (icon, title, mut subtitle) = match snap.headline() {
+        let game_name = snap.standing.game.as_ref().map(|g| g.display_name.clone());
+        let (icon, title, mut subtitle) = match snap.standing.headline() {
             Headline::TurboOff => (
                 "media-playback-stop-symbolic",
                 i18n("Turbo is off"),
                 i18n("Games run without Big Game Mode's optimizations. Turn Turbo on at Home."),
+            ),
+            Headline::RestorePending => (
+                "dialog-warning-symbolic",
+                i18n("Turbo is off"),
+                crate::standing::line(&snap.standing),
+            ),
+            Headline::Changing => (
+                "content-loading-symbolic",
+                i18n("Waiting for confirmation"),
+                i18n("systemd is starting or stopping falcond."),
+            ),
+            Headline::AwaitingProfile => (
+                "content-loading-symbolic",
+                crate::standing::line(&snap.standing),
+                i18n("falcond looks for new games every few seconds."),
+            ),
+            Headline::Partial(why) => (
+                "dialog-information-symbolic",
+                crate::standing::line(&snap.standing),
+                crate::standing::why_partial(why),
             ),
             Headline::ReadyWaiting => (
                 "emblem-ok-symbolic",
@@ -151,7 +172,7 @@ impl Overview {
             Headline::Optimizing => (
                 "emblem-ok-symbolic",
                 i18n("Optimizing %s").replace("%s", game_name.as_deref().unwrap_or("")),
-                match &snap.profile {
+                match &snap.standing.profile {
                     AppliedProfile::Own { name, user, .. } => {
                         if *user {
                             i18n("Your profile %s is applied by falcond").replace("%s", name)
@@ -177,7 +198,7 @@ impl Overview {
                 ),
             ),
             Headline::ProfileNotApplied => {
-                let missed = snap.profile_not_applied.as_ref();
+                let missed = snap.standing.profile_not_applied.as_ref();
                 let name = missed.map_or("", |m| m.name.as_str());
                 (
                     "dialog-warning-symbolic",
@@ -211,7 +232,7 @@ impl Overview {
                     "systemd did not answer over the system bus, so whether falcond runs is unknown. The readings below that need it are missing.",
                 ),
             ),
-            Headline::FalcondFailed => match &snap.backend_failure {
+            Headline::FalcondFailed => match snap.standing.service.failure() {
                 Some(failure) => {
                     let why = bigame_core::turbo::explain_backend_failure(
                         failure,
@@ -245,16 +266,16 @@ impl Overview {
         for c in ["overview-ok", "overview-warn", "overview-off"] {
             self.icon.remove_css_class(c);
         }
-        self.icon.add_css_class(match snap.headline() {
+        self.icon.add_css_class(match snap.standing.headline() {
             Headline::ReadyWaiting | Headline::Optimizing => "overview-ok",
-            Headline::TurboOff => "overview-off",
+            Headline::TurboOff | Headline::Changing | Headline::AwaitingProfile => "overview-off",
             _ => "overview-warn",
         });
         self.title.set_label(&title);
         self.subtitle.set_label(&subtitle);
         self.subtitle.set_visible(!subtitle.is_empty());
 
-        let game = snap.game.is_some();
+        let game = snap.standing.game.is_some();
         if let Some(c) = self.chip("turbo") {
             c.set(snap.turbo_state(), None);
         }
@@ -262,14 +283,14 @@ impl Overview {
             c.set(snap.falcond_state(), None);
         }
         if let Some(c) = self.chip("profile") {
-            match &snap.profile {
+            match &snap.standing.profile {
                 AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
                     c.set(State::Active, Some(name));
                 }
                 AppliedProfile::GenericProton => {
                     c.set(State::Active, Some(&i18n("Proton (general)")));
                 }
-                AppliedProfile::None if game && snap.turbo_on => {
+                AppliedProfile::None if game && snap.standing.on => {
                     c.set(State::NotDetected, Some(&i18n("None")));
                 }
                 AppliedProfile::None => c.set(State::Off, Some(&i18n("None"))),
@@ -287,6 +308,7 @@ impl Overview {
         }
         if let Some(c) = self.chip("gpu") {
             let card = snap
+                .standing
                 .game
                 .as_ref()
                 .and_then(|g| g.render_card.clone())
@@ -330,10 +352,10 @@ pub(crate) fn upscaling_summary(snap: &Snapshot) -> (State, Option<String>) {
     // game's own upscaler to be chosen in its menu): it is still the one
     // that will, never Wine FSR's variable next to it.
     match &snap.ai_graphics {
-        Some(Status::Starting | Status::Loaded { .. }) if snap.game.is_some() => {
+        Some(Status::Starting | Status::Loaded { .. }) if snap.standing.game.is_some() => {
             return (State::Waiting, Some("OptiScaler".to_owned()));
         }
-        Some(Status::Failed { .. } | Status::NotDetected) if snap.game.is_some() => {
+        Some(Status::Failed { .. } | Status::NotDetected) if snap.standing.game.is_some() => {
             return (State::NotDetected, Some("OptiScaler".to_owned()));
         }
         _ => {}
@@ -383,7 +405,7 @@ pub(crate) fn frame_generation_summary(snap: &Snapshot) -> (State, Option<String
         return (state, Some("OptiScaler".to_owned()));
     }
     if snap.ai_frame_generation
-        && snap.game.is_some()
+        && snap.standing.game.is_some()
         && matches!(
             snap.ai_graphics,
             Some(Status::Starting | Status::Loaded { .. })

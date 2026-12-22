@@ -298,7 +298,6 @@ fn backoff(failures: u32, now: u64) -> u64 {
 /// Write `bytes` to `path` in one rename, flushed: a reader sees the old file
 /// or the new one, never half of one.
 pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
-    use std::io::Write as _;
     let dir = path.parent().context("no parent folder")?;
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     let tmp = dir.join(format!(
@@ -306,12 +305,7 @@ pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
         path.file_name().unwrap_or_default().to_string_lossy(),
         std::process::id()
     ));
-    let written = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
+    let written = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

@@ -638,7 +638,7 @@ pub fn build() -> gtk4::Widget {
         glib::spawn_future_local(async move {
             let plan = gio::spawn_blocking(|| {
                 bigame_core::migration::plan(
-                    std::path::Path::new(bigame_core::profiles::USER_PROFILES_DIR),
+                    bigame_core::profiles::user_dir(),
                     &bigame_core::games::detect_all(),
                 )
             })
@@ -679,7 +679,7 @@ pub fn build() -> gtk4::Widget {
                             })?;
                         bigame_core::migration::apply(
                             &plan,
-                            std::path::Path::new(bigame_core::profiles::USER_PROFILES_DIR),
+                            bigame_core::profiles::user_dir(),
                             &state,
                         )
                     })

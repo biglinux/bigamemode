@@ -28,7 +28,7 @@ use super::plan::Plan;
 use super::snapshot::Snapshot;
 
 /// Journal format version. Bumped when the on-disk shape changes; records from
-/// an unknown version are discarded rather than misinterpreted.
+/// an unknown version are set aside rather than misinterpreted.
 const FORMAT: u32 = 1;
 
 /// A persisted Booster activation.
@@ -144,8 +144,9 @@ impl Journal {
     /// Load a journal from `path`, if one exists and is intelligible.
     ///
     /// Returns `Ok(None)` for "no journal" and for "a journal we cannot trust",
-    /// which are the same thing from the caller's point of view. A corrupt
-    /// record is removed so it cannot keep failing forever.
+    /// which are the same thing from the caller's point of view. A record that
+    /// cannot be used is set aside (`set_aside`): the start goes on, and what
+    /// the machine looked like can still be read.
     ///
     /// # Errors
     /// Returns an error only for unexpected I/O failures.
@@ -162,17 +163,22 @@ impl Journal {
                     target: "booster",
                     found = j.format,
                     expected = FORMAT,
-                    "discarding journal written by an incompatible version"
+                    "setting aside a journal written by an incompatible version"
                 );
-                Self::clear_at(path);
+                Self::set_aside(path)?;
                 Ok(None)
             }
             Err(e) => {
-                tracing::warn!(target: "booster", error = %e, "discarding corrupt journal");
-                Self::clear_at(path);
+                tracing::warn!(target: "booster", error = %e, "setting aside a corrupt journal");
+                Self::set_aside(path)?;
                 Ok(None)
             }
         }
+    }
+
+    /// Rename the journal at `path` to `<name>.unusable.json`.
+    fn set_aside(path: &std::path::Path) -> Result<()> {
+        std::fs::rename(path, path.with_extension("unusable.json")).context("set journal aside")
     }
 
     /// Remove the journal from the default location. Booster is no longer active.
@@ -314,17 +320,20 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_journal_is_discarded_not_fatal() {
+    fn corrupt_journal_is_set_aside() {
         let f = Fixture::new("corrupt");
         std::fs::write(f.path(), b"{ this is not json").unwrap();
 
         assert!(Journal::load_from(f.path()).unwrap().is_none());
-        // and it is removed, so it cannot keep failing on every start
         assert!(!f.path().exists());
+        assert_eq!(
+            std::fs::read(f.path().with_extension("unusable.json")).unwrap(),
+            b"{ this is not json"
+        );
     }
 
     #[test]
-    fn journal_from_an_incompatible_format_is_discarded() {
+    fn journal_from_an_incompatible_format_is_set_aside() {
         let f = Fixture::new("format");
         std::fs::write(
             f.path(),

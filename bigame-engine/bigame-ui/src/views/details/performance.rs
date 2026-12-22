@@ -6,7 +6,9 @@ use adw::prelude::*;
 use libadwaita as adw;
 
 use bigame_core::capabilities::Support;
-use bigame_core::overview::{AppliedProfile, RequestedBy, Snapshot, State};
+use bigame_core::health::Fix;
+use bigame_core::overview::{RequestedBy, Snapshot, State};
+use bigame_core::standing::{AppliedProfile, Service};
 
 use crate::i18n::{i18n, ni18n, tr};
 use crate::widgets::status::{Body, StatusRow};
@@ -82,7 +84,7 @@ impl Performance {
     /// Show a reading.
     #[allow(clippy::too_many_lines)]
     pub fn show(&self, snap: &Snapshot) {
-        let game = snap.game.is_some();
+        let game = snap.standing.game.is_some();
         let yes = i18n("Yes");
         let no = i18n("No");
         let none = i18n("none");
@@ -90,13 +92,16 @@ impl Performance {
         // ── Turbo ───────────────────────────────────────────────────────
         let turbo_state = snap.turbo_state();
         // Why falcond failed, explained, when systemd says.
-        let failure = snap.backend_failure.as_ref().map(|f| {
+        let failure = snap.standing.service.failure().map(|f| {
             bigame_core::turbo::explain_backend_failure(f, &bigame_core::isa::CpuIsa::detect())
         });
         self.turbo.set_state(
             turbo_state,
             None,
             &match turbo_state {
+                _ if snap.standing.on && matches!(snap.standing.service, Service::Without(_)) => {
+                    i18n("General settings active. Per-game profiles unavailable.")
+                }
                 State::Active => i18n("On: falcond runs and applies each game's profile"),
                 State::Off => i18n("Off: Big Game Mode is not intervening in games"),
                 State::Error => failure
@@ -112,7 +117,7 @@ impl Performance {
             ))
             .fact(
                 &i18n("Service"),
-                &if snap.turbo_on {
+                &if snap.standing.service == Service::Running {
                     i18n("falcond.service active")
                 } else {
                     i18n("falcond.service inactive")
@@ -123,8 +128,9 @@ impl Performance {
                 "Turn Turbo off and on again at Home to restart it. Logs show why it failed.",
             )),
             State::Missing => match &snap.falcond_install {
-                Some(command) => body.command(command),
-                None => body.note(&i18n(bigame_core::health::FALCOND_NOT_IN_REPOSITORIES)),
+                Some(Fix::Command(command)) => body.command(command),
+                Some(Fix::Advice(advice)) => body.note(&tr(advice)),
+                None => body,
             },
             State::Off => body.note(&i18n(
                 "Turn Turbo on at Home. Until then no profile, scheduler or power profile is applied for a game.",
@@ -135,9 +141,9 @@ impl Performance {
 
         // ── falcond ─────────────────────────────────────────────────────
         let falcond_state = snap.falcond_state();
-        let (line, mut body) = match (&snap.falcond, falcond_state) {
+        let (line, mut body) = match (&snap.standing.falcond, falcond_state) {
             (Some(st), _) => {
-                let line = match &snap.profile {
+                let line = match &snap.standing.profile {
                     AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
                         i18n("Running · profile %s applied").replace("%s", name)
                     }
@@ -159,10 +165,10 @@ impl Performance {
                             st.profile_mode.clone()
                         },
                     );
-                if let Some(g) = &snap.game {
+                if let Some(g) = &snap.standing.game {
                     body = body.fact(&i18n("Game detected"), &g.process_name);
                 }
-                body = match &snap.profile {
+                body = match &snap.standing.profile {
                     AppliedProfile::Own { name, path, user } => body
                         .fact(&i18n("Profile applied"), name)
                         .fact(

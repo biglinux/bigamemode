@@ -55,13 +55,14 @@ screenshots behind them are in the history, at the tag `benchmarks-raw-data`
 | `cargo run -p bigame-core --example bench_native_report -- <session> [baseline] [--vary=KEY,…]` | verdicts for a session of a game's built-in benchmark, in the layout of `bigame-engine/benchmarks/` |
 | `cargo run -p bigame-core --example bench_report -- <session> <baseline>` | verdicts for a SuperTuxKart A/B session |
 | `cargo run -p bigame-core --example turbo_preset -- <id\|off>` and `--example launch_plan -- <executable>` | put a Turbo preset in force as Turbo does, and print the command Big Game Mode's launcher would run with it |
-| *Measure the difference* (a game card's menu) | the same A/B method for any game that starts directly, driven by the application |
+| *Measure in this game* (a game card's menu), or `cargo run -p bigame-core --example measure -- <log-dir> <seconds> <runs> <delay> <process> -- <command>` | the same method for any game that starts directly: Turbo off against Turbo on, with the profile falcond confirmed |
 
-The sessions are driven by the scripts in `bigame-engine/scripts/`:
-`bench-game.sh` (a game's built-in benchmark with its `[R]` rerun),
-`bench-lab.sh` (SuperTuxKart A/B sessions), `gpu-telemetry.sh` (a GPU
-sampler that forks nothing) and `scx-switch.sh` (the root side of scheduler
-sessions, one Polkit approval per session).
+The sessions are driven by `cargo xtask bench`, run from `bigame-engine/`:
+`game` (a game's built-in benchmark with its `[R]` rerun), `lab`
+(SuperTuxKart A/B sessions), `relaunch` (one launch per run, for arms that need
+the game closed), `gpu-telemetry` (a GPU sampler that forks nothing) and
+`scx-switch` (the root side of scheduler sessions, one Polkit approval per
+session). `cargo xtask bench` alone prints their settings.
 
 Each session directory holds `system.json` (the machine, with no host name,
 user, home or address), the runs of every arm, and the report.

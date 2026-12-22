@@ -221,21 +221,24 @@ fn fill(pages: &Pages, root: &gtk4::Widget, hw: &Rc<bigame_core::hardware::Hardw
         let root = root.clone();
         let tabs = pages.clone();
         glib::spawn_future_local(async move {
-            let mut since_slow = Duration::ZERO;
+            // The page was opened: read it once, even behind a game.
+            refresh();
+            slow();
+            let mut since_slow = Duration::from_millis(1);
             loop {
+                let wait = next_poll(&root, SNAPSHOT_FOCUSED, SNAPSHOT_BACKGROUND);
+                glib::timeout_future(wait).await;
+                since_slow += wait;
                 in_view(&root).await;
                 if !reading(&tabs) {
                     glib::timeout_future(PAUSED_CHECK).await;
                     continue;
                 }
                 refresh();
-                if since_slow.is_zero() || since_slow >= SLOW_INTERVAL {
+                if since_slow >= SLOW_INTERVAL {
                     slow();
                     since_slow = Duration::from_millis(1);
                 }
-                let wait = next_poll(&root, SNAPSHOT_FOCUSED, SNAPSHOT_BACKGROUND);
-                glib::timeout_future(wait).await;
-                since_slow += wait;
             }
         });
     }
@@ -244,32 +247,24 @@ fn fill(pages: &Pages, root: &gtk4::Widget, hw: &Rc<bigame_core::hardware::Hardw
     // loop's next look.
     for page in [&pages.overview, &pages.details] {
         let refresh = Rc::clone(&refresh);
-        page.widget().connect_map(move |w| {
-            if showing(w) {
-                refresh();
-            }
-        });
+        page.widget().connect_map(move |_| refresh());
     }
 
-    // falcond's status file: a profile applied or restored shows at once.
+    // falcond's status: a profile applied or restored shows at once.
     {
-        let refresh = Rc::clone(&refresh);
+        let refresh = Rc::downgrade(&refresh);
         let tabs = pages.clone();
-        let file = gio::File::for_path(bigame_core::status::status_path());
-        if let Ok(monitor) = file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-        {
-            monitor.connect_changed(move |_, _, _, event| {
-                if matches!(
-                    event,
-                    gio::FileMonitorEvent::Changed | gio::FileMonitorEvent::Created
-                ) && reading(&tabs)
-                {
+        glib::spawn_future_local(async move {
+            let mut status = bigame_core::status::follow();
+            while status.changed().await.is_ok() {
+                let Some(refresh) = refresh.upgrade() else {
+                    return;
+                };
+                if reading(&tabs) {
                     refresh();
                 }
-            });
-            // Kept for the life of the page, which is the life of the window.
-            std::mem::forget(monitor);
-        }
+            }
+        });
     }
 
     // A game starting or ending: the pipeline changes at once.

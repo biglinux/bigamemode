@@ -181,6 +181,9 @@ pub fn build() -> gtk4::Widget {
         .right_margin(12)
         .build();
     view.add_css_class("log-view");
+    view.update_property(&[gtk4::accessible::Property::Label(&i18n(
+        "Journal and log files",
+    ))]);
     install_tags(&view.buffer());
     let scroll = gtk4::ScrolledWindow::builder()
         .min_content_height(460)

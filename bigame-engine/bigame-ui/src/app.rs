@@ -7,6 +7,8 @@ use adw::prelude::*;
 use gtk4::glib;
 use libadwaita as adw;
 
+use bigame_core::standing::{Service, Standing};
+
 use crate::i18n::{i18n, tr};
 use crate::style;
 use crate::tray;
@@ -194,6 +196,13 @@ pub fn run() -> adw::glib::ExitCode {
             Err(e) => tracing::warn!(target: "fg", error = %format!("{e:#}"), "could not convert the lsfg-vk configuration"),
         });
 
+        // Profiles saved for a falcond build that read another directory.
+        std::thread::spawn(|| {
+            if let Err(e) = bigame_core::profiles::settle_unread() {
+                tracing::warn!(target: "turbo", error = %format!("{e:#}"), "profiles falcond does not read could not be moved");
+            }
+        });
+
         // Booster changes still in force while Turbo is off (falcond stopped
         // from outside, or the application killed mid-way) are put back.
         std::thread::spawn(|| match bigame_core::turbo::reconcile_blocking() {
@@ -236,6 +245,7 @@ pub fn run() -> adw::glib::ExitCode {
         // Started here, not with the window: the application keeps running
         // with its window closed, and that is when games are played.
         crate::game_watch::start();
+        crate::standing::start();
         crate::profile_offer::install(app);
         crate::crash_watch::install(app);
     });
@@ -282,7 +292,7 @@ pub fn run() -> adw::glib::ExitCode {
 
             let tray_handle = std::rc::Rc::new(tray_handle);
             follow_turbo(app, &tray_handle);
-            start_status_loop(tray_handle, &error_indicator);
+            follow_problems(tray_handle, &error_indicator);
         }
     });
 
@@ -426,111 +436,51 @@ fn follow_turbo(app: &adw::Application, tray_handle: &std::rc::Rc<tray::TrayHand
     });
 }
 
-/// Listens to every reading of Turbo's backend unit; `None` when systemd
-/// could not be asked.
-type UnitListener = Box<dyn Fn(Option<&bigame_core::systemd::UnitState>)>;
-
-thread_local! {
-    /// What else follows the status loop's readings of falcond's unit.
-    static UNIT_LISTENERS: std::cell::RefCell<Vec<UnitListener>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Be given every reading of Turbo's backend unit the status loop takes:
-/// every ten seconds, with the window hidden too. Home follows Turbo
-/// changed elsewhere from the very reading the tray's warning comes from,
-/// so systemd is asked once per tick, not once per surface.
-pub(crate) fn follow_backend_unit(
-    listener: impl Fn(Option<&bigame_core::systemd::UnitState>) + 'static,
-) {
-    UNIT_LISTENERS.with(|l| l.borrow_mut().push(Box::new(listener)));
-}
-
-/// What the status loop reads on its worker.
-struct StatusReading {
-    unit: Option<bigame_core::systemd::UnitState>,
-    missing_runtime: Vec<String>,
-    /// How to install `missing_runtime`, worked out on the worker: asking
+/// What the launch settings ask for and the system does not have.
+struct MissingRuntime {
+    packages: Vec<String>,
+    /// How to install `packages`, worked out on the worker: asking
     /// whether the repositories have them runs pacman.
     install: Option<Vec<String>>,
     install_shell_command: Option<String>,
 }
 
-impl StatusReading {
+impl MissingRuntime {
     fn read() -> Self {
-        let unit = bigame_core::systemd::Reader::shared()
-            .and_then(|r| r.unit_state(bigame_core::turbo::BACKEND_UNIT));
-        let missing_runtime = detect_missing_runtime_packages();
+        let packages = detect_missing_runtime_packages();
         Self {
-            unit,
-            install: install_missing_packages_action(&missing_runtime),
-            install_shell_command: install_missing_packages_shell_command(&missing_runtime),
-            missing_runtime,
+            install: install_missing_packages_action(&packages),
+            install_shell_command: install_missing_packages_shell_command(&packages),
+            packages,
         }
     }
 }
 
-/// Keep the tray's warning and the error indicator in step with the real
-/// state.
-fn start_status_loop(
+/// Keep the tray's warning and the error indicator in step with every
+/// reading of Turbo's standing.
+fn follow_problems(
     tray_handle: std::rc::Rc<tray::TrayHandle>,
     error_indicator: &std::sync::Arc<crate::widgets::error_indicator::ErrorIndicator>,
 ) {
-    // Tray and error indicator, from the systems that hold the state.
-    //
-    // Every ten seconds, read on a worker over the shared bus connection:
-    // the window may be hidden in the tray while a game runs, and the main
-    // loop must not wait on systemd. A stopped falcond is not an error: it
-    // is what Turbo off means. Only a unit systemd reports as failed is, and
-    // nothing offered here deletes anything.
-    let busy = std::rc::Rc::new(std::cell::Cell::new(false));
-    let read = std::rc::Rc::new({
+    {
         let error_indicator = std::sync::Arc::clone(error_indicator);
-        move || {
-            if busy.replace(true) {
-                return;
-            }
-            let (busy, tray_handle, error_indicator) = (
-                std::rc::Rc::clone(&busy),
+        crate::standing::subscribe(move |_| {
+            let (tray_handle, error_indicator) = (
                 std::rc::Rc::clone(&tray_handle),
                 std::sync::Arc::clone(&error_indicator),
             );
             glib::spawn_future_local(async move {
-                let reading = gtk4::gio::spawn_blocking(StatusReading::read).await;
-                busy.set(false);
-                if let Ok(reading) = reading {
-                    show_status(&reading, &tray_handle, &error_indicator);
-                    UNIT_LISTENERS.with(|l| {
-                        for listener in l.borrow().iter() {
-                            listener(reading.unit.as_ref());
-                        }
-                    });
+                let missing = gtk4::gio::spawn_blocking(MissingRuntime::read).await;
+                // The last standing, which may be newer than the one that
+                // started this reading.
+                if let (Ok(missing), Some(standing)) = (missing, crate::standing::current()) {
+                    show_problems(&standing, &missing, &tray_handle, &error_indicator);
                 }
             });
-        }
-    });
-    // After "Install Missing Packages", read again at once rather than up
-    // to ten seconds later.
-    {
-        let read = std::rc::Rc::clone(&read);
-        error_indicator.connect_action_done(move || read());
+        });
     }
-    read_again(read);
-}
-
-/// Read the status again in ten seconds, or in thirty while a game runs:
-/// each reading is a few round trips to systemd, and Turbo changes through
-/// Big Game Mode are read at once anyway.
-fn read_again(read: std::rc::Rc<dyn Fn()>) {
-    let wait = if crate::game_watch::current().is_some() {
-        30
-    } else {
-        10
-    };
-    glib::timeout_add_local_once(std::time::Duration::from_secs(wait), move || {
-        read();
-        read_again(read);
-    });
+    // After "Install Missing Packages", read again at once.
+    error_indicator.connect_action_done(crate::standing::refresh);
 }
 
 /// Look, a minute and a half after start and with no game running, for
@@ -568,26 +518,28 @@ fn warn_anti_cheat_later(app: &adw::Application) {
 }
 
 /// Put one reading on the tray and the error indicator.
-fn show_status(
-    reading: &StatusReading,
+fn show_problems(
+    standing: &Standing,
+    missing: &MissingRuntime,
     tray_handle: &tray::TrayHandle,
     error_indicator: &crate::widgets::error_indicator::ErrorIndicator,
 ) {
-    let unit = reading.unit.as_ref();
-    let missing_runtime = &reading.missing_runtime;
-    let backend_failed = unit.is_some_and(bigame_core::systemd::UnitState::is_failed);
-    let failure = unit.and_then(bigame_core::systemd::UnitState::failure);
-    let warning = if let (true, Some(failure)) = (backend_failed, failure) {
+    let missing_runtime = &missing.packages;
+    let failed = match &standing.service {
+        Service::Failed(failure) => Some(failure.as_ref()),
+        _ => None,
+    };
+    let warning = if let Some(Some(failure)) = failed {
         // The cause systemd gives, explained: a crash on an illegal CPU
         // instruction is not fixed by turning Turbo off and on again.
         let why = bigame_core::turbo::explain_backend_failure(
-            &failure,
+            failure,
             &bigame_core::isa::CpuIsa::detect(),
         );
         let title = tr(&why.title);
         error_indicator.set_error(&title, &tr(&why.summary), &tr(&why.advice));
         Some(title)
-    } else if backend_failed {
+    } else if failed.is_some() {
         error_indicator.set_error(
             &i18n("falcond stopped unexpectedly"),
             &i18n("The per-game optimization service failed, so games are not being optimized."),
@@ -596,17 +548,17 @@ fn show_status(
         Some(i18n("falcond stopped unexpectedly"))
     } else if !missing_runtime.is_empty() {
         let missing_csv = missing_runtime.join(", ");
-        let action = reading.install.clone();
+        let action = missing.install.clone();
         // The confirmation shows the very command the button runs.
         let install_hint = install_missing_packages_hint(
             missing_runtime,
             action
                 .as_deref()
                 .map(|a| a.join(" "))
-                .or_else(|| reading.install_shell_command.clone()),
+                .or_else(|| missing.install_shell_command.clone()),
         );
         if let Some(cmd) = action {
-            let copy_cmd = reading.install_shell_command.clone().unwrap_or_default();
+            let copy_cmd = missing.install_shell_command.clone().unwrap_or_default();
             error_indicator.set_error_with_action_and_copy(
                 &i18n("Missing Runtime Dependencies"),
                 &format!(
@@ -638,6 +590,7 @@ fn show_status(
     };
 
     tray_handle.set_warning(warning);
+    tray_handle.set_line(crate::standing::line(standing));
 }
 
 #[must_use]

@@ -1,43 +1,6 @@
 //! D-Bus integration with `PowerProfiles` and falcond status daemons.
 
-use std::sync::OnceLock;
-
-/// Cached system bus connection (for `PowerProfiles`).
-static SYSTEM_CONN: OnceLock<Option<zbus::blocking::Connection>> = OnceLock::new();
-
-fn system_conn() -> Option<&'static zbus::blocking::Connection> {
-    SYSTEM_CONN
-        .get_or_init(|| zbus::blocking::Connection::system().ok())
-        .as_ref()
-}
-
-/// Run a blocking zbus call from any context, async or not.
-///
-/// zbus's blocking API drives its own executor with `block_on`, and tokio
-/// panics outright if that happens on a runtime worker: *"Cannot start a
-/// runtime from within a runtime"*. Since these helpers are called both from
-/// the GTK main thread (no runtime) and from the Booster engine (inside one),
-/// the context has to be detected rather than assumed.
-///
-/// When a runtime is running, the call is moved to a plain OS thread and waited
-/// on. That thread does not touch the runtime, so there is no deadlock, and a
-/// D-Bus property read is short enough that the wait is not worth a more
-/// elaborate mechanism.
-fn blocking_dbus<T, F>(f: F) -> Option<T>
-where
-    F: FnOnce() -> T + Send + 'static,
-    T: Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_err() {
-        return Some(f());
-    }
-    std::thread::Builder::new()
-        .name("bigame-dbus-sync".into())
-        .spawn(f)
-        .ok()?
-        .join()
-        .ok()
-}
+use crate::bus::SYSTEM;
 
 // ── PowerProfiles ───────────────────────────────────────────────────────────
 
@@ -69,13 +32,9 @@ trait PowerProfiles {
 /// Returns `None` if daemon is unavailable.
 #[must_use]
 pub fn power_profile_get() -> Option<String> {
-    blocking_dbus(|| {
-        let conn = system_conn()?;
-        PowerProfilesProxyBlocking::new(conn)
-            .ok()
-            .and_then(|p| p.active_profile().ok())
-    })
-    .flatten()
+    SYSTEM
+        .with(|c| PowerProfilesProxyBlocking::new(c)?.active_profile())
+        .ok()
 }
 
 /// Set power profile (blocking).
@@ -85,17 +44,17 @@ pub fn power_profile_get() -> Option<String> {
 /// not happen, which callers must treat as a failure rather than ignoring.
 #[must_use]
 pub fn power_profile_set(profile: &str) -> bool {
-    let profile = profile.to_owned();
-    blocking_dbus(move || {
-        let Some(conn) = system_conn() else {
-            return false;
-        };
-        PowerProfilesProxyBlocking::new(conn)
-            .ok()
-            .and_then(|p| p.set_active_profile(&profile).ok())
-            .is_some()
-    })
-    .unwrap_or(false)
+    SYSTEM
+        .with(|c| PowerProfilesProxyBlocking::new(c)?.set_active_profile(profile))
+        .is_ok()
+}
+
+/// Whether no service keeps a power profile on this machine: none runs, and
+/// the bus can start none.
+#[must_use]
+pub fn power_profiles_gone() -> bool {
+    const NAME: &str = "org.freedesktop.UPower.PowerProfiles";
+    !system_service_running(NAME) && !system_service_activatable(NAME)
 }
 
 /// Profile names power-profiles-daemon offers on this machine.
@@ -104,25 +63,16 @@ pub fn power_profile_set(profile: &str) -> bool {
 /// three exist: on some platforms `performance` is absent entirely.
 #[must_use]
 pub fn power_profiles_available() -> Vec<String> {
-    blocking_dbus(|| {
-        let Some(conn) = system_conn() else {
-            return Vec::new();
-        };
-        let Ok(proxy) = PowerProfilesProxyBlocking::new(conn) else {
-            return Vec::new();
-        };
-        let Ok(profiles) = proxy.profiles() else {
-            return Vec::new();
-        };
-        profiles
-            .iter()
-            .filter_map(|dict| {
-                let v = dict.get("Profile")?;
-                <&str>::try_from(v).ok().map(str::to_owned)
-            })
-            .collect()
-    })
-    .unwrap_or_default()
+    let profiles = SYSTEM
+        .with(|c| PowerProfilesProxyBlocking::new(c)?.profiles())
+        .unwrap_or_default();
+    profiles
+        .iter()
+        .filter_map(|dict| {
+            let v = dict.get("Profile")?;
+            <&str>::try_from(v).ok().map(str::to_owned)
+        })
+        .collect()
 }
 
 /// Whether a well-known name currently has an owner on the system bus.
@@ -131,39 +81,21 @@ pub fn power_profiles_available() -> Vec<String> {
 /// feature does not exist here": the two have different fixes.
 #[must_use]
 pub fn system_service_running(name: &str) -> bool {
-    let name = name.to_owned();
-    blocking_dbus(move || {
-        let Some(conn) = system_conn() else {
-            return false;
-        };
-        let Ok(proxy) = zbus::blocking::fdo::DBusProxy::new(conn) else {
-            return false;
-        };
-        let Ok(bus_name) = zbus::names::BusName::try_from(name.as_str()) else {
-            return false;
-        };
-        proxy.name_has_owner(bus_name).unwrap_or(false)
-    })
-    .unwrap_or(false)
+    let Ok(name) = zbus::names::BusName::try_from(name) else {
+        return false;
+    };
+    SYSTEM
+        .with(|c| Ok(zbus::blocking::fdo::DBusProxy::new(c)?.name_has_owner(name.clone())?))
+        .unwrap_or(false)
 }
 
 /// Whether the system bus can start service `name` on demand (a D-Bus
 /// activation file names it). Asking does not start it.
 #[must_use]
 pub fn system_service_activatable(name: &str) -> bool {
-    let name = name.to_owned();
-    blocking_dbus(move || {
-        let Some(conn) = system_conn() else {
-            return false;
-        };
-        let Ok(proxy) = zbus::blocking::fdo::DBusProxy::new(conn) else {
-            return false;
-        };
-        proxy
-            .list_activatable_names()
-            .is_ok_and(|names| names.iter().any(|n| n.as_str() == name))
-    })
-    .unwrap_or(false)
+    SYSTEM
+        .with(|c| Ok(zbus::blocking::fdo::DBusProxy::new(c)?.list_activatable_names()?))
+        .is_ok_and(|names| names.iter().any(|n| n.as_str() == name))
 }
 
 // ── Falcond status D-Bus service ────────────────────────────────────────────
@@ -175,7 +107,7 @@ pub fn system_service_activatable(name: &str) -> bool {
 /// Interface  : `com.biglinux.BiGameMode.Falcond`
 ///
 /// External tools (scripts, shell widgets, monitors) can subscribe to the
-/// `StatusChanged` signal instead of polling `/tmp/falcond_status` directly.
+/// `StatusChanged` signal instead of polling falcond's status file.
 pub mod service {
     use zbus::object_server::SignalEmitter;
 
@@ -189,17 +121,17 @@ pub mod service {
         /// Return current falcond status (raw key-value text).
         #[allow(clippy::unused_self)] // zbus interface methods require &self
         fn get_status(&self) -> String {
-            // Opened once, without following a link or blocking on a FIFO,
-            // checked on the open file and capped: never a check-then-open.
-            crate::status::read_trusted(crate::status::status_path()).unwrap_or_default()
+            crate::status::Published::newest()
+                .map(|p| p.text)
+                .unwrap_or_default()
         }
 
-        /// Emitted whenever `/tmp/falcond_status` changes.
+        /// Emitted when falcond's status changes.
         #[zbus(signal)]
         async fn status_changed(ctx: &SignalEmitter<'_>, content: &str) -> zbus::Result<()>;
     }
 
-    /// Async service loop: register on the session bus, poll the file, emit signals.
+    /// Async service loop: register on the session bus, follow falcond's status, emit signals.
     async fn run() -> zbus::Result<()> {
         let conn = zbus::connection::Builder::session()?
             .name(BUS_NAME)?
@@ -209,34 +141,12 @@ pub mod service {
 
         tracing::info!("falcond D-Bus status service registered as {BUS_NAME}");
 
-        // falcond owns no D-Bus name to subscribe to, so its status file is the
-        // only channel. It is watched, not polled: the watcher thread blocks in
-        // the kernel and speaks only when the contents change.
-        let path = crate::status::status_path();
-        let Some(mut changes) = crate::watch::watch_file(path) else {
-            tracing::warn!(
-                "could not watch {}; falcond status will not be broadcast",
-                path.display()
-            );
-            return Ok(());
-        };
-
+        let mut status = crate::status::follow();
         loop {
-            // The watcher is a blocking thread, so receiving is moved off the
-            // reactor rather than blocking it.
-            let received =
-                tokio::task::spawn_blocking(move || changes.recv().ok().map(|c| (c, changes)))
-                    .await;
-            let Ok(Some((_, returned))) = received else {
-                tracing::debug!("falcond status watcher stopped");
+            if status.changed().await.is_err() {
                 return Ok(());
-            };
-            changes = returned;
-            // The watcher only says the file changed. What is broadcast is read
-            // the way every status read is, from a root-owned regular file.
-            let Some(content) = crate::status::read_trusted(path) else {
-                continue;
-            };
+            }
+            let content = status.borrow_and_update().clone();
 
             let iface_ref = conn
                 .object_server()

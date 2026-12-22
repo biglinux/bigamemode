@@ -24,6 +24,7 @@
 //! writes per-frame CSV. Nothing here modifies the game or injects anything of
 //! its own.
 pub mod lab;
+pub mod measure;
 pub mod native;
 pub mod result;
 
@@ -56,7 +57,12 @@ impl Capture {
     /// Compute statistics. Returns `None` when the capture is too short.
     #[must_use]
     pub fn stats(&self) -> Option<FrameStats> {
-        FrameStats::from_frametimes(&self.frametimes_ms, self.duration_s)
+        let mut stats = FrameStats::from_frametimes(&self.frametimes_ms, self.duration_s)?;
+        // A card without the sensor is logged as 0 W.
+        #[allow(clippy::cast_precision_loss)]
+        let mean = self.gpu_power.iter().sum::<f64>() / self.gpu_power.len() as f64;
+        stats.gpu_power_w = (mean > 0.0).then_some(mean);
+        Some(stats)
     }
 }
 
@@ -202,10 +208,17 @@ pub fn newest_capture_in(dir: &Path) -> Result<Option<PathBuf>> {
 /// window is a fixed length, each run captures a different mix of menu and
 /// gameplay (a `SuperTuxKart` run can vary between 1541 and 3871 frames that
 /// way), which is noise no statistic can rescue.
+///
+/// `fps_limit` is the cap `MangoHud` itself holds in this launch; `0` is none.
 #[must_use]
-pub fn mangohud_config(folder: &Path, duration_s: u32, start_delay_s: u32) -> String {
+pub fn mangohud_config(
+    folder: &Path,
+    duration_s: u32,
+    start_delay_s: u32,
+    fps_limit: u32,
+) -> String {
     format!(
-        "output_folder={}\nlog_duration={duration_s}\nautostart_log={start_delay_s}\nfps_limit=0\n",
+        "output_folder={}\nlog_duration={duration_s}\nautostart_log={start_delay_s}\nfps_limit={fps_limit}\n",
         folder.display()
     )
 }
@@ -235,6 +248,8 @@ pub struct FrameStats {
     pub low_0_1_fps: Option<f64>,
     /// Frames taking more than twice the median.
     pub stutters: usize,
+    /// Mean power the graphics card used, in watts, when it reports it.
+    pub gpu_power_w: Option<f64>,
 }
 
 impl FrameStats {
@@ -275,6 +290,7 @@ impl FrameStats {
             stutters: count_stutters(frametimes_ms, percentile(&sorted, 50.0)),
             frames: n,
             duration_s: span,
+            gpu_power_w: None,
         })
     }
 }
@@ -365,7 +381,7 @@ pub fn noise_floor(values: &[f64]) -> Option<f64> {
 ///
 /// 1% low first, because it is what is felt; average FPS last, because it is
 /// the easiest number to move without improving anything.
-type MetricReader = fn(&FrameStats) -> f64;
+type MetricReader = fn(&FrameStats) -> Option<f64>;
 
 /// name, unit, direction, and how to read it from a run. The name is shown
 /// translated (see `Outcome::describe_text`); the unit is not.
@@ -373,24 +389,29 @@ type Metric = (&'static str, &'static str, Direction, MetricReader);
 
 const METRICS: &[Metric] = &[
     (N_("1% low"), "fps", Direction::HigherIsBetter, |s| {
-        s.low_1_fps
+        Some(s.low_1_fps)
     }),
     (N_("P99 frametime"), "ms", Direction::LowerIsBetter, |s| {
-        s.p99_ms
+        Some(s.p99_ms)
     }),
     (N_("P95 frametime"), "ms", Direction::LowerIsBetter, |s| {
-        s.p95_ms
+        Some(s.p95_ms)
     }),
     (N_("Average FPS"), "fps", Direction::HigherIsBetter, |s| {
-        s.avg_fps
+        Some(s.avg_fps)
     }),
+    (GPU_POWER, "W", Direction::LowerIsBetter, |s| s.gpu_power_w),
 ];
+
+/// The name of the metric for the power the graphics card uses.
+pub const GPU_POWER: &str = N_("Graphics card power");
 
 /// Compare every run of two configurations, metric by metric, with the test
 /// `docs/BENCHMARKS.md` describes: both arms need two runs or more and a
 /// coefficient of variation within 5 %, and a difference counts only above
 /// the noise and past Welch's t-test at 95 % ([`crate::benchmark::result`]).
-/// This is what "Measure the difference" reports.
+/// This is what "Measure in this game" reports. A metric some run lacks (no
+/// power sensor) is left out.
 #[must_use]
 pub fn compare_arms(
     baseline_runs: &[FrameStats],
@@ -400,14 +421,15 @@ pub fn compare_arms(
     use crate::booster::report::Outcome;
     METRICS
         .iter()
-        .map(|(name, unit, direction, get)| {
-            let base = ArmSummary::new("baseline", baseline_runs.iter().map(get).collect());
-            let cand = ArmSummary::new("candidate", candidate_runs.iter().map(get).collect());
+        .filter_map(|(name, unit, direction, get)| {
+            let values = |runs: &[FrameStats]| runs.iter().map(get).collect::<Option<Vec<_>>>();
+            let base = ArmSummary::new("baseline", values(baseline_runs)?);
+            let cand = ArmSummary::new("candidate", values(candidate_runs)?);
             let (Some(base), Some(cand)) = (base, cand) else {
-                return Outcome::NotMeasured;
+                return Some(Outcome::NotMeasured);
             };
             let (before, after) = (base.mean, cand.mean);
-            match Comparison::new(*name, base, cand).verdict {
+            Some(match Comparison::new(*name, base, cand).verdict {
                 Verdict::Inconclusive => Outcome::Inconclusive {
                     metric: (*name).to_owned(),
                 },
@@ -436,7 +458,7 @@ pub fn compare_arms(
                         }
                     }
                 }
-            }
+            })
         })
         .collect()
 }
@@ -605,7 +627,7 @@ fps,frametime,cpu_load,cpu_power,gpu_load,cpu_temp,gpu_temp,gpu_core_clock,gpu_m
 
     #[test]
     fn mangohud_config_is_well_formed() {
-        let cfg = mangohud_config(Path::new("/tmp/logs"), 30, 12);
+        let cfg = mangohud_config(Path::new("/tmp/logs"), 30, 12, 0);
         assert!(cfg.contains("output_folder=/tmp/logs"));
         assert!(cfg.contains("log_duration=30"));
         assert!(cfg.contains("autostart_log=12"));

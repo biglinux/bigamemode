@@ -179,13 +179,21 @@ impl Knob {
     /// Returns an error if the value is not accepted here, or if the write
     /// mechanism fails.
     pub async fn write(&self, value: &str) -> Result<()> {
-        if !self.accepts(value) {
+        let accepted = self.allowed_values();
+        if accepted.is_empty() {
+            return Err(NotAccepted(Text::with(
+                N_("%s cannot be changed now: this machine or its service does not answer"),
+                [Arg::Text(self.title_text())],
+            ))
+            .into());
+        }
+        if !accepted.iter().any(|v| v == value) {
             return Err(NotAccepted(Text::with(
                 N_("%s does not accept %s on this machine (accepted: %s)"),
                 [
                     Arg::Text(self.title_text()),
                     Arg::Raw(format!("{value:?}")),
-                    Arg::Raw(format!("{:?}", self.allowed_values())),
+                    Arg::Raw(accepted.join(", ")),
                 ],
             ))
             .into());
@@ -485,12 +493,14 @@ mod tests {
             .write("definitely-not-a-governor")
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("does not accept"));
         let refused = err.downcast_ref::<NotAccepted>().expect("a typed refusal");
-        assert_eq!(
-            refused.0.template,
+        // A virtual machine has no cpufreq, so nothing to choose from.
+        let expected = if Knob::CpuGovernor.allowed_values().is_empty() {
+            "%s cannot be changed now: this machine or its service does not answer"
+        } else {
             "%s does not accept %s on this machine (accepted: %s)"
-        );
+        };
+        assert_eq!(refused.0.template, expected);
     }
 
     /// A sysfs CPU tree in a private folder: `cpus` as (directory, value of

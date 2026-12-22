@@ -52,19 +52,37 @@ systemd reports it**, never a flag of Big Game Mode's own, so it cannot say
   the next boot. Home shows the error, and a click turns off whatever is
   still in force.
 - **Off that Big Game Mode did not ask for** (falcond stopped from outside,
-  crashed, *Hand back*): Home's poller sees the unit go inactive and puts the
-  preset and the Booster back (`turbo::tidy_up_blocking`), off the main
-  thread.
+  crashed, *Hand back*): systemd's own signals tell the UI the unit went
+  inactive (`systemd::UnitChanges`), and it puts the preset and the Booster
+  back (`turbo::tidy_up_blocking`), off the main thread.
 - falcond does not unload the scheduler its general configuration loaded when
-  it stops (2.0.14, `daemon.zig`): the scheduler loaded before Turbo is
-  recorded (`scheduler-before-turbo.json`) and one Turbo left loaded is
-  reported under Failed. The helper gets no method to stop schedulers.
+  it stops (2.0.14, `daemon.zig`), and one killed during a game leaves the
+  power profile at `performance`. The helper records both as it starts falcond
+  (`before-turbo.json`) and puts them back once falcond has stopped, each only
+  while it still is what falcond set: a scheduler or profile chosen meanwhile
+  stays. The record has a part for each, dropped once that one is back; what
+  cannot be put back is reported and stays recorded for the next try. power-profiles-daemon keeps its profile across a boot, so a machine
+  that lost power under a game is treated as that crash: a record from an
+  earlier boot puts `performance` back to what it was. A scheduler that was
+  running before Turbo runs again after it, with its mode and arguments.
+  `scx_loader` answers success to `StartScheduler` while another scheduler
+  runs and changes nothing, so the helper stops that one first and reads the
+  result back. falcond's request also starts a stopped `scx_loader`, which then
+  loads its own default; the helper stops it again. Without a record on disk falcond is not started, and *Hand back*
+  fails while anything is still to be put back.
 - The service is the switch because it is the only one that works:
   stopping it restores an active profile, while
   `enable_performance_mode = false` is honoured only at start-up.
 - The first time Big Game Mode changes falcond, the state it found (enabled or
   not, running or not) is recorded in `/var/lib/bigame-mode/game-backend.json`.
   *Settings → Hand back* and package removal restore exactly that.
+
+*Measure in this game* (`bigame-core/src/benchmark/measure.rs`) runs one game by
+turns with Turbo off and on through the same `turn_on`/`turn_off`, discards the
+first run of each, and puts Turbo back on every path, failures included. The
+window's and the tray's Turbo switches stay off meanwhile. It reads the profile
+from `Standing` during each run with Turbo on, so a result says whether falcond
+took part. It is offered only for a game with a direct launch command.
 
 ## Who writes what
 
@@ -109,10 +127,6 @@ apply → verify → report → restore**.
 - The journal (`$XDG_STATE_HOME/bigame-mode/booster-journal.json`, 0600) is
   written before the first change and carries the boot id, so a journal from a
   previous boot is discarded.
-- *Measure the difference* (a game card's menu) alternates baseline and
-  optimized runs of the game, discards the first run of each arm and restores
-  the baseline on every path. It checks the plan first and says when there is
-  nothing to compare.
 
 ## Profiles and game detection
 
@@ -651,18 +665,19 @@ directory.
 | Path | Content |
 |---|---|
 | `/etc/falcond/config.conf` | falcond's global configuration (written by the helper) |
-| `/usr/share/falcond/profiles/user/<process>.conf` | per-game falcond profiles (written by the helper; the directory is the package's, the only part of falcond's tree the helper can write) |
+| `/etc/falcond/profiles/user/<process>.conf` | per-game falcond profiles, written by the helper, for a falcond built as BigLinux builds it; a plain build reads `/usr/share/falcond/profiles/user/` instead. The directory is read from the installed falcond, and profiles found in the other one are moved to it |
 | `/var/lib/bigame-mode/game-backend.json` | how falcond was before Big Game Mode took charge |
+| `/var/lib/bigame-mode/before-turbo.json` | the power profile and scheduler in force before Turbo, until both are back |
 | `/var/lib/falcond/status`, `/tmp/falcond_status` | falcond's status, read only when it is a root-owned regular file |
 | `$XDG_CONFIG_HOME/bigame-mode/` | `settings.toml` (window, last page, theme; absent on a first run), `video.toml`, `gamescope.toml`, `games/<process>.toml` |
-| `$XDG_STATE_HOME/bigame-mode/` | Booster journal, last Turbo report, profile-migration backups, `turbo-preset-active.toml` (the preset in force and the user's own values before it), `scheduler-before-turbo.json`, `lsfg-vk.toml` (lsfg-vk entries Big Game Mode wrote or set aside), `mangohud/steam-added.toml`, `crashes.json` (the last 20 games that closed with an error) |
+| `$XDG_STATE_HOME/bigame-mode/` | Booster journal, last Turbo report, profile-migration backups, `turbo-preset-active.toml` (the preset in force and the user's own values before it), `lsfg-vk.toml` (lsfg-vk entries Big Game Mode wrote or set aside), `mangohud/steam-added.toml`, `crashes.json` (the last 20 games that closed with an error) |
 | `$XDG_CACHE_HOME/bigame-mode/game-info/` | `store.json` (ratings, counts and their readings, when each source last answered and why one does not), `anticheat-games.json` and its `ETag` |
-| `$XDG_CONFIG_HOME/bigame-mode/vkbasalt-cas.conf` | the CAS-only vkBasalt file the Pretty preset points `VKBASALT_CONFIG_FILE` at |
+| `$XDG_CONFIG_HOME/bigame-mode/vkbasalt-cas.conf` | the CAS-only vkBasalt file the Visual quality preset points `VKBASALT_CONFIG_FILE` at |
 | `$XDG_CONFIG_HOME/bigame-mode/graphics-games.toml` | the user's own AI Graphics game list (optional) |
 | `$XDG_STATE_HOME/bigame-mode/graphics/<game>/` | AI Graphics manifests and backups |
 | `$XDG_CACHE_HOME/bigame-mode/graphics/optiscaler/<version>/` | the downloaded, verified OptiScaler releases with their archive (Repair unpacks from it); after Apply, Update, Reinstall, Restore and removal only the releases a manifest names (installed, or kept for Go back) and those fetched in the last day stay |
 | `$XDG_CACHE_HOME/bigame-mode/graphics/optiscaler/releases.json` | the stable releases GitHub lists with a checksum, refreshed at most daily |
-| `$XDG_CACHE_HOME/bigame-mode/benchmark/` | MangoHud captures of *Measure the difference* |
+| `$XDG_CACHE_HOME/bigame-mode/benchmark/` | MangoHud captures of *Measure in this game* |
 
 ## Network, logs and the application's own cost
 
@@ -681,7 +696,9 @@ directory.
   `BIGAME_PID`, `BIGAME_PROCESS`, `BIGAME_PROFILE`, `BIGAME_LAUNCHER`,
   `BIGAME_APP`, `BIGAME_PRESET` and `BIGAME_OPERATION`:
   `journalctl BIGAME_GAME=SOTTR.exe` gives one game's story.
-- falcond's status file is watched with inotify, never polled. A status file
+- falcond's unit is followed through systemd's signals and re-read once a
+  minute, every 10 s only when systemd refuses the subscription. Its status
+  file is watched with inotify, never polled. A status file
   left by a stopped or killed falcond is believed only while falcond runs. The game
   watcher reads `/proc` every 5 s without spawning a process. Details reads
   only while it is on screen; its snapshot spawns no process (no

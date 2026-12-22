@@ -5,54 +5,85 @@
 //!
 //! # Where it lives, and why that matters
 //!
-//! falcond 2.0.2 hardcodes `/tmp/falcond_status` — the path is the only one in
-//! its binary, and the `status_dir` setting some documentation mentions is not
-//! implemented in this release. `/run/falcond`, which would be the correct
-//! location, does not exist.
+//! falcond writes `/var/lib/falcond/status`, in a directory only root can
+//! write, and mirrors it to `/tmp/falcond_status` for other programs. `/tmp`
+//! is world-writable: before falcond starts, any local user can create the
+//! mirror first, or plant a symlink. Nothing here writes the file, so there is
+//! no privilege escalation, but a spoofed status would make the UI report a
+//! scheduler, a V-Cache mode and an active profile that are not real. A file
+//! is therefore read only when it is a regular file owned by root.
 //!
-//! `/tmp` is world-writable. falcond runs as root and creates the file, but if
-//! it has not started yet any local user can create `/tmp/falcond_status`
-//! first, or replace it with a symlink pointing somewhere else. Nothing here
-//! writes the file, so there is no privilege escalation — but a spoofed status
-//! would make the UI report a scheduler, a V-Cache mode and an active profile
-//! that are not real, which is exactly the kind of confident falsehood this
-//! project exists to stop.
+//! # Whose it is, and how old
 //!
-//! [`read`] therefore accepts the file only when it is a regular file owned by
-//! root. Newer falcond releases (checked against upstream 2.0.14) also write
-//! `/var/lib/falcond/status`, in a root-owned directory; that one is preferred
-//! whenever it exists.
+//! Either file can be left from an earlier falcond: one that was killed, or
+//! another version that wrote only the other path. The newer of the two is
+//! read, and [`current`] believes it only when the falcond running now wrote
+//! it. falcond writes it at start-up, whenever a profile changes, at every
+//! full scan (`poll_interval_ms`, 9 s by default) and as it stops.
 
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
-/// Where newer falcond releases publish, in a directory only root can write.
+use crate::systemd::UnitState;
+
+/// Where falcond publishes, in a directory only root can write.
 pub const STATE_STATUS_PATH: &str = "/var/lib/falcond/status";
 
-/// Where falcond 2.x actually writes, in world-writable `/tmp`.
+/// The mirror falcond keeps for other programs.
 pub const STATUS_PATH: &str = "/tmp/falcond_status";
 
-/// The status file to read, preferring falcond's state directory over `/tmp`.
-#[must_use]
-pub fn status_path() -> &'static Path {
-    let state = Path::new(STATE_STATUS_PATH);
-    if state.exists() {
-        state
-    } else {
-        Path::new(STATUS_PATH)
-    }
+/// Every place a status can be.
+pub const STATUS_PATHS: [&str; 2] = [STATE_STATUS_PATH, STATUS_PATH];
+
+/// How much older than falcond's start a file it wrote can look: file times
+/// come from a clock that advances once per kernel tick, 10 ms at 100 Hz.
+const TIMESTAMP_SLACK: Duration = Duration::from_millis(10);
+
+/// The most of a status file that is read. A status is a few hundred bytes;
+/// a file another user made huge must not be read to exhaustion.
+const MAX_STATUS_BYTES: u64 = 64 * 1024;
+
+/// A status file as found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Published {
+    /// Which of [`STATUS_PATHS`] it was read from.
+    pub path: &'static str,
+    /// Its text.
+    pub text: String,
+    /// When it was written.
+    pub written_at: SystemTime,
 }
 
-/// Whether `path` is a regular file owned by root.
-///
-/// `symlink_metadata` deliberately does not follow links: a symlink planted in
-/// `/tmp` would otherwise report the metadata of whatever it points at.
-#[must_use]
-pub fn is_trustworthy(path: &Path) -> bool {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) => meta.is_file() && meta.uid() == 0,
-        Err(_) => false,
+impl Published {
+    /// The newest status falcond left, whoever wrote it and however old.
+    #[must_use]
+    pub fn newest() -> Option<Self> {
+        STATUS_PATHS
+            .into_iter()
+            .filter_map(|path| {
+                let (text, written_at) = read_owned_by(Path::new(path), 0)?;
+                Some(Self {
+                    path,
+                    text,
+                    written_at,
+                })
+            })
+            // `max_by_key` keeps the last of two equals; the mirror is
+            // written after the original and says the same.
+            .max_by_key(|p| p.written_at)
+    }
+
+    /// Whether the falcond running as `unit` wrote it.
+    #[must_use]
+    pub fn is_from(&self, unit: &UnitState) -> bool {
+        unit.is_active()
+            && unit
+                .service
+                .as_ref()
+                .and_then(|s| s.started_at)
+                .is_some_and(|started| self.written_at + TIMESTAMP_SLACK >= started)
     }
 }
 
@@ -94,50 +125,33 @@ pub struct FalcondStatus {
     pub available_scx: Vec<String>,
 }
 
-/// Read and parse falcond's status.
-///
-/// Returns `None` when the file is absent, unreadable, or fails the ownership
-/// check described in the module documentation.
+/// The last status falcond wrote, however old: what this falcond can do and
+/// was configured with. For what is in force now, ask [`current`].
 #[must_use]
-pub fn read() -> Option<FalcondStatus> {
-    read_from(status_path())
+pub fn last_written() -> Option<FalcondStatus> {
+    Published::newest().map(|p| parse(&p.text))
 }
 
-/// `status` only while falcond runs. falcond rewrites its file as it stops
-/// cleanly, but one killed (SIGKILL, a crash) leaves the last one in place,
-/// `ACTIVE_PROFILE` and all, and a stopped falcond applies nothing.
+/// The status of the falcond running as `unit`.
+///
+/// `None` when it is not running, and while it has written none yet: the file
+/// of a falcond that was killed still names the profile it had active.
+/// "No status" therefore never means "no game".
 #[must_use]
-pub fn live(status: Option<FalcondStatus>, falcond_running: bool) -> Option<FalcondStatus> {
-    status.filter(|_| falcond_running)
+pub fn current(unit: &UnitState) -> Option<FalcondStatus> {
+    Published::newest()
+        .filter(|p| p.is_from(unit))
+        .map(|p| parse(&p.text))
 }
 
-/// Read and parse a specific status file, after checking it can be trusted.
+/// The text of the status file at `path` and when it was written, if it is a
+/// whole status in a regular file of `owner`.
 ///
-/// Returns `None` rather than an error: from the caller's point of view "no
-/// status" and "status we will not believe" lead to the same behaviour, and
-/// treating a spoofed file as absent is the safe reading.
-#[must_use]
-pub fn read_from(path: &Path) -> Option<FalcondStatus> {
-    let content = read_trusted(path);
-    if content.is_none() && path.exists() {
-        tracing::warn!(
-            target: "security",
-            path = %path.display(),
-            "ignoring falcond status: not a root-owned regular file"
-        );
-    }
-    content.as_deref().map(parse)
-}
-
-/// The status file's text, if it is a root-owned regular file.
-///
-/// The check is made on the descriptor that is then read (`fstat`), so the
+/// The checks are made on the descriptor that is then read (`fstat`), so the
 /// file cannot be swapped between check and read. The open neither follows a
 /// symlink nor blocks: in `/tmp`, before falcond has created it, the name can
 /// be anyone's, including a FIFO that would hang a blocking open for ever.
-/// At most [`crate::watch::MAX_WATCHED_BYTES`] are read.
-#[must_use]
-pub fn read_trusted(path: &Path) -> Option<String> {
+fn read_owned_by(path: &Path, owner: u32) -> Option<(String, SystemTime)> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
     let file = std::fs::OpenOptions::new()
@@ -146,14 +160,84 @@ pub fn read_trusted(path: &Path) -> Option<String> {
         .open(path)
         .ok()?;
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.uid() != 0 {
+    if !meta.is_file() || meta.uid() != owner {
+        tracing::warn!(
+            target: "security",
+            path = %path.display(),
+            "ignoring falcond status: not a regular file of its owner"
+        );
         return None;
     }
-    let mut content = String::new();
-    file.take(crate::watch::MAX_WATCHED_BYTES)
-        .read_to_string(&mut content)
-        .ok()?;
-    Some(content)
+    let mut text = String::new();
+    file.take(MAX_STATUS_BYTES).read_to_string(&mut text).ok()?;
+    // Every falcond writes this line, near the end: a text without it is not
+    // a status, or not yet all of one.
+    text.lines()
+        .any(|line| line.starts_with("ACTIVE_PROFILE:"))
+        .then_some((text, meta.modified().ok()?))
+}
+
+/// Follow falcond's status: the receiver holds the newest text, and is
+/// notified when it changes. falcond rewriting the same text is no change.
+///
+/// One thread watches for the whole process, blocked in the kernel until a
+/// status file is touched, and it needs neither falcond nor its directory to
+/// exist yet.
+#[must_use]
+pub fn follow() -> tokio::sync::watch::Receiver<String> {
+    use std::sync::OnceLock;
+    static NEWEST: OnceLock<tokio::sync::watch::Sender<String>> = OnceLock::new();
+    NEWEST
+        .get_or_init(|| {
+            let (tx, _) = tokio::sync::watch::channel(String::new());
+            let sender = tx.clone();
+            // In `/tmp` every program's files wake the thread, so the mirror
+            // is watched only where falcond has never written the original.
+            let [state, mirror] = STATUS_PATHS.map(Path::new);
+            let paths = if state.exists() {
+                vec![state]
+            } else {
+                vec![state, mirror]
+            };
+            let watching = std::thread::Builder::new()
+                .name("bigame-status".into())
+                .spawn(move || {
+                    publish_changes(&paths, &sender, || Published::newest().map(|p| p.text));
+                });
+            if let Err(e) = watching {
+                tracing::warn!(error = %e, "falcond's status will not be followed");
+            }
+            tx
+        })
+        .subscribe()
+}
+
+/// Send what `read` returns, now and each time one of `paths` changes, when
+/// it differs from what was last sent. Returns only if watching fails.
+fn publish_changes(
+    paths: &[&Path],
+    newest: &tokio::sync::watch::Sender<String>,
+    read: impl Fn() -> Option<String>,
+) {
+    let Some(mut watch) = crate::watch::FileWatch::new(paths) else {
+        tracing::warn!("inotify is unavailable; falcond's status will not be followed");
+        return;
+    };
+    loop {
+        if let Some(text) = read() {
+            newest.send_if_modified(|last| {
+                let changed = *last != text;
+                if changed {
+                    *last = text;
+                }
+                changed
+            });
+        }
+        if !watch.wait() {
+            tracing::warn!("watching falcond's status failed; it is no longer followed");
+            return;
+        }
+    }
 }
 
 /// Parse status file content into structured data.
@@ -254,26 +338,103 @@ pub fn parse(content: &str) -> FalcondStatus {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_status_left_by_a_stopped_falcond_is_not_believed() {
-        let left = parse("ACTIVE_PROFILE: Cyberpunk2077.exe\n");
-        assert_eq!(left.active_profile.as_deref(), Some("Cyberpunk2077.exe"));
-        assert!(live(Some(left.clone()), false).is_none());
-        assert_eq!(live(Some(left.clone()), true), Some(left));
-        assert!(live(None, true).is_none());
+    fn unit(active: &str, started_at: Option<SystemTime>) -> UnitState {
+        UnitState {
+            unit_file_state: "enabled".into(),
+            active_state: active.into(),
+            sub_state: String::new(),
+            invocation: "a1".into(),
+            service: Some(crate::systemd::ServiceRun {
+                result: "success".into(),
+                main_code: 0,
+                main_status: 0,
+                restarts: 0,
+                main_pid: 1,
+                started_at,
+            }),
+        }
     }
 
     #[test]
-    fn a_fifo_or_a_users_file_under_the_name_is_refused_without_blocking() {
-        let dir = crate::tests::tempdir("status-trust");
-        let fifo = dir.join("falcond_status");
+    fn only_the_running_falcond_is_believed() {
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let written = |written_at| Published {
+            path: STATUS_PATHS[0],
+            text: "ACTIVE_PROFILE: Cyberpunk2077.exe\n".into(),
+            written_at,
+        };
+        let second = Duration::from_secs(1);
+        let running = unit("active", Some(start));
+        assert!(written(start + second).is_from(&running));
+        assert!(written(start - Duration::from_millis(4)).is_from(&running));
+        // Left by one that was killed, its game's profile and all.
+        assert!(!written(start - second).is_from(&running));
+        for stopped in ["inactive", "failed", "activating", "deactivating"] {
+            let unit = unit(stopped, Some(start));
+            assert!(!written(start + second).is_from(&unit), "{stopped}");
+        }
+        // systemd did not say when it started.
+        assert!(!written(start + second).is_from(&unit("active", None)));
+    }
+
+    #[test]
+    fn a_file_anyone_could_plant_is_refused_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let me = std::fs::metadata(dir.path()).unwrap().uid();
+        let whole = "FEATURES:\n\nACTIVE_PROFILE: None\n";
+        let file = dir.path().join("status");
+        std::fs::write(&file, whole).unwrap();
+        assert_eq!(read_owned_by(&file, me).unwrap().0, whole);
+        assert_eq!(read_owned_by(&file, me + 1), None, "another user's");
+
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert_eq!(read_owned_by(&link, me), None, "a symlink");
+
+        let fifo = dir.path().join("fifo");
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: mkfifo only creates the node named by a valid C string.
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o644) }, 0);
-        assert_eq!(read_trusted(&fifo), None);
-        let own = dir.join("owned_by_me");
-        std::fs::write(&own, "CURRENT_STATUS:\n").unwrap();
-        assert_eq!(read_trusted(&own), None, "not root-owned");
+        assert_eq!(read_owned_by(&fifo, me), None, "a FIFO");
+
+        let part = dir.path().join("part");
+        std::fs::write(&part, "FEATURES:\n  Performance Mode: Available\n").unwrap();
+        assert_eq!(read_owned_by(&part, me), None, "half a status");
+        let huge = format!("{}ACTIVE_PROFILE: None\n", "x\n".repeat(64 * 1024));
+        std::fs::write(&part, huge).unwrap();
+        assert_eq!(read_owned_by(&part, me), None, "past the size cap");
+        assert_eq!(read_owned_by(&dir.path().join("none"), me), None);
+    }
+
+    #[tokio::test]
+    async fn a_status_is_passed_on_only_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        // falcond has never run here: not even its directory exists.
+        let state = dir.path().join("falcond");
+        let file = state.join("status");
+        let (tx, mut rx) = tokio::sync::watch::channel(String::new());
+        let watched = file.clone();
+        std::thread::spawn(move || {
+            publish_changes(&[&watched], &tx, || {
+                std::fs::read_to_string(&watched)
+                    .ok()
+                    .filter(|t| !t.is_empty())
+            });
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::create_dir(&state).unwrap();
+        let limit = Duration::from_secs(5);
+        for text in ["first", "second"] {
+            std::fs::write(&file, text).unwrap();
+            tokio::time::timeout(limit, rx.wait_for(|t| t == text))
+                .await
+                .expect(text)
+                .unwrap();
+        }
+        rx.mark_unchanged();
+        std::fs::write(&file, "second").unwrap();
+        let quiet = tokio::time::timeout(Duration::from_millis(400), rx.changed()).await;
+        assert!(quiet.is_err(), "the same text is no change");
     }
 
     #[test]
@@ -355,71 +516,6 @@ CURRENT_STATUS:
         assert_eq!(s.current_vcache, "cache");
         assert_eq!(s.current_scx, "bpfland");
         assert!(s.screensaver_inhibited);
-    }
-
-    #[test]
-    fn a_symlink_is_never_trusted() {
-        // /tmp is world-writable: a symlink planted there would otherwise let
-        // any local user choose what the UI reports as falcond's state.
-        let dir = std::env::temp_dir().join(format!(
-            "bigame_status_{}_{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let real = dir.join("real");
-        std::fs::write(&real, "FEATURES:\n  Performance Mode: Available\n").unwrap();
-        let link = dir.join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-
-        assert!(!is_trustworthy(&link), "a symlink must not be trusted");
-        assert_eq!(read_from(&link), None);
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_file_owned_by_the_user_is_not_trusted() {
-        // falcond runs as root; anything else wrote this.
-        let dir = std::env::temp_dir().join(format!(
-            "bigame_status_own_{}_{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("status");
-        std::fs::write(&file, "ACTIVE_PROFILE: Cyberpunk2077.exe\n").unwrap();
-
-        // Running as root in CI would legitimately own it; only assert the
-        // non-root case, which is how the application actually runs.
-        if unsafe { libc::geteuid() } != 0 {
-            assert!(!is_trustworthy(&file));
-            assert_eq!(read_from(&file), None);
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_real_falcond_status_is_trusted_when_present() {
-        // When falcond is running it owns /tmp/falcond_status as root, and
-        // that file must be trusted.
-        let path = Path::new(STATUS_PATH);
-        if path.exists() {
-            assert!(
-                is_trustworthy(path),
-                "falcond's own status should be trusted"
-            );
-            assert!(read().is_some());
-        }
-    }
-
-    #[test]
-    fn a_missing_file_is_simply_absent() {
-        assert!(!is_trustworthy(Path::new("/nonexistent/falcond_status")));
-        assert_eq!(read_from(Path::new("/nonexistent/falcond_status")), None);
     }
 
     #[test]

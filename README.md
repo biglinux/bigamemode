@@ -9,13 +9,13 @@ One switch for per-game performance, presets for what games should favour,
 a library that says how each game runs on Linux, AI Graphics with full backup
 and undo, and pages that show — with evidence — what is really in effect.
 
-[![Version](https://img.shields.io/badge/version-3.0.0-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
+[![Version](https://img.shields.io/badge/version-3.1.0-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-2ea44f?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-dea584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GTK4](https://img.shields.io/badge/GTK4-libadwaita-4a86cf?style=for-the-badge&logo=gnome&logoColor=white)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
 [![Languages](https://img.shields.io/badge/languages-29-f39c12?style=for-the-badge)](#languages)
 
-[What's new](#whats-new-in-300) ·
+[What's new](#whats-new-in-310) ·
 [Tour](#a-tour-of-the-application) ·
 [Features](#features) ·
 [Game information](#game-information) ·
@@ -53,7 +53,36 @@ always with a backup and a way back.
 > Nothing is changed in bulk either: there is no "apply all", a DNS server is
 > never changed and a program never paused or closed without you asking.
 
-## What's new in 3.0.0
+## What's new in 3.1.0
+
+**Your game profiles reach the game, and Turbo gives back what it found.**
+
+- **Profiles are saved where falcond reads them.** BigLinux's falcond reads
+  `/etc/falcond/profiles/user`; profiles were saved in the other directory it
+  can be built with, so a saved profile was never applied. The directory now
+  comes from the installed falcond, and profiles left in the other one are
+  moved the next time the helper starts.
+- **Turning Turbo off restores the power profile and the CPU scheduler you
+  had,** also after falcond crashed or the computer lost power in the middle
+  of a game. When what was there before cannot be recorded, Turbo does not
+  start and says why.
+- **One state everywhere.** Home, the tray, Optimization and Details read the
+  same state, and a profile is *applied* only when the falcond running now
+  confirms it for this game.
+- **One action for each state** on Home: open the library, see what is active,
+  see the diagnosis, how to solve it, or try the restoration again.
+- **Measure in this game** (formerly Measure the difference) answers in one
+  sentence whether Turbo is worth keeping on for that game.
+- **Installing falcond:** the command shown fits the system, and the games
+  that call Feral GameMode are named before it is removed.
+- **Window Maker and wlmaker** are the desktop: Network and apps never offers
+  to pause or close them.
+- The presets are called **Performance**, **Quiet** and **Visual quality**.
+
+<details>
+<summary><b>Earlier versions</b> (2.3.0 to 3.0.0)</summary>
+
+### 3.0.0
 
 **A new layout, one purpose per page.** Seven pages became six, in the order
 a person uses them:
@@ -87,9 +116,6 @@ a person uses them:
   window never leaves the focus on a notice's button (keys meant for a game
   could press it).
 
-<details>
-<summary><b>Earlier versions</b> (2.3.0 to 2.4.1)</summary>
-
 ### 2.4.1
 
 **A game that crashes is said, with what was in it.** Cyberpunk 2077 closed
@@ -111,7 +137,7 @@ Mode only said "Cyberpunk 2077 closed", as for a game quit from its menu.
   launcher reads it (an open Steam is closed and opened again around the
   write, never while it runs a game). Nothing changes until it is chosen;
   Games puts them back.
-- **FSR 4 can be switched off for one game**, whatever the Pretty preset
+- **FSR 4 can be switched off for one game**, whatever the Visual quality preset
   asks for the others.
 - Details lists the last crashes, the support report carries them, and
   falcond's VRAM protection error is said in your language.
@@ -122,10 +148,10 @@ Mode only said "Cyberpunk 2077 closed", as for a game quit from its menu.
 can it make a game slower without saying so? Where it could, it no longer
 does.
 
-- **Three presets, honest names.** **Fastest** adds nothing, **Quiet** caps
+- **Three presets, honest names.** **Performance** adds nothing, **Quiet** caps
   the frame rate at a rate that fits the screen (the refresh rate up to
   75 Hz, half of it above: 80 on a 160 Hz screen, so every frame stays up
-  for exactly two refreshes), and **Pretty** sharpens with no cap. Before,
+  for exactly two refreshes), and **Visual quality** sharpens with no cap. Before,
   *Locked 60 FPS* and *Enhanced graphics* capped every game at 60, which on
   a 144–165 Hz screen without adaptive sync judders. A game that generates
   frames is never capped (under 60 it rendered 30). Saved presets load as
@@ -274,9 +300,9 @@ package.
 - **Turbo** is the master switch. The disc fills as each part of Turbo is
   really applied, and the line under it says which; the machine is named
   under it (processor and the GPU games render on).
-- **What do you want?** — *Fastest*, *Quiet* or *Pretty*, chosen before or
+- **What do you want?** — *Performance*, *Quiet* or *Visual quality*, chosen before or
   while Turbo is on (see [Turbo and presets](#turbo-and-presets)).
-- **Back to normal** turns Turbo off, brings the choice back to Fastest and
+- **Back to normal** turns Turbo off, brings the choice back to Performance and
   every setting to how it started. Your games are not touched.
 - **Now** shows the game being played with its cover, launcher, runtime
   (Proton version or native) and graphics API, how long it has run, its tags,
@@ -300,7 +326,7 @@ anti-cheat status and sort by name, rating or players.
 <img src="docs/screenshots/games-other-launchers.png" width="860" alt="Heroic's games with their ProtonDB ratings and Steam players">
 
 A game's menu has **Launch (Turbo)**, **Edit profile**, **AI Graphics** and
-**Measure the difference**. Its page starts with **Game Compatibility** —
+**Measure in this game**. Its page starts with **Game Compatibility** —
 Linux compatibility, anti-cheat and Steam activity, each with its source,
 its age and a link — and then the profile's sections:
 
@@ -398,7 +424,7 @@ background at login; handing falcond back as it was; notifications; **Game
 Information** (each source on or off, when it last answered, refresh or clear
 what was downloaded); and the advanced options.
 
-<div align="center"><img src="docs/screenshots/about.png" width="560" alt="About Big Game Mode 3.0.0"></div>
+<div align="center"><img src="docs/screenshots/about.png" width="560" alt="The About window of Big Game Mode"></div>
 
 ## Features
 
@@ -413,13 +439,13 @@ Before switching it on, choose what games should favour:
 
 | Preset | What it does |
 |---|---|
-| **Fastest** | Nothing added: Tuning as it is, no frame cap |
+| **Performance** | Nothing added: Tuning as it is, no frame cap |
 | **Quiet** | A frame cap that fits the screen — the refresh rate up to 75 Hz, half of it above (80 on 160 Hz) — through DXVK and VKD3D-Proton in Proton games and MangoHud in native games Big Game Mode starts; games that generate frames are left uncapped |
-| **Pretty** | vkBasalt CAS sharpening (from Big Game Mode's own CAS-only file) and FSR 4 where the GPU has it; no cap |
+| **Visual quality** | vkBasalt CAS sharpening (from Big Game Mode's own CAS-only file) and FSR 4 where the GPU has it; no cap |
 
 A preset lives only in the running session (the user's systemd manager, never
 `environment.d`) and leaves with Turbo, even when falcond stops on its own. Your
-own `DXVK_CONFIG` and FSR 4 variables are kept and given back. Pretty's
+own `DXVK_CONFIG` and FSR 4 variables are kept and given back. Visual quality's
 vkBasalt, like Tuning's, reaches games only.
 
 ### Per-game profiles
@@ -465,11 +491,19 @@ release (HTTPS, pinned SHA-256) with a verified backup, or raises FSR 3.1 to
 FSR 4 through Proton. **Check Again**, **Repair**, **Restore** and **Diagnose**
 are always there. Games with anti-cheat are never touched.
 
-### Measure the difference
+### Measure in this game
 
-Compares a game with and without optimisations over several alternated runs
-and gives a verdict with Welch's t-test. A gain is called one only when it
-exceeds the run-to-run spread. Method and results:
+Answers whether Turbo is worth keeping on in one game. The game starts several
+times, by turns with Turbo off and with Turbo on, and you go to the same scene
+each time. The answer is one sentence for the preset you chose: smoothness for
+Performance, the graphics card's power for Quiet, the cost in frames for Visual
+quality. It says whether falcond confirmed the game's profile, offers to switch
+Turbo when the runs say the opposite of how it is, and otherwise leaves Turbo as
+it was.
+
+A difference counts only when it exceeds the spread between runs of the same
+kind and passes Welch's t-test. It is offered for games Big Game Mode starts
+itself: Steam and other launchers give it no process to end. Method and results:
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ### Crash watch
@@ -569,7 +603,7 @@ are kept; a page saved by an older version opens where its content went.
 | `hwdata` | graphics card names |
 | `iputils`, `iproute2` | network latency (Telemetry) and queue discipline (Network and apps) |
 
-To build: `git`, `rust`, `gettext`, `python`; to run every test: `sqlite`.
+To build: `git`, `rust`, `gettext`; to run every test: `sqlite`.
 
 ### Optional components
 
@@ -582,7 +616,7 @@ how to install it.
 | `power-profiles-daemon` | the power profile games run with (falcond asks for it) | `extra` |
 | `scx-scheds`, `scx-tools` | the sched-ext CPU schedulers falcond switches to per game | `extra` |
 | `gamescope` | Gamescope per game and in presets | `extra` |
-| `mangohud`, `lib32-mangohud` | the overlay, its frame cap, and *Measure the difference* (32-bit games need the `lib32` one) | `extra`, `multilib` |
+| `mangohud`, `lib32-mangohud` | the overlay, its frame cap, and *Measure in this game* (32-bit games need the `lib32` one) | `extra`, `multilib` |
 | `vkbasalt` | CAS sharpening and the Nara Linux look | BigLinux repository |
 | `lsfg-vk` | frame generation with your own `Lossless.dll` | BigLinux repository |
 | `nvidia-utils` | GPU telemetry on NVIDIA cards (NVML) | `extra` |
@@ -651,13 +685,13 @@ else runs, so a Big Game Mode open in the tray is never disturbed by them.
 | `~/.config/bigame-mode/settings.toml` | the application's settings |
 | `~/.local/state/bigame-mode/` | the last Turbo report, crashes, AI Graphics backups, launcher backups |
 | `~/.cache/bigame-mode/game-info/` | game information, for offline use |
-| `/etc/falcond/`, `/usr/share/falcond/profiles/user/` | falcond's configuration and your profiles, written by the helper |
+| `/etc/falcond/` | falcond's configuration and, in `profiles/user/`, your profiles, written by the helper (a falcond built without BigLinux's options reads them in `/usr/share/falcond/profiles/user/` instead) |
 
 ## Troubleshooting
 
 | Symptom | What to do |
 |---|---|
-| Games seem stuck at 60 FPS | Before 2.4.0, *Locked 60 FPS* and *Enhanced graphics* capped every game at 60. Choose **Fastest**, then reopen Steam: it keeps the environment it was opened with |
+| Games seem stuck at 60 FPS | Before 2.4.0, *Locked 60 FPS* and *Enhanced graphics* capped every game at 60. Choose **Performance**, then reopen Steam: it keeps the environment it was opened with |
 | Stutter in big games that no setting fixes | Optimization → Overview says when the game library is on a hard disk or adaptive sync is off: move the games to an SSD, turn adaptive sync on |
 | I can't find Tuning, Details or Logs | They are tabs of Optimization and Records, shown in advanced mode: Settings → Advanced → **Show advanced options** |
 | Games get no performance profile | Install `falcond`: without it Turbo applies only the general settings. Optimization → Overview names anything else missing |
@@ -763,7 +797,7 @@ languages are welcome.
 ## Development
 
 Requires Rust 1.88 or newer, GTK 4.14+, libadwaita 1.7+,
-`glib-compile-resources` (glib2) and, for the catalogues, gettext and Python 3.
+`glib-compile-resources` (glib2) and, for the catalogues, gettext.
 
 ```bash
 cd bigame-engine
@@ -779,13 +813,16 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings -A clippy::
 | `bigame-core` | all the logic, no interface: detection, profiles, Turbo, AI Graphics, telemetry, measurements |
 | `bigame-ui` | the GTK4/libadwaita application and the tray icon |
 | `bigame-daemon` | the root helper on D-Bus, authorised by Polkit |
+| `xtask` | development tasks; not installed |
 
 - `-A clippy::assert_is_empty` needs Clippy 1.99 or newer, where that lint
   exists; with an older one, leave it out.
 - Without the package installed the interface runs, but what needs root
   (profiles, Turbo, falcond's configuration) is unavailable.
-- `tests/daemon-authorization.sh` checks that the helper refuses every
-  privileged method when Polkit is unreachable.
+- `cargo xtask` lists the development tasks, all in Rust: the translation
+  template, the package's checks, benchmark sessions, and
+  `cargo xtask authorization target/debug/bigame-daemon`, which checks that
+  the helper refuses every privileged method when Polkit is unreachable.
 - `bigame-core/examples/` holds command-line tools: detection (`detect`,
   `library`, `running`, `health`), AI Graphics (`graphics_scan`,
   `graphics_plan`, `graphics_apply`, `graphics_status`,
@@ -804,7 +841,7 @@ Every visible text goes through `i18n`/`ni18n` in the interface and `N_` in
 `bigame-core`. After changing texts:
 
 ```bash
-python3 locale/extract-strings.py        # updates locale/bigame-mode.pot
+(cd bigame-engine && cargo xtask strings)   # updates locale/bigame-mode.pot
 for po in locale/*.po; do
     msgmerge -U --no-wrap --no-fuzzy-matching "$po" locale/bigame-mode.pot
 done
@@ -827,9 +864,9 @@ BIGAME_LOCALEDIR=/tmp/bgm-locale LANGUAGE=pt_BR bigame-engine/target/debug/bigam
 
 `pkgbuild/PKGBUILD` builds `main` from GitHub (or the copy named in
 `BIGAME_SOURCE`, see [Installation](#installation)) with
-`cargo build --release --frozen --workspace` (LTO), checks the translation
-template, compiles the catalogues and runs `cargo test --release --frozen
---workspace` in `check()`.
+`cargo build --release --frozen -p bigame-ui -p bigame-daemon` (LTO), compiles
+the catalogues and runs `cargo test --release --frozen --workspace` in
+`check()`, which also fails on a stale translation template.
 
 One run checks every pull request and every push (details in
 [`docs/CI.md`](docs/CI.md)), with two jobs in

@@ -279,6 +279,26 @@ fn switch_on_again_with(
     Ok(done)
 }
 
+/// Set DWORD values of one key of a Wine registry file, as the game's own menu
+/// would.
+///
+/// # Errors
+/// Returns an error, having changed nothing, if a process of the prefix keeps
+/// running, the key is not there, or the file cannot be read or written.
+pub fn set_values(file: &Path, key: &str, values: &[(&str, u32)]) -> Result<()> {
+    let prefix = file.parent().context("registry file without a folder")?;
+    if !wait_until_free(prefix, &prefix_in_use, SETTLE) {
+        bail!("{} is still in use", prefix.display());
+    }
+    let mut text =
+        std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
+    for &(value, data) in values {
+        text = reg::set(&text, key, value, Some(data))
+            .with_context(|| format!("no key {key} in {}", file.display()))?;
+    }
+    write_atomic(file, &text)
+}
+
 fn wait_until_free(prefix: &Path, in_use: &dyn Fn(&Path) -> bool, settle: Duration) -> bool {
     let start = Instant::now();
     loop {

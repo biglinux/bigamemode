@@ -36,8 +36,10 @@ MSG
 
 pre_remove() {
     # Give falcond back as it was before Big Game Mode first took charge of it
-    # (enabled or not, running or not). Does nothing if it never did.
-    if ! busctl call --timeout=10 com.biglinux.BiGameMode /com/biglinux/BiGameMode \
+    # (enabled or not, running or not). Does nothing if it never did. The
+    # helper waits up to 100 s for falcond to stop, then for the scheduler and
+    # the power profile to come back.
+    if ! busctl call --timeout=180 com.biglinux.BiGameMode /com/biglinux/BiGameMode \
         com.biglinux.BiGameMode ReleaseGameBackend >/dev/null 2>&1; then
         echo "==> Big Game Mode could not hand falcond back as it found it; check it with: systemctl status falcond"
     fi
@@ -53,6 +55,7 @@ pre_remove() {
 ==> Settings Big Game Mode wrote for your user stay as they are: launch
     options in Steam, Heroic and Lutris, lsfg-vk entries, MangoHud and vkBasalt
     styles, ~/.config/environment.d/bigame-mode.conf, and the per-game
-    profiles in /usr/share/falcond/profiles/user, which falcond keeps applying.
+    profiles in /etc/falcond/profiles/user (or /usr/share/falcond/profiles/user),
+    which falcond keeps applying.
 MSG
 }

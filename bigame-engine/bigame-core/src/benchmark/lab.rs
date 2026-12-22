@@ -194,14 +194,15 @@ impl Session {
     /// The comparison as CSV, one row per arm.
     #[must_use]
     pub fn to_csv(&self, comparisons: &[Comparison]) -> String {
-        let mut out =
-            String::from("arm,runs,mean,median,min,max,stddev,cov_pct,delta_pct,verdict\n");
+        let mut out = String::from(
+            "arm,runs,mean,median,min,max,stddev,cov_pct,delta_pct,verdict,delta,ci95_low,ci95_high\n",
+        );
         // The baseline first, with no delta of its own to report.
         if let Some(first) = comparisons.first() {
             let b = &first.baseline;
             let _ = writeln!(
                 out,
-                "{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},,baseline",
+                "{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},,baseline,,,",
                 b.arm,
                 b.runs.len(),
                 b.mean,
@@ -214,9 +215,13 @@ impl Session {
         }
         for c in comparisons {
             let a = &c.candidate;
+            let interval = c.ci95.map_or_else(
+                || ",".to_owned(),
+                |(low, high)| format!("{low:+.2},{high:+.2}"),
+            );
             let _ = writeln!(
                 out,
-                "{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:+.2},{:?}",
+                "{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:+.2},{:?},{:+.2},{interval}",
                 a.arm,
                 a.runs.len(),
                 a.mean,
@@ -226,7 +231,8 @@ impl Session {
                 a.stddev,
                 a.cov * 100.0,
                 c.delta_pct,
-                c.verdict
+                c.verdict,
+                a.mean - c.baseline.mean
             );
         }
         out
@@ -263,15 +269,15 @@ impl Session {
         out.push_str("\n## Measurements\n\n");
         let _ = write!(
             out,
-            "| Arm | Runs | Mean {m} | Median | Min | Max | Spread | vs baseline |\n\
-             |---|---:|---:|---:|---:|---:|---:|---:|\n",
+            "| Arm | Runs | Mean {m} | Median | Min | Max | Spread | vs baseline | 95% interval of the difference |\n\
+             |---|---:|---:|---:|---:|---:|---:|---:|---:|\n",
             m = self.metric
         );
         if let Some(first) = comparisons.first() {
             let b = &first.baseline;
             let _ = writeln!(
                 out,
-                "| {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1}% | — |",
+                "| {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1}% | — | — |",
                 b.arm,
                 b.runs.len(),
                 b.mean,
@@ -291,7 +297,7 @@ impl Session {
             };
             let _ = writeln!(
                 out,
-                "| {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1}% | {} |",
+                "| {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1}% | {} | {} |",
                 a.arm,
                 a.runs.len(),
                 a.mean,
@@ -299,7 +305,8 @@ impl Session {
                 a.min,
                 a.max,
                 a.cov * 100.0,
-                delta
+                delta,
+                interval_text(c)
             );
         }
 
@@ -349,18 +356,27 @@ const LEFT: f64 = 130.0;
 /// Vertical distance between arms.
 const ROW: f64 = 44.0;
 
+/// The 95 % confidence interval of the difference. Alone, without the
+/// difference itself: one inside the noise would be read as a gain.
+fn interval_text(c: &Comparison) -> String {
+    c.ci95.map_or_else(
+        || "—".to_owned(),
+        |(low, high)| format!("{low:+.2} to {high:+.2}"),
+    )
+}
+
 /// The measurements table.
 fn html_table(comparisons: &[Comparison]) -> String {
     let mut out = String::new();
     out.push_str(
         "<h2>Measurements</h2>\n<table>\n<tr><th>Arm<th>Runs<th>Mean<th>Median\
-                  <th>Min<th>Max<th>Spread<th>vs baseline\n",
+                  <th>Min<th>Max<th>Spread<th>vs baseline<th>95% interval of the difference\n",
     );
     if let Some(first) = comparisons.first() {
         let b = &first.baseline;
         let _ = writeln!(
             out,
-            "<tr><td>{}<td>{}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}%<td>—",
+            "<tr><td>{}<td>{}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}%<td>—<td>—",
             esc(&b.arm),
             b.runs.len(),
             b.mean,
@@ -379,14 +395,15 @@ fn html_table(comparisons: &[Comparison]) -> String {
         };
         let _ = writeln!(
             out,
-            "<tr><td>{}<td>{}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}%<td>{delta}",
+            "<tr><td>{}<td>{}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}<td>{:.1}%<td>{delta}<td>{}",
             esc(&a.arm),
             a.runs.len(),
             a.mean,
             a.median,
             a.min,
             a.max,
-            a.cov * 100.0
+            a.cov * 100.0,
+            interval_text(c)
         );
     }
     out.push_str("</table>\n");

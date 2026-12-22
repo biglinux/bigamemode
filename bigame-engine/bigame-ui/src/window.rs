@@ -444,7 +444,7 @@ pub fn build(
             let dialog = adw::AlertDialog::new(
                 Some(&i18n("Back to normal?")),
                 Some(&i18n(
-                    "Turbo turns off, the choice goes back to Fastest, and every setting goes back to how it started. Your games are not touched.",
+                    "Turbo turns off, the choice goes back to Performance, and every setting goes back to how it started. Your games are not touched.",
                 )),
             );
             dialog.add_response("cancel", &i18n("Cancel"));

@@ -59,7 +59,7 @@ fn simple_features() -> Vec<(&'static str, String, String)> {
             "power-profile-performance-symbolic",
             i18n("What do you want?"),
             i18n(
-                "Fastest for the most frames, Quiet for a cooler and quieter computer, Pretty for a sharper picture.",
+                "Performance for the most frames, Quiet for a cooler and quieter computer, Visual quality for a sharper picture.",
             ),
         ),
         (
@@ -93,7 +93,9 @@ fn features() -> [(&'static str, String, String); 8] {
         (
             "power-profile-performance-symbolic",
             i18n("Presets"),
-            i18n("Fastest, Quiet or Pretty: choose what you want, from Home or the tray."),
+            i18n(
+                "Performance, Quiet or Visual quality: choose what you want, from Home or the tray.",
+            ),
         ),
         (
             "applications-games-symbolic",
@@ -125,7 +127,7 @@ fn features() -> [(&'static str, String, String); 8] {
         ),
         (
             "utilities-system-monitor-symbolic",
-            i18n("Measure the difference"),
+            i18n("Measure in this game"),
             i18n(
                 "Runs a game with and without optimizations, several times, and calls a change an improvement only when it beats the variation.",
             ),

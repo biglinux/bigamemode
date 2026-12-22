@@ -173,13 +173,9 @@ fn section_bigame(out: &mut String) {
     use crate::turbo::Section;
 
     let _ = writeln!(out, "── Big Game Mode ──");
-    let reader = crate::systemd::Reader::shared();
-    let unit = reader.and_then(|r| r.unit_state(crate::turbo::BACKEND_UNIT));
-    // As Home reads it (turbo::state): falcond's unit when it governs Turbo,
-    // Booster's journal without it or with a build that crashed here.
+    let unit = crate::turbo::read_backend();
     let turbo = match &unit {
-        Some(u) if crate::turbo::backend_governs(u) => on_off(u.is_active()),
-        Some(_) => on_off(crate::booster::BoosterEngine::is_active()),
+        Some(unit) => on_off(crate::turbo::is_on(unit)),
         None => "unknown (systemd did not answer)",
     };
     let _ = writeln!(out, "  Turbo        {turbo}");
@@ -187,8 +183,9 @@ fn section_bigame(out: &mut String) {
         Some(u) if u.is_installed() => {
             let _ = writeln!(
                 out,
-                "  falcond unit {} · {} · {} automatic restart(s)",
+                "  falcond unit {} ({}) · {} · {} automatic restart(s)",
                 u.active_state,
+                u.sub_state,
                 u.unit_file_state,
                 u.service
                     .as_ref()
@@ -629,15 +626,23 @@ fn section_scheduler(out: &mut String, caps: &Capabilities) {
 
 fn section_falcond(out: &mut String) {
     let _ = writeln!(out, "── falcond ──");
-    let path = crate::status::status_path();
-    let _ = writeln!(out, "  status file  {}", path.display());
-    let _ = writeln!(
-        out,
-        "  trusted      {}",
-        yes_no(crate::status::is_trustworthy(path))
-    );
-    match crate::status::read() {
-        Some(status) => {
+    let unit = crate::turbo::read_backend();
+    let published = crate::status::Published::newest();
+    match published {
+        Some(p) => {
+            let status = crate::status::parse(&p.text);
+            // An old file is worth printing, never worth believing: it says
+            // what an earlier falcond did.
+            let _ = writeln!(
+                out,
+                "  status file  {} ({})",
+                p.path,
+                if unit.is_some_and(|u| p.is_from(&u)) {
+                    "written by the running falcond"
+                } else {
+                    "left by an earlier falcond, not current"
+                }
+            );
             let _ = writeln!(
                 out,
                 "  performance  {}",
@@ -662,7 +667,11 @@ fn section_falcond(out: &mut String) {
             );
         }
         None => {
-            let _ = writeln!(out, "  status       unavailable (falcond not running?)");
+            let _ = writeln!(
+                out,
+                "  status file  none that root owns at {}",
+                crate::status::STATUS_PATHS.join(" or ")
+            );
         }
     }
     let _ = writeln!(
@@ -872,7 +881,7 @@ fn section_files(out: &mut String) {
         out,
         "  falcond      {} · profiles in {}",
         present(std::path::Path::new(crate::config::CONFIG_PATH)),
-        crate::profiles::USER_PROFILES_DIR
+        crate::profiles::user_dir().display()
     );
     let _ = writeln!(
         out,
@@ -1015,11 +1024,15 @@ mod tests {
         crate::systemd::UnitState {
             unit_file_state: "enabled".into(),
             active_state: active.into(),
+            sub_state: "failed".into(),
+            invocation: String::new(),
             service: Some(crate::systemd::ServiceRun {
                 result: result.into(),
                 main_code: code,
                 main_status: status,
                 restarts: 5,
+                main_pid: 0,
+                started_at: None,
             }),
         }
     }

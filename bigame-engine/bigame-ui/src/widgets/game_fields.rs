@@ -32,6 +32,7 @@ use bigame_core::optimization::{self as opt, Feature, GameOptimization};
 use crate::i18n::{i18n, tr};
 use crate::widgets::launch::{self, INHERIT};
 use crate::widgets::notice::{self, Kind, Notice};
+use crate::widgets::number_row::NumberRow;
 use crate::widgets::optimization::{
     Game, Machine, Picker, Reach, Scope, missing_row, mode_items, scheduler_items,
     scheduler_summary, scheduler_unavailable_row, vcache_items, vcache_name,
@@ -966,7 +967,7 @@ impl ImageQualityFields {
                 let fsr4 = Picker::new(
                     &i18n("FSR 4 in place of the game's FSR 3.1"),
                     &i18n(
-                        "Proton's upgrade of a game's FSR 3.1 to FSR 4, which the Pretty Turbo preset asks for. Off keeps it out of this game alone.",
+                        "Proton's upgrade of a game's FSR 3.1 to FSR 4, which the Visual quality preset asks for. Off keeps it out of this game alone.",
                     ),
                     &items,
                     "off",
@@ -1156,8 +1157,8 @@ pub struct FrameGenFields {
 
 struct FrameGenRows {
     on: adw::SwitchRow,
-    multiplier: adw::SpinRow,
-    flow: adw::SpinRow,
+    multiplier: NumberRow,
+    flow: NumberRow,
     perf: adw::SwitchRow,
     hdr: adw::SwitchRow,
     present: adw::ComboRow,
@@ -1195,20 +1196,7 @@ impl FrameGenFields {
             .build();
         group.add(&on);
         let spin = |title: &str, value: u32, min: f64, max: f64| {
-            let row = adw::SpinRow::new(
-                Some(&gtk4::Adjustment::new(
-                    f64::from(value).clamp(min, max),
-                    min,
-                    max,
-                    1.0,
-                    5.0,
-                    0.0,
-                )),
-                1.0,
-                0,
-            );
-            row.set_title(title);
-            row
+            NumberRow::new(title, f64::from(value).clamp(min, max), (min, max), 1.0)
         };
         let multiplier = spin(&i18n("Multiplier"), f.multiplier.max(2), 2.0, 20.0);
         multiplier.set_subtitle(&i18n("Frames shown per rendered frame"));
@@ -1258,7 +1246,7 @@ impl FrameGenFields {
             })
             .build();
         for r in [&multiplier, &flow] {
-            details.add_row(r);
+            details.add_row(&r.row);
         }
         details.add_row(&perf);
         details.add_row(&hdr);
@@ -1430,7 +1418,7 @@ impl MangoHudFields {
         if !m.mangohud {
             group.add(&missing_row(
                 "MangoHud",
-                &i18n("Not installed. The performance overlay; it also captures the frametimes Measure the difference uses."),
+                &i18n("Not installed. The performance overlay; it also captures the frametimes Measure in this game uses."),
                 "sudo pacman -S mangohud",
             ));
             return Self {

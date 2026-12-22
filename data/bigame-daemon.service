@@ -24,8 +24,8 @@ ProtectKernelLogs=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectControlGroups=yes
-# It reads no other process's /proc, no /dev and no /tmp (the status file
-# falcond publishes there is read by the UI, not by the helper).
+# It reads no other process's /proc, no /dev and no /tmp (it reads falcond's
+# status in /var/lib/falcond, not the copy falcond keeps in /tmp).
 ProtectProc=invisible
 ProcSubset=pid
 PrivateDevices=yes
@@ -96,13 +96,15 @@ ReadWritePaths=-/sys/devices/system/cpu/cpufreq
 # (226/NAMESPACE), so paths that depend on hardware or on falcond being
 # installed carry the "-" prefix: ignored when absent.
 #
-# Only the user profiles: the system ones beside them may carry start
-# scripts falcond runs as root, so the helper cannot write there. The package
-# owns this directory, so it exists when the helper starts even if falcond is
-# installed later; an absent one would stay read-only until a restart.
+# The user profiles of a falcond built with its default directory. Not the
+# system ones beside them: they may carry start scripts falcond runs as root.
+# The package owns this directory, so it exists when the helper starts even if
+# falcond is installed later; an absent one would stay read-only until a
+# restart.
 ReadWritePaths=-/usr/share/falcond/profiles/user
 #
-# falcond's global configuration. Its package ships no /etc/falcond, and an
+# falcond's global configuration, and the user profiles of BigLinux's falcond
+# (/etc/falcond/profiles/user). Its package ships no /etc/falcond, and an
 # absent path is ignored above, which left / read-only and every save of the
 # general configuration failing with EROFS; systemd creates it here and makes
 # it writable.

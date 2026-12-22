@@ -154,72 +154,71 @@ fn item_row(item: &Item) -> adw::ActionRow {
     row
 }
 
-/// Where the power profile is among [`live_group`]'s rows.
-const POWER_ROW: usize = 3;
-
 /// What is in force right now, read live — not recalled from the report.
 fn live_group() -> Option<adw::PreferencesGroup> {
     let game = crate::game_watch::current()?;
     let group = adw::PreferencesGroup::new();
     group.set_title(&format!("{} · {}", i18n("Right now"), game.display_name));
-
-    let status = bigame_core::status::read();
-    let profile = status
-        .as_ref()
-        .and_then(|s| s.active_profile.clone())
-        .map_or_else(
-            || i18n("none — Turbo is off or falcond has not matched it"),
-            |p| {
-                if p == "Proton" {
-                    i18n("falcond's general Proton profile")
-                } else {
-                    p
-                }
-            },
-        );
-    let rows = [
-        (i18n("Profile"), profile),
-        (i18n("Process"), game.process_name.clone()),
-        (i18n("Graphics"), game.graphics.label().to_owned()),
-        (i18n("Power profile"), i18n("Reading…")),
-        (
-            i18n("Screen blanking"),
-            if status.as_ref().is_some_and(|s| s.screensaver_inhibited) {
-                i18n("held off while the game runs")
-            } else {
-                i18n("not held off")
-            },
-        ),
-        (
-            i18n("Scheduler"),
-            status
-                .as_ref()
-                .map(|s| s.current_scx.clone())
-                .filter(|s| !s.is_empty() && s != "(None)")
-                .unwrap_or_else(|| i18n("kernel default")),
-        ),
-    ];
-    let mut power = None;
-    for (i, (title, value)) in rows.into_iter().enumerate() {
+    let add = |title: String, value: &str| {
         let row = adw::ActionRow::builder()
             .title(title)
             .subtitle(value)
             .use_markup(false)
             .build();
         group.add(&row);
-        if i == POWER_ROW {
-            power = Some(row);
-        }
-    }
-    // power-profiles-daemon is asked over the system bus: off the main
-    // thread, filled in when it answers.
-    let power = power?;
+        row
+    };
+    let reading = i18n("Reading…");
+    let profile = add(i18n("Profile"), &reading);
+    add(i18n("Process"), &game.process_name);
+    add(i18n("Graphics"), game.graphics.label());
+    let power = add(i18n("Power profile"), &reading);
+    let blanking = add(i18n("Screen blanking"), &reading);
+    let scheduler = add(i18n("Scheduler"), &reading);
+
+    // systemd and power-profiles-daemon are asked over the system bus: off
+    // the main thread, filled in when they answer.
     gtk4::glib::spawn_future_local(async move {
-        let read = gtk4::gio::spawn_blocking(bigame_core::dbus::power_profile_get)
-            .await
-            .ok()
-            .flatten();
-        power.set_subtitle(&read.unwrap_or_else(|| i18n("unknown")));
+        let read = gtk4::gio::spawn_blocking(|| {
+            let falcond = bigame_core::turbo::read_backend().map(|unit| {
+                let status = bigame_core::status::current(&unit);
+                (unit.is_active(), status)
+            });
+            (falcond, bigame_core::dbus::power_profile_get())
+        })
+        .await;
+        let Ok((falcond, power_profile)) = read else {
+            return;
+        };
+        let unknown = || i18n("unknown");
+        power.set_subtitle(&power_profile.unwrap_or_else(unknown));
+        match falcond {
+            // Running, or not asked: nothing is known of what it holds.
+            None | Some((true, None)) => {
+                for row in [&profile, &blanking, &scheduler] {
+                    row.set_subtitle(&unknown());
+                }
+            }
+            Some((_, status)) => {
+                let status = status.unwrap_or_default();
+                profile.set_subtitle(&match status.active_profile.as_deref() {
+                    None => i18n("none — Turbo is off or falcond has not matched it"),
+                    Some("Proton") => i18n("falcond's general Proton profile"),
+                    Some(name) => name.to_owned(),
+                });
+                blanking.set_subtitle(&if status.screensaver_inhibited {
+                    i18n("held off while the game runs")
+                } else {
+                    i18n("not held off")
+                });
+                let current = status.current_scx;
+                scheduler.set_subtitle(&if current.is_empty() || current == "(None)" {
+                    i18n("kernel default")
+                } else {
+                    current
+                });
+            }
+        }
     });
     Some(group)
 }

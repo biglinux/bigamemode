@@ -212,17 +212,13 @@ pub fn try_save(settings: &Settings) -> std::io::Result<()> {
 /// empty one, which would read as a file with every key missing and bring
 /// back choices the user had turned off.
 pub(crate) fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    let written = std::fs::File::create(&tmp).and_then(|mut f| {
-        f.write_all(content)?;
-        f.sync_all()
-    });
+    let written = std::fs::write(&tmp, content);
     match written.and_then(|()| std::fs::rename(&tmp, path)) {
         Ok(()) => Ok(()),
         Err(e) => {

@@ -41,10 +41,12 @@ pub enum PowerProfileOwner {
     },
 }
 
-/// Ask falcond whether it currently holds a profile.
+/// Ask falcond whether it currently holds a profile. The status of one that
+/// was killed still names its last: only a running falcond is believed.
 #[must_use]
 pub fn power_profile_owner() -> PowerProfileOwner {
-    match crate::status::read().and_then(|s| s.active_profile) {
+    let status = crate::turbo::read_backend().and_then(|unit| crate::status::current(&unit));
+    match status.and_then(|s| s.active_profile) {
         Some(profile) => PowerProfileOwner::Falcond { profile },
         None => PowerProfileOwner::Booster,
     }
@@ -579,6 +581,7 @@ mod tests {
     fn caps(performance: bool, ppd: bool) -> Capabilities {
         Capabilities {
             falcond_installed: false,
+            falcond_masked: false,
             falcond_usable: false,
             falcond_running: false,
             ..caps_with_falcond(performance, ppd)
@@ -592,6 +595,7 @@ mod tests {
             mangohud: false,
             mangoapp: false,
             falcond_installed: true,
+            falcond_masked: false,
             falcond_usable: true,
             falcond_running: true,
             gamemode: false,
@@ -1017,6 +1021,7 @@ mod tests {
         let h = hw(PowerSource::Ac, vec![dgpu("card1", true)]);
         let s = snap(&[(Knob::PowerProfile, Some("balanced"))]);
         let crashes = Capabilities {
+            falcond_masked: false,
             falcond_usable: false,
             falcond_running: false,
             ..caps_with_falcond(true, true)

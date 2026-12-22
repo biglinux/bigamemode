@@ -42,7 +42,7 @@ then checked like the baseline. A Sandy Bridge is v2.
 |---|---|
 | `pkgbuild/PKGBUILD` | `-C target-cpu=x86-64` after the builder's `RUSTFLAGS`, so a `target-cpu=native` in makepkg.conf is overridden (the last one wins). |
 | `.github/workflows/backend-tests.yml` | *Run workspace tests on a baseline x86-64 CPU*: every test, run by `qemu-x86_64 -cpu Opteron_G1` (SSE2 only). |
-| `.github/workflows/build-package.yml` | *Check CPU compatibility (legacy x86-64)*: `.github/scripts/legacy-cpu-test.sh` runs the **packaged** binaries on emulated Opteron G1, Sandy Bridge, Haswell and EPYC-Milan. `bigame-ui --diagnostics` must run, and must report the emulated CPU's level, which also tests Big Game Mode's own detection. The helper's authorization test must pass on the oldest two. A positive control (a `SHLX` that must die on Sandy Bridge) proves the emulation would catch it. `x86-64-isa-report.py` logs what the binaries could ask of a CPU. |
+| `.github/workflows/build-package.yml` | *Check CPU compatibility (legacy x86-64)*: `cargo xtask legacy-cpu` runs the **packaged** binaries on emulated Opteron G1, Sandy Bridge, Haswell and EPYC-Milan. `bigame-ui --diagnostics` must run, and must report the emulated CPU's level, which also tests Big Game Mode's own detection. The helper's authorization test must pass on the oldest two. A positive control (a `SHLX` that must die on Sandy Bridge) proves the emulation would catch it. `cargo xtask isa` logs what the binaries could ask of a CPU. |
 
 The static report does not decide anything. Rust's std and `memchr` contain
 AVX2 code they run only after a CPUID check, so a newer instruction in the
@@ -96,9 +96,9 @@ of one core either way.
 ## Checking by hand
 
 ```bash
-# What a binary could ask of a processor (needs objdump):
-python3 .github/scripts/x86-64-isa-report.py /usr/bin/falcond
-python3 .github/scripts/x86-64-isa-report.py /usr/bin/bigame-ui
+# What a binary could ask of a processor (in bigame-engine/; needs objdump):
+cargo xtask isa /usr/bin/falcond
+cargo xtask isa /usr/bin/bigame-ui
 
 # Run it as an older processor (qemu-user):
 qemu-x86_64 -cpu SandyBridge /usr/bin/bigame-ui --diagnostics | grep ISA

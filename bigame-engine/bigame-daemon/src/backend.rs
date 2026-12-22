@@ -43,8 +43,12 @@ pub const OWNERSHIP_RECORD: &str = "/var/lib/bigame-mode/game-backend.json";
 /// again. World-readable, like the ownership record.
 pub const RELEASE_RECORD: &str = "/var/lib/bigame-mode/game-backend.released.json";
 
-/// How long to wait for systemd to report the state asked for.
-const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a start or stop job may take: longer than the 90 s systemd gives
+/// a service to stop before it kills it, so the job's own end is seen.
+const JOB_LIMIT: Duration = Duration::from_secs(100);
+
+/// How long systemd gets to give up on a service that crashes as it starts.
+const CRASH_LOOP_LIMIT: Duration = Duration::from_secs(10);
 
 /// How long a started falcond has to stay up to count as running.
 ///
@@ -55,7 +59,10 @@ const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
 /// second in. Two seconds sees that loop through.
 const STARTUP_GRACE: Duration = Duration::from_secs(2);
 
-use bigame_core::systemd::ManagerProxy;
+use bigame_core::systemd::{JobEnd, ManagerProxy};
+use zbus::zvariant::OwnedObjectPath;
+
+use crate::before_turbo;
 
 /// The state falcond was in before Big Game Mode first changed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +124,9 @@ async fn take_ownership(connection: &zbus::Connection) -> anyhow::Result<()> {
     };
     let json = serde_json::to_vec_pretty(&record)?;
     crate::write_atomic(Path::new(OWNERSHIP_RECORD), &json, 0o644)?;
+    // Written once, and the only way back to the state found: it has to
+    // reach the disk before falcond's units change.
+    std::fs::File::open(OWNERSHIP_RECORD)?.sync_all()?;
     // Managed again: an earlier hand-back is history, not the current state.
     match std::fs::remove_file(RELEASE_RECORD) {
         Ok(()) => info!("taking charge of a game backend that had been handed back"),
@@ -130,21 +140,58 @@ async fn take_ownership(connection: &zbus::Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Wait for systemd to report `want` (or a terminal failure).
-async fn settle(connection: &zbus::Connection, want: &str) -> anyhow::Result<String> {
-    let deadline = tokio::time::Instant::now() + SETTLE_TIMEOUT;
+/// [`bigame_core::systemd::run_job`] on a connection of its own. The helper's
+/// owns its name, and its bus policy lets no other service send to that
+/// name's owner, broadcast signals included: systemd's never reach it.
+pub async fn run_job(
+    submit: impl AsyncFnOnce(&ManagerProxy<'_>) -> zbus::Result<OwnedObjectPath>,
+    limit: Duration,
+) -> zbus::Result<JobEnd> {
+    let connection = zbus::Connection::system().await?;
+    bigame_core::systemd::run_job(&connection, submit, limit).await
+}
+
+/// Start the unit and wait for the job to end.
+async fn start() -> zbus::Result<JobEnd> {
+    run_job(
+        async |manager: &ManagerProxy<'_>| manager.start_unit(UNIT, "replace").await,
+        JOB_LIMIT,
+    )
+    .await
+}
+
+/// Stop the unit and wait for the job to end: falcond restores the game's
+/// profile it holds before it exits.
+async fn stop() -> zbus::Result<JobEnd> {
+    run_job(
+        async |manager: &ManagerProxy<'_>| manager.stop_unit(UNIT, "replace").await,
+        JOB_LIMIT,
+    )
+    .await
+}
+
+/// Let systemd finish restarting a unit that keeps crashing: one that crashes
+/// at once reaches the start limit within a second and stays `failed` with
+/// the cause (the signal) for the UI to explain. Stopped earlier, systemd
+/// forgets it. One still restarting by then is stopped.
+async fn settle_crash(connection: &zbus::Connection) -> anyhow::Result<UnitState> {
+    let deadline = tokio::time::Instant::now() + CRASH_LOOP_LIMIT;
     loop {
-        let now = state(connection).await?.active_state;
-        if now == want || now == "failed" || tokio::time::Instant::now() >= deadline {
+        let now = state(connection).await?;
+        if now.is_failed() {
             return Ok(now);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            stop().await?;
+            return Ok(state(connection).await?);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
-/// Whether a just-started unit stays up for [`STARTUP_GRACE`]: active the
-/// whole time, and not restarted by systemd meanwhile. `None` when it did;
-/// otherwise the state it was found in.
+/// Whether a just-started unit stays up: `None` once falcond has published its
+/// status, which it does only when fully started, or after [`STARTUP_GRACE`]
+/// active without a restart. Otherwise the state it was found in.
 async fn stays_active(connection: &zbus::Connection) -> anyhow::Result<Option<String>> {
     let deadline = tokio::time::Instant::now() + STARTUP_GRACE;
     // NRestarts starts again from 0 at a start on request; read it anyway,
@@ -156,15 +203,27 @@ async fn stays_active(connection: &zbus::Connection) -> anyhow::Result<Option<St
         if now.active_state != "active" || restarts(&now) > first {
             return Ok(Some(now.active_state));
         }
-        if tokio::time::Instant::now() >= deadline {
+        if bigame_core::status::current(&now).is_some() || tokio::time::Instant::now() >= deadline {
             return Ok(None);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
+/// Whether systemd ended or restarted the unit without being asked to, so
+/// what a running game changed may still be in force.
+fn has_crashed(unit: &UnitState) -> bool {
+    unit.is_failed() || unit.service.as_ref().is_some_and(|s| s.restarts > 0)
+}
+
+/// Whether the unit has stopped and nothing is about to start it again.
+fn is_at_rest(unit: &UnitState) -> bool {
+    matches!(unit.active_state.as_str(), "inactive" | "failed")
+}
+
 /// Whether the unit is already in the state `enabled` asks for, so the
-/// request changes nothing: enabled and running, or disabled and stopped.
+/// request changes nothing: enabled and running, or disabled (or masked) and
+/// stopped.
 ///
 /// Running counts only if systemd has not had to restart it since it was
 /// last started on request. A unit that crashes and comes back is `active`
@@ -172,11 +231,9 @@ async fn stays_active(connection: &zbus::Connection) -> anyhow::Result<Option<St
 /// does not.
 fn already_there(enabled: bool, now: &UnitState) -> bool {
     if enabled {
-        now.unit_file_state == "enabled"
-            && now.active_state == "active"
-            && now.service.as_ref().is_none_or(|s| s.restarts == 0)
+        now.unit_file_state == "enabled" && now.is_active() && !has_crashed(now)
     } else {
-        now.unit_file_state == "disabled" && now.active_state == "inactive"
+        (now.unit_file_state == "disabled" || now.is_masked()) && now.active_state == "inactive"
     }
 }
 
@@ -201,20 +258,20 @@ async fn reload_if_changed(
 
 /// Turn the backend on or off, persistently.
 ///
-/// On: enable the unit, then start it, and see that it stays up. Off: stop it
-/// — which restores any game profile it holds — then disable it. The state
-/// systemd reports afterwards is returned so the caller can verify rather
-/// than assume. A unit already in the state asked for is left alone, and
-/// systemd reloads its unit files only when a link actually changed: the
-/// method needs no password in an active session, so calling it in a loop
-/// must not keep PID 1 reloading.
+/// On: start the unit, see that it stays up, then enable it: a falcond that
+/// does not run is never left to crash at the next boot. Off: disable it,
+/// then stop it, which restores any game profile it holds: a stop that is
+/// slow, or a helper killed meanwhile, still leaves it off from the next boot
+/// on. The state systemd reports afterwards is returned so the caller can
+/// verify rather than assume. A unit already in the state asked for is left
+/// alone, and systemd reloads its unit files only when a link actually
+/// changed: the method needs no password in an active session, so calling it
+/// in a loop must not keep PID 1 reloading.
 ///
 /// A unit left `failed` by an earlier run is reset first, both ways. On, so a
 /// fixed falcond starts at once instead of being refused for the earlier
 /// crashes (systemd's start limit). Off, because stopping a failed unit
-/// leaves it failed, and disabling has to happen all the same: left enabled,
-/// a falcond that crashes would crash again at every boot. Only ever on this
-/// request, never in a loop.
+/// leaves it failed. Only ever on this request, never in a loop.
 ///
 /// # Errors
 /// Returns an error if systemd refuses the change or the unit does not reach
@@ -223,9 +280,17 @@ pub async fn set_enabled(
     connection: &zbus::Connection,
     enabled: bool,
 ) -> anyhow::Result<UnitState> {
-    let manager = manager(connection).await?;
-    if manager.get_unit_file_state(UNIT).await.is_err() {
+    let before = state(connection).await?;
+    if !before.is_installed() {
+        // Its package was removed with Turbo on: it may still run, and the
+        // link left behind would start it at boot once installed again.
+        if !enabled && (before_turbo::is_pending() || !is_at_rest(&before)) {
+            return turn_off(connection, &before).await;
+        }
         anyhow::bail!("{UNIT} is not installed");
+    }
+    if enabled && before.is_masked() {
+        anyhow::bail!("{UNIT} is masked by the administrator; it is not started");
     }
     // Also when nothing changes below: this is how control is taken back
     // after a hand-back, by asking for the state falcond is already in.
@@ -238,182 +303,173 @@ pub async fn set_enabled(
              it is not started again until the package changes"
         );
     }
-    let before = state(connection).await?;
-    if already_there(enabled, &before) {
+    if enabled && before.is_active() {
+        adopt(connection, &before).await?;
+    }
+    if already_there(enabled, &before) && (enabled || !before_turbo::is_pending()) {
         info!(enabled, "game backend already in the state asked for");
         return Ok(before);
     }
-
-    let reached = if enabled {
-        // Before falcond starts: it takes the scheduler loaded then as the
-        // one to put back after every game.
-        clear_leftover_scheduler(&manager).await;
-        if before.is_failed() {
-            info!(failure = ?before.failure(), "starting falcond again after a failure; clearing it first");
-            manager.reset_failed_unit(UNIT).await?;
-        }
-        let (_, changes) = manager.enable_unit_files(&[UNIT], false, false).await?;
-        reload_if_changed(&manager, &changes).await?;
-        let started = match manager.start_unit(UNIT, "replace").await {
-            Ok(_) => match settle(connection, "active").await {
-                Ok(reached) if reached == "active" => match stays_active(connection).await {
-                    Ok(None) => {
-                        bigame_core::falcond_compat::forget();
-                        Ok(reached)
-                    }
-                    Ok(Some(now)) => {
-                        // Let systemd finish its restarts: one that crashes
-                        // at once reaches the start limit within a second
-                        // and stays `failed` with the cause (the signal) for
-                        // the UI to explain. Stopped earlier, systemd forgets
-                        // it. One that is still restarting by then is stopped.
-                        let reached = settle(connection, "failed").await?;
-                        if reached != "failed" {
-                            manager.stop_unit(UNIT, "replace").await?;
-                            settle(connection, "inactive").await?;
-                        }
-                        let failure = state(connection).await?.failure();
-                        warn!(state = now, ?failure, "falcond started, then stopped");
-                        if failure == Some(bigame_core::systemd::Failure::IllegalInstruction) {
-                            match bigame_core::falcond_compat::record() {
-                                Ok(()) => warn!(
-                                    "falcond's build cannot run on this processor; not starting it again until it changes"
-                                ),
-                                Err(e) => {
-                                    warn!(error = %format!("{e:#}"), "falcond's crash could not be recorded");
-                                }
-                            }
-                        }
-                        Ok("failed".to_owned())
-                    }
-                    Err(e) => Err(e),
-                },
-                other => other,
-            },
-            Err(e) => Err(e.into()),
-        };
-        match started {
-            Ok(reached) if reached == "active" => reached,
-            // A unit left enabled after a failed start would bring Turbo
-            // back on at the next boot, while the UI said it failed.
-            failed => {
-                let changes = manager.disable_unit_files(&[UNIT], false).await?;
-                reload_if_changed(&manager, &changes).await?;
-                match failed {
-                    Ok(reached) => reached,
-                    Err(e) => return Err(e),
-                }
-            }
-        }
+    let now = if enabled {
+        turn_on(connection, &before).await?
     } else {
-        manager.stop_unit(UNIT, "replace").await?;
-        let mut reached = settle(connection, "inactive").await?;
-        if reached == "failed" {
-            let failure = state(connection).await?.failure();
-            info!(?failure, "falcond had failed; clearing it to turn it off");
-            manager.reset_failed_unit(UNIT).await?;
-            reached = settle(connection, "inactive").await?;
-        }
-        // Still stopping (falcond restoring a game's profile): disabling now
-        // would report a failure for a switch that is happening. The caller
-        // sees the state and can ask again.
-        if reached != "inactive" {
-            anyhow::bail!("{UNIT} is still {reached}; not disabled yet");
-        }
-        // falcond does not unload the scheduler its configuration loaded.
-        clear_leftover_scheduler(&manager).await;
-        let changes = manager.disable_unit_files(&[UNIT], false).await?;
-        reload_if_changed(&manager, &changes).await?;
-        reached
+        turn_off(connection, &before).await?
     };
-    let now = state(connection).await?;
-    let wanted = if enabled { "active" } else { "inactive" };
-    if reached != wanted {
-        anyhow::bail!("{UNIT} is {reached}, not {wanted}");
-    }
     info!(enabled, ?now, "game backend switched");
     Ok(now)
 }
 
-/// The unit that loads sched-ext schedulers.
-const SCX_LOADER: &str = "scx_loader.service";
-
-/// Whether a loaded sched-ext scheduler is one nobody asks for: falcond's
-/// general configuration names none (`general`), and `scx_loader` starts
-/// none at boot (`boot_default`). It is then what falcond left behind.
-fn scheduler_is_leftover(loaded: bool, general: Option<&str>, boot_default: bool) -> bool {
-    let general_none = general.is_none_or(|g| g.trim().is_empty() || g.trim() == "none");
-    loaded && general_none && !boot_default
-}
-
-/// Unload a scheduler nobody asks for by restarting `scx_loader`, which
-/// starts none again without a boot default.
-///
-/// falcond (2.0.14) does not unload the scheduler its configuration loaded
-/// when it stops, and takes the scheduler loaded when it starts as the one to
-/// put back after every game: once a scheduler was left behind, it came back
-/// after each game for good (lavd, on the reference desktop). `scx_loader`'s
-/// own `StopScheduler` needs an administrator's password from the session
-/// (`auth_admin_keep`); a restart through systemd, as root, needs none.
-async fn clear_leftover_scheduler(manager: &ManagerProxy<'_>) {
-    let loaded =
-        std::fs::read_to_string("/sys/kernel/sched_ext/state").is_ok_and(|s| s.trim() == "enabled");
-    let general = bigame_core::config::read().ok().map(|c| c.scx_sched);
-    let boot_default = bigame_core::health::scx_loader_default(
-        &bigame_core::health::SCX_LOADER_CONFIGS.map(Path::new),
-    )
-    .is_some();
-    if !scheduler_is_leftover(loaded, general.as_deref(), boot_default) {
-        return;
-    }
-    info!(
-        "a sched-ext scheduler is loaded and nothing asks for it; restarting scx_loader to unload it"
-    );
-    if let Err(e) = manager.restart_unit(SCX_LOADER, "replace").await {
-        warn!(error = %e, "could not restart scx_loader to unload a leftover scheduler");
-        return;
-    }
-    for _ in 0..30 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        if std::fs::read_to_string("/sys/kernel/sched_ext/state")
-            .is_ok_and(|s| s.trim() != "enabled")
-        {
-            info!("leftover scheduler unloaded");
-            return;
+async fn turn_on(connection: &zbus::Connection, before: &UnitState) -> anyhow::Result<UnitState> {
+    let manager = manager(connection).await?;
+    if !before.is_active() {
+        crate::user_profiles::settle();
+        let mut crashed = has_crashed(before);
+        // Between two states it may still hold a game's settings, or be
+        // putting them back.
+        if !is_at_rest(before) {
+            if crashed {
+                before_turbo::note_crash(connection).await;
+            }
+            stop().await?;
+        }
+        let now = state(connection).await?;
+        crashed |= has_crashed(&now);
+        if let Err(e) = before_turbo::remember(connection, crashed).await {
+            // Enabled from before, it would start at the next boot instead.
+            disable(connection, before).await?;
+            return Err(e);
+        }
+        // Last, so a helper killed before this still finds that it failed.
+        if now.is_failed() {
+            info!(failure = ?now.failure(), "starting falcond again after a failure; clearing it first");
+            manager.reset_failed_unit(UNIT).await?;
         }
     }
-    warn!("the leftover scheduler was still loaded 3 s after scx_loader restarted");
+    let started = start_and_watch(connection).await;
+    if matches!(&started, Ok(now) if now.is_active()) {
+        bigame_core::falcond_compat::forget();
+        let (_, changes) = manager.enable_unit_files(&[UNIT], false, false).await?;
+        reload_if_changed(&manager, &changes).await?;
+        return Ok(state(connection).await?);
+    }
+    // Enabled from before, it would crash again at every boot, or bring back
+    // a Turbo the UI said did not come on.
+    let changes = manager.disable_unit_files(&[UNIT], false).await?;
+    reload_if_changed(&manager, &changes).await?;
+    let now = started?;
+    // It may have crashed under a game it had already changed things for.
+    if !now.is_active() {
+        before_turbo::put_back(connection, true).await;
+    }
+    anyhow::bail!("{UNIT} is {}, not active", now.active_state);
+}
+
+/// Start falcond and see that it stays up. Returns the state it was left in.
+async fn start_and_watch(connection: &zbus::Connection) -> anyhow::Result<UnitState> {
+    match start().await? {
+        JobEnd::Done => {}
+        end => warn!(?end, "falcond's start job did not complete"),
+    }
+    let Some(went) = stays_active(connection).await? else {
+        return Ok(state(connection).await?);
+    };
+    let settled = settle_crash(connection).await?;
+    let failure = settled.failure();
+    warn!(state = went, ?failure, "falcond started, then stopped");
+    if failure == Some(bigame_core::systemd::Failure::IllegalInstruction) {
+        match bigame_core::falcond_compat::record() {
+            Ok(()) => warn!(
+                "falcond's build cannot run on this processor; not starting it again until it changes"
+            ),
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "falcond's crash could not be recorded");
+            }
+        }
+    }
+    Ok(settled)
+}
+
+async fn turn_off(connection: &zbus::Connection, before: &UnitState) -> anyhow::Result<UnitState> {
+    // Stopping matters more than the links: a refusal here is reported after.
+    let disabled = disable(connection, before).await;
+    let (now, _) = stop_and_put_back(connection, before).await?;
+    if now.active_state != "inactive" {
+        anyhow::bail!(
+            "{UNIT} is still {}; it stays off from the next boot on",
+            now.active_state
+        );
+    }
+    disabled?;
+    Ok(state(connection).await?)
+}
+
+/// Take away the links that start falcond at boot, a mask excepted.
+async fn disable(connection: &zbus::Connection, before: &UnitState) -> zbus::Result<()> {
+    if before.is_masked() {
+        return Ok(());
+    }
+    let manager = manager(connection).await?;
+    match manager.disable_unit_files(&[UNIT], false).await {
+        Ok(changes) => reload_if_changed(&manager, &changes).await,
+        // Without the file, systemd refuses when there is no link either.
+        Err(e) if !before.is_installed() => {
+            info!(error = %e, "no link of the uninstalled falcond to remove");
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Stop falcond, and once it has, put back what it left changed. Returns
+/// whether everything is back.
+async fn stop_and_put_back(
+    connection: &zbus::Connection,
+    before: &UnitState,
+) -> anyhow::Result<(UnitState, bool)> {
+    // Without a record, one already stopped left nothing that can be told
+    // from somebody's own choice.
+    let has_left = before_turbo::is_pending() || !is_at_rest(before);
+    // Uninstalled and stopped, systemd knows nothing of it, how it ended
+    // included.
+    let is_gone = !before.is_installed() && is_at_rest(before);
+    let mut crashed = is_gone || has_crashed(before);
+    if crashed {
+        before_turbo::note_crash(connection).await;
+    }
+    let end = if is_gone { JobEnd::Done } else { stop().await? };
+    let now = state(connection).await?;
+    if !is_at_rest(&now) {
+        warn!(?end, state = now.active_state, "falcond did not stop");
+        return Ok((now, false));
+    }
+    crashed |= now.is_failed();
+    let back = !has_left || before_turbo::put_back(connection, crashed).await;
+    // Last, so a helper killed before this still finds that it failed.
+    if !now.is_failed() {
+        return Ok((now, back));
+    }
+    info!(failure = ?now.failure(), "falcond had failed; clearing it to turn it off");
+    manager(connection).await?.reset_failed_unit(UNIT).await?;
+    Ok((state(connection).await?, back))
 }
 
 /// Put the unit back exactly as it was found, and forget the record.
 ///
 /// # Errors
-/// Returns an error if systemd refuses a change. The record is kept in that
-/// case so a later attempt can finish.
-pub async fn release(connection: &zbus::Connection) -> anyhow::Result<Option<Ownership>> {
+/// Returns an error if systemd refuses a change, or the unit does not come to
+/// the state recorded. The record is kept in that case, so Big Game Mode is
+/// still in charge and a later attempt can finish.
+pub async fn release(
+    connection: &zbus::Connection,
+    held: &mut Coordination,
+) -> anyhow::Result<Option<Ownership>> {
+    // falcond is no longer Big Game Mode's to restart when the game ends.
+    held.restart_awaits = None;
     let Some(record) = Ownership::load()? else {
         return Ok(None);
     };
-    let manager = manager(connection).await?;
-    let changes = match record.unit_file_state.as_str() {
-        "enabled" => manager.enable_unit_files(&[UNIT], false, false).await?.1,
-        // Enabled until the next boot only, as it was found.
-        "enabled-runtime" => manager.enable_unit_files(&[UNIT], true, false).await?.1,
-        "disabled" => manager.disable_unit_files(&[UNIT], false).await?,
-        other => {
-            warn!(
-                state = other,
-                "prior unit file state not restorable; left as is"
-            );
-            Vec::new()
-        }
-    };
-    reload_if_changed(&manager, &changes).await?;
-    if record.was_active {
-        manager.start_unit(UNIT, "replace").await?;
-    } else {
-        manager.stop_unit(UNIT, "replace").await?;
-    }
+    let before = state(connection).await?;
+    restore_unit(connection, &record, &before).await?;
     std::fs::remove_file(OWNERSHIP_RECORD)?;
     // Only a note for the UI: failing to leave it changes nothing restored.
     let note = Release {
@@ -428,6 +484,88 @@ pub async fn release(connection: &zbus::Connection) -> anyhow::Result<Option<Own
     }
     info!(?record, "released the game backend to its prior state");
     Ok(Some(record))
+}
+
+/// Take the unit back to `record`: off first, then what falcond left changed,
+/// and on last, so an attempt that fails turns nothing on that was off.
+async fn restore_unit(
+    connection: &zbus::Connection,
+    record: &Ownership,
+    before: &UnitState,
+) -> anyhow::Result<()> {
+    // Masked since, by the administrator, or uninstalled: that is the newer
+    // decision, and only what falcond left is there to put back.
+    let is_available = before.is_installed() && !before.is_masked();
+    let runtime = record.unit_file_state == "enabled-runtime";
+    let enabled = runtime || record.unit_file_state == "enabled";
+    match record.unit_file_state.as_str() {
+        "enabled" if is_available => {}
+        // The mask found then is gone: the administrator lifted it, and what
+        // Turbo enabled since is undone.
+        "enabled" | "enabled-runtime" | "disabled" | "masked" | "masked-runtime" => {
+            disable(connection, before).await?;
+        }
+        other => warn!(
+            state = other,
+            "prior unit file state not restorable; left as is"
+        ),
+    }
+    let wanted = record.was_active && is_available;
+    // One that crashed took what a game left as the state to restore after
+    // every game: it is started again over what ran before.
+    let is_sound =
+        before.is_active() && !has_crashed(before) && !before_turbo::is_in_doubt(connection).await;
+    let mut now = before.clone();
+    if !(wanted && is_sound) {
+        let (stopped, back) = stop_and_put_back(connection, before).await?;
+        if !back {
+            anyhow::bail!("not everything falcond changed could be put back; still managed");
+        }
+        now = stopped;
+    }
+    if enabled && is_available {
+        let manager = manager(connection).await?;
+        let (_, changes) = manager.enable_unit_files(&[UNIT], runtime, false).await?;
+        reload_if_changed(&manager, &changes).await?;
+    }
+    if wanted && !is_sound {
+        start().await?;
+        stays_active(connection).await?;
+        now = state(connection).await?;
+    }
+    if now.is_active() != wanted {
+        anyhow::bail!(
+            "{UNIT} is {}, not {} as it was found; still managed",
+            now.active_state,
+            if wanted { "active" } else { "inactive" }
+        );
+    }
+    if !before_turbo::forget() {
+        anyhow::bail!("the record of what ran before Turbo is still there; still managed");
+    }
+    Ok(())
+}
+
+/// Before a running falcond is given a configuration that names another
+/// scheduler: what it found is recorded, if it is not, or the scheduler it
+/// loaded could no longer be told from somebody's choice.
+///
+/// # Errors
+/// Returns an error if systemd cannot be reached or the record not written.
+pub async fn before_new_settings(connection: &zbus::Connection) -> anyhow::Result<()> {
+    let unit = state(connection).await?;
+    if unit.is_active() {
+        adopt(connection, &unit).await?;
+    }
+    Ok(())
+}
+
+/// [`before_turbo::adopt`] for falcond running as `unit`.
+async fn adopt(connection: &zbus::Connection, unit: &UnitState) -> anyhow::Result<()> {
+    let holds_no_game = !before_turbo::is_pending()
+        && !has_crashed(unit)
+        && settled_game(connection).await?.1 == Game::None;
+    before_turbo::adopt(connection, holds_no_game).await
 }
 
 /// Ask a running falcond to re-read its configuration and profiles.
@@ -453,60 +591,178 @@ pub async fn reload(connection: &zbus::Connection) {
     }
 }
 
-/// Where falcond publishes its state for system services (the helper has
-/// its own `/tmp`).
-const FALCOND_STATUS: &str = "/var/lib/falcond/status";
-
-/// Whether falcond holds a game's profile now (its generic Proton one
-/// included).
-#[must_use]
-pub fn game_profile_active() -> bool {
-    std::fs::read_to_string(FALCOND_STATUS)
-        .is_ok_and(|t| bigame_core::status::parse(&t).active_profile.is_some())
+/// Whether falcond holds a game's profile, as far as it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Game {
+    /// A profile is active, its generic Proton one included.
+    Playing,
+    /// falcond says none is.
+    None,
+    /// falcond runs and has not said: never to be taken for "no game".
+    Unknown,
 }
 
-/// A restart waiting for the game to end.
-static RESTART_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Restart falcond once no game's profile is active: a restart puts the
-/// running game's profile back and applies it again, which the game feels
-/// as a hitch. Asked again while one waits, the one waiting covers it.
-pub fn restart_when_no_game(connection: zbus::Connection) {
-    if RESTART_PENDING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return;
+fn game_of(unit: &UnitState, status: Option<&bigame_core::status::FalcondStatus>) -> Game {
+    match status {
+        _ if !unit.is_active() => Game::None,
+        None => Game::Unknown,
+        Some(status) if status.active_profile.is_some() => Game::Playing,
+        Some(_) => Game::None,
     }
-    tokio::spawn(async move {
-        while game_profile_active() {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
-        info!("the game ended; restarting falcond for the settings it reads at start-up");
-        RESTART_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
-        restart_if_running(&connection).await;
-    });
 }
 
-/// Restart a running falcond — needed only when a setting it reads at
-/// start-up changed (`enable_performance_mode`, the global scheduler and
-/// 3D V-Cache mode).
-pub async fn restart_if_running(connection: &zbus::Connection) {
-    let running = state(connection)
-        .await
-        .is_ok_and(|s| s.active_state == "active");
-    if !running {
+/// The running game, asked twice when the answer is none: as falcond reloads
+/// it drops the profile it holds, says so, and applies it again.
+async fn settled_game(connection: &zbus::Connection) -> anyhow::Result<(UnitState, Game)> {
+    let read = async || {
+        let unit = state(connection).await?;
+        let game = game_of(&unit, bigame_core::status::current(&unit).as_ref());
+        anyhow::Ok((unit, game))
+    };
+    let first = read().await?;
+    if first.1 != Game::None || !first.0.is_active() {
+        return Ok(first);
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    read().await
+}
+
+/// What the helper's one lock holds: every method that writes takes it, and
+/// so does a restart that waited for a game to end.
+#[derive(Debug, Default)]
+pub struct Coordination {
+    /// The run of falcond (its systemd invocation) a restart is waited for.
+    /// Another run has read the settings already.
+    restart_awaits: Option<String>,
+}
+
+/// How often to look again while a game keeps a restart waiting: falcond's
+/// status says when the game ends, this is for a status that is not followed.
+const RECHECK: Duration = Duration::from_secs(60);
+
+/// How many looks in a row falcond may leave without an answer.
+const MAX_UNKNOWN: u32 = 5;
+
+/// Make a running falcond read the settings it reads only at start-up. A
+/// restart puts the running game's profile back and applies it again, which
+/// the game feels as a hitch, so it waits until no game runs.
+pub async fn apply_startup_settings(
+    connection: &zbus::Connection,
+    coordination: &std::sync::Arc<tokio::sync::Mutex<Coordination>>,
+    held: &mut Coordination,
+) {
+    let (unit, game) = match settled_game(connection).await {
+        Ok(found) => found,
+        Err(e) => {
+            warn!(error = %format!("{e:#}"), "systemd did not answer; falcond reads the new settings when it next starts");
+            return;
+        }
+    };
+    if !unit.is_active() {
+        info!("falcond is not running; it reads the new settings when it starts");
         return;
     }
-    match manager(connection).await {
-        Ok(m) => {
-            if let Err(e) = m.stop_unit(UNIT, "replace").await {
-                warn!(error = %e, "could not stop falcond for a restart");
-                return;
+    if game == Game::None {
+        restart(connection, &unit).await;
+        return;
+    }
+    info!(
+        ?game,
+        "falcond reads the new settings at start-up; restarting it once no game runs"
+    );
+    if held.restart_awaits.as_ref() != Some(&unit.invocation) {
+        held.restart_awaits = Some(unit.invocation.clone());
+        tokio::spawn(restart_after_game(
+            connection.clone(),
+            std::sync::Arc::clone(coordination),
+            unit.invocation,
+        ));
+    }
+}
+
+async fn restart_after_game(
+    connection: zbus::Connection,
+    coordination: std::sync::Arc<tokio::sync::Mutex<Coordination>>,
+    invocation: String,
+) {
+    let mut status = bigame_core::status::follow();
+    let mut unknown = 0;
+    loop {
+        let _ = tokio::time::timeout(RECHECK, status.changed()).await;
+        // Taken before looking, and held through the restart: Turbo switched
+        // off, or falcond handed back, cannot slip in between.
+        let mut held = coordination.lock().await;
+        if held.restart_awaits.as_ref() != Some(&invocation) {
+            return;
+        }
+        let Ok((unit, game)) = settled_game(&connection).await else {
+            continue;
+        };
+        let next = after_a_look(&invocation, &unit, game, &mut unknown);
+        if next == Next::Wait {
+            continue;
+        }
+        held.restart_awaits = None;
+        match next {
+            Next::Restart => {
+                info!("no game runs; restarting falcond for the settings it reads at start-up");
+                restart(&connection, &unit).await;
             }
-            let _ = settle(connection, "inactive").await;
-            if let Err(e) = m.start_unit(UNIT, "replace").await {
-                warn!(error = %e, "could not start falcond after a restart");
+            Next::GiveUp => {
+                warn!(
+                    "falcond does not say whether a game runs; it reads the new settings when it next starts"
+                );
+            }
+            Next::Wait | Next::NotNeeded => {}
+        }
+        return;
+    }
+}
+
+/// What a waiting restart does after a look at falcond.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    Wait,
+    Restart,
+    /// falcond stopped, or was started again, meanwhile.
+    NotNeeded,
+    GiveUp,
+}
+
+fn after_a_look(invocation: &str, unit: &UnitState, game: Game, unknown: &mut u32) -> Next {
+    if !unit.is_active() || unit.invocation != invocation {
+        return Next::NotNeeded;
+    }
+    match game {
+        Game::None => Next::Restart,
+        Game::Playing => {
+            *unknown = 0;
+            Next::Wait
+        }
+        Game::Unknown => {
+            *unknown += 1;
+            if *unknown < MAX_UNKNOWN {
+                Next::Wait
+            } else {
+                Next::GiveUp
             }
         }
-        Err(e) => warn!(error = %e, "systemd unreachable; falcond not restarted"),
+    }
+}
+
+/// Restart falcond in one systemd job, which does nothing to one stopped
+/// meanwhile. A scheduler its settings no longer name goes first, or falcond
+/// would take it as the one to put back after every game.
+async fn restart(connection: &zbus::Connection, unit: &UnitState) {
+    before_turbo::before_restart(connection, has_crashed(unit)).await;
+    let restarted = run_job(
+        async |manager: &ManagerProxy<'_>| manager.try_restart_unit(UNIT, "replace").await,
+        JOB_LIMIT,
+    )
+    .await;
+    match restarted {
+        Ok(JobEnd::Done) => {}
+        other => warn!(?other, "falcond could not be restarted"),
     }
 }
 
@@ -543,11 +799,15 @@ mod tests {
         UnitState {
             unit_file_state: file.into(),
             active_state: active.into(),
+            sub_state: String::new(),
+            invocation: "a1".into(),
             service: restarts.map(|restarts| bigame_core::systemd::ServiceRun {
                 result: "success".into(),
                 main_code: 0,
                 main_status: 0,
                 restarts,
+                main_pid: 0,
+                started_at: None,
             }),
         }
     }
@@ -558,6 +818,47 @@ mod tests {
         assert!(already_there(true, &unit("enabled", "active", None)));
         assert!(already_there(false, &unit("disabled", "inactive", Some(3))));
         assert!(already_there(false, &unit("disabled", "inactive", None)));
+        // The administrator's mask already keeps it off.
+        assert!(already_there(false, &unit("masked", "inactive", None)));
+        assert!(already_there(
+            false,
+            &unit("masked-runtime", "inactive", None)
+        ));
+    }
+
+    #[test]
+    fn an_unknown_status_is_never_no_game() {
+        use bigame_core::status::parse;
+        let running = unit("enabled", "active", Some(0));
+        let playing = parse("ACTIVE_PROFILE: Proton\n");
+        let idle = parse("ACTIVE_PROFILE: None\n");
+        assert_eq!(game_of(&running, None), Game::Unknown);
+        assert_eq!(game_of(&running, Some(&playing)), Game::Playing);
+        assert_eq!(game_of(&running, Some(&idle)), Game::None);
+        let stopped = unit("disabled", "inactive", Some(0));
+        assert_eq!(game_of(&stopped, None), Game::None);
+    }
+
+    #[test]
+    fn a_waiting_restart_belongs_to_one_run_of_falcond() {
+        let run = unit("enabled", "active", Some(0));
+        let mut unknown = 0;
+        let mut look = |unit: &UnitState, game| after_a_look("a1", unit, game, &mut unknown);
+        assert_eq!(look(&run, Game::Playing), Next::Wait);
+        assert_eq!(look(&run, Game::None), Next::Restart);
+        // Turbo off, or off and on again, while it waited.
+        let stopped = unit("disabled", "inactive", Some(0));
+        assert_eq!(look(&stopped, Game::None), Next::NotNeeded);
+        let another = UnitState {
+            invocation: "b2".into(),
+            ..run.clone()
+        };
+        assert_eq!(look(&another, Game::None), Next::NotNeeded);
+        // Silence is waited out for a while, not for ever.
+        for _ in 1..MAX_UNKNOWN {
+            assert_eq!(look(&run, Game::Unknown), Next::Wait);
+        }
+        assert_eq!(look(&run, Game::Unknown), Next::GiveUp);
     }
 
     #[test]
@@ -583,7 +884,7 @@ mod tests {
             unit("disabled", "active", Some(0)),
             unit("disabled", "deactivating", Some(0)),
             unit("disabled", "failed", Some(0)),
-            unit("masked", "inactive", None),
+            unit("masked", "active", None),
             unit("static", "inactive", None),
         ] {
             assert!(!already_there(false, &now), "{now:?}");
@@ -609,12 +910,6 @@ mod tests {
     fn the_controlled_unit_is_fixed() {
         // Nothing a caller sends chooses the unit; it is a constant.
         assert_eq!(UNIT, "falcond.service");
-        // A scheduler is a leftover only when nothing asks for one.
-        assert!(super::scheduler_is_leftover(true, Some("none"), false));
-        assert!(super::scheduler_is_leftover(true, None, false));
-        assert!(!super::scheduler_is_leftover(true, Some("lavd"), false));
-        assert!(!super::scheduler_is_leftover(true, Some("none"), true));
-        assert!(!super::scheduler_is_leftover(false, Some("none"), false));
         assert!(OWNERSHIP_RECORD.starts_with("/var/lib/bigame-mode/"));
         assert!(RELEASE_RECORD.starts_with("/var/lib/bigame-mode/"));
         // The UI reads both from the same places.

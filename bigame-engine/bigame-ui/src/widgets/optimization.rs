@@ -57,11 +57,9 @@ pub struct Machine {
     pub lsfg_dll: bool,
     /// `mangohud` is on `PATH`.
     pub mangohud: bool,
-    /// falcond is installed: Turbo and the per-game performance profiles.
-    pub falcond: bool,
-    /// The command that installs falcond here, when it is not installed and
-    /// installs from this system's repositories.
-    pub falcond_install: Option<String>,
+    /// How to install falcond (Turbo and the per-game performance profiles)
+    /// here, when it is not installed.
+    pub falcond_install: Option<bigame_core::health::Fix>,
 }
 
 impl Machine {
@@ -80,8 +78,7 @@ impl Machine {
             lsfg: bigame_core::fg::layer_installed(),
             lsfg_dll: bigame_core::fg::is_lossless_dll_ready(),
             mangohud: bigame_core::capabilities::which("mangohud").is_some(),
-            falcond: bigame_core::capabilities::which("falcond").is_some(),
-            falcond_install: bigame_core::health::falcond_install_command(),
+            falcond_install: bigame_core::health::falcond_install(),
         }
     }
 }
@@ -174,6 +171,28 @@ pub enum Scope<'a> {
     Game(&'a str),
 }
 
+/// Says, while a game is open, that a change waits: launch settings are read as
+/// a game starts, and falcond is not restarted under a running one.
+fn while_playing() -> gtk4::Label {
+    let label = gtk4::Label::builder()
+        .label(i18n(
+            "A game is open. What you change here applies from the next time you play.",
+        ))
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["heading"])
+        .build();
+    let weak = label.downgrade();
+    crate::game_watch::subscribe(move |game| {
+        let Some(label) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        label.set_visible(game.is_some());
+        glib::ControlFlow::Continue
+    });
+    label
+}
+
 /// The card at the top of Tuning and of a profile that says whose settings
 /// these are, in the same words on both pages.
 #[must_use]
@@ -212,6 +231,7 @@ pub fn scope_banner(scope: Scope<'_>) -> adw::PreferencesGroup {
     words.set_hexpand(true);
     words.append(&heading);
     words.append(&body);
+    words.append(&while_playing());
     let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
     card.add_css_class("scope-card");
     card.append(&image);

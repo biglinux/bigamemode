@@ -93,7 +93,7 @@ impl Pipeline {
             .wrap(true)
             .selectable(true)
             .build();
-        let game_chip = Chip::new(State::Waiting);
+        let game_chip = Chip::checking();
         let text = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
         text.set_hexpand(true);
         text.append(&game_title);
@@ -129,7 +129,7 @@ impl Pipeline {
                 .wrap(true)
                 .justify(gtk4::Justification::Center)
                 .build();
-            let mark = gtk4::Image::from_icon_name("radio-symbolic");
+            let mark = gtk4::Image::from_icon_name("content-loading-symbolic");
             mark.set_pixel_size(12);
             let root = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
             root.add_css_class("pipeline-stage");
@@ -240,10 +240,10 @@ impl Pipeline {
     #[allow(clippy::too_many_lines)]
     pub fn show(&self, snap: &Snapshot) {
         *self.last.borrow_mut() = Some(snap.clone());
-        let game = snap.game.is_some();
+        let game = snap.standing.game.is_some();
 
         // ── The running game ────────────────────────────────────────────
-        if let Some(g) = &snap.game {
+        if let Some(g) = &snap.standing.game {
             self.game_title.set_label(&g.display_name);
             let mut facts = vec![
                 g.process_name.clone(),
@@ -288,7 +288,7 @@ impl Pipeline {
         self.stage("game", if game { State::Active } else { State::Waiting });
         self.stage(
             "runtime",
-            match snap.game.as_ref().map(|g| &g.runtime) {
+            match snap.standing.game.as_ref().map(|g| &g.runtime) {
                 Some(bigame_core::running::Runtime::Native) => State::Off,
                 Some(_) => State::Active,
                 None => State::Waiting,
@@ -582,7 +582,7 @@ impl Pipeline {
     /// files installed.
     fn show_ai(&self, snap: &Snapshot) {
         use bigame_core::graphics::runtime::Status;
-        let game = snap.game.is_some();
+        let game = snap.standing.game.is_some();
         let (state, line) = match &snap.ai_graphics {
             Some(st @ Status::Active { .. }) => {
                 (State::Active, crate::views::ai_graphics::status_text(st))

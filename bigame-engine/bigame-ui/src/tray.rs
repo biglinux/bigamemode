@@ -52,6 +52,8 @@ struct Shown {
     preset_home: bool,
     /// What is wrong, when something is.
     warning: Option<String>,
+    /// How Turbo stands, in the words Home uses.
+    line: Option<String>,
 }
 
 impl Default for Shown {
@@ -63,6 +65,7 @@ impl Default for Shown {
             preset: turbo_preset::chosen(),
             preset_home: false,
             warning: None,
+            line: None,
         }
     }
 }
@@ -83,8 +86,11 @@ impl Shown {
             // While switching, the state is still the one it is leaving.
             (false, false) => i18n("Turning On"),
             (false, true) => i18n("Turning Off"),
-            (true, true) => format!("{} · {}", i18n("Turbo is ON"), i18n(self.preset.label())),
-            (true, false) => i18n("Turbo is OFF"),
+            (true, on) => match &self.line {
+                Some(line) if on => format!("{line} · {}", i18n(self.preset.label())),
+                Some(line) => line.clone(),
+                None => i18n("Checking your system…"),
+            },
         }
     }
 }
@@ -262,6 +268,11 @@ impl TrayHandle {
         self.change(|s| s.warning = warning);
     }
 
+    /// How Turbo stands, in one line.
+    pub fn set_line(&self, line: String) {
+        self.change(|s| s.line = Some(line));
+    }
+
     /// Turbo's state, and whether it can be switched now.
     pub fn set_turbo(&self, on: bool, enabled: bool) {
         self.change(|s| {
@@ -382,13 +393,17 @@ mod tests {
             preset: Preset::Fastest,
             preset_home: true,
             warning: None,
+            line: Some("Turbo is ready".into()),
         }
     }
 
     #[test]
     fn the_tooltip_says_what_turbo_is_doing() {
-        assert_eq!(shown(false, true).description(), "Turbo is OFF");
-        assert_eq!(shown(true, true).description(), "Turbo is ON · Fastest");
+        assert_eq!(
+            shown(true, true).description(),
+            "Turbo is ready · Performance"
+        );
+        assert_eq!(shown(false, true).description(), "Turbo is ready");
         assert_eq!(shown(false, false).description(), "Turning On");
         assert_eq!(shown(true, false).description(), "Turning Off");
         let mut s = shown(true, true);

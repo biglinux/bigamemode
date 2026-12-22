@@ -205,12 +205,8 @@ fn keep_vkbasalt_out() -> Result<()> {
     /// login's `1` back for a moment.
     static FROM_THE_LOGIN: AtomicBool = AtomicBool::new(false);
     let switch = crate::vkbasalt_layer::SWITCH;
-    let manager = user_manager(session_bus()?)?;
     let now = || -> Result<Option<String>> {
-        let env: Vec<String> = manager
-            .get_property("Environment")
-            .context("read the session environment back")?;
-        Ok(env.iter().find_map(|a| {
+        Ok(manager_environment()?.iter().find_map(|a| {
             a.split_once('=')
                 .filter(|(k, _)| *k == switch)
                 .map(|(_, v)| v.to_owned())
@@ -222,24 +218,14 @@ fn keep_vkbasalt_out() -> Result<()> {
         return Ok(());
     }
     if !login {
-        manager
-            .call_method(
-                "UnsetAndSetEnvironment",
-                &(vec![switch], Vec::<String>::new()),
-            )
-            .context("UnsetAndSetEnvironment")?;
+        change_manager_environment(&[switch.to_owned()], &[])?;
         if now()?.is_none() {
             return Ok(());
         }
     }
     FROM_THE_LOGIN.store(true, Ordering::Relaxed);
     let off = format!("{switch}=0");
-    manager
-        .call_method(
-            "UnsetAndSetEnvironment",
-            &(Vec::<String>::new(), vec![off.as_str()]),
-        )
-        .context("UnsetAndSetEnvironment")?;
+    change_manager_environment(&[], std::slice::from_ref(&off))?;
     if now()?.as_deref() != Some("0") {
         anyhow::bail!(UserError::with(
             N_("the session environment did not change: missing %s, still set %s"),
@@ -275,10 +261,7 @@ fn session_env_with(
 /// # Errors
 /// Returns an error when the session bus or the manager cannot be reached.
 pub fn session_environment() -> Result<HashMap<String, String>> {
-    let now: Vec<String> = user_manager(session_bus()?)?
-        .get_property("Environment")
-        .context("read the session environment")?;
-    let mut env = now
+    let mut env = manager_environment()?
         .iter()
         .filter_map(|a| a.split_once('='))
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
@@ -287,30 +270,34 @@ pub fn session_environment() -> Result<HashMap<String, String>> {
     Ok(env)
 }
 
-/// One session bus connection for the whole process, opened on first use:
-/// Home reads the session's environment every few seconds, and a new
-/// connection each time is a new authentication with the bus. A failed
-/// connect is not remembered, so a later call tries again.
-fn session_bus() -> Result<&'static zbus::blocking::Connection> {
-    static SHARED: std::sync::OnceLock<zbus::blocking::Connection> = std::sync::OnceLock::new();
-    if let Some(conn) = SHARED.get() {
-        return Ok(conn);
-    }
-    let conn = zbus::blocking::Connection::session().context("session bus")?;
-    Ok(SHARED.get_or_init(|| conn))
+/// The user manager's environment, as `NAME=value` lines.
+fn manager_environment() -> Result<Vec<String>> {
+    crate::bus::SESSION
+        .with(|bus| user_manager(bus)?.get_property("Environment"))
+        .context("read the session environment")
+}
+
+/// Unset and set variables in the user manager's environment, in one call.
+fn change_manager_environment(unset: &[String], set: &[String]) -> Result<()> {
+    crate::bus::SESSION
+        .with(|bus| {
+            user_manager(bus)?
+                .call_method("UnsetAndSetEnvironment", &(unset, set))
+                .map(drop)
+        })
+        .context("UnsetAndSetEnvironment")
 }
 
 /// The user manager, its properties read when asked: a caching proxy
 /// fetches every property of the manager (`GetAll`) to read one, and then
 /// follows their changes.
-fn user_manager(conn: &zbus::blocking::Connection) -> Result<zbus::blocking::Proxy<'static>> {
-    zbus::blocking::proxy::Builder::new(conn)
-        .destination("org.freedesktop.systemd1")
-        .and_then(|b| b.path("/org/freedesktop/systemd1"))
-        .and_then(|b| b.interface("org.freedesktop.systemd1.Manager"))
-        .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
-        .and_then(zbus::blocking::proxy::Builder::build)
-        .context("systemd user manager")
+fn user_manager(bus: &zbus::blocking::Connection) -> zbus::Result<zbus::blocking::Proxy<'static>> {
+    zbus::blocking::proxy::Builder::new(bus)
+        .destination("org.freedesktop.systemd1")?
+        .path("/org/freedesktop/systemd1")?
+        .interface("org.freedesktop.systemd1.Manager")?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
 }
 
 /// What of Big Game Mode's variables ([`SESSION_KEYS`]) an environment really
@@ -393,13 +380,8 @@ fn session_change(
 /// One `UnsetAndSetEnvironment` call on the user manager — no `systemctl`
 /// process — then a read-back of its environment to confirm it holds.
 fn sync_session(unset: &[String], set: &[String]) -> Result<()> {
-    let manager = user_manager(session_bus()?)?;
-    manager
-        .call_method("UnsetAndSetEnvironment", &(unset, set))
-        .context("UnsetAndSetEnvironment")?;
-    let now: Vec<String> = manager
-        .get_property("Environment")
-        .context("read the session environment back")?;
+    change_manager_environment(unset, set)?;
+    let now = manager_environment()?;
     let held = read_back(unset, set, &now);
     if !held.kept_details.is_empty() {
         tracing::warn!(

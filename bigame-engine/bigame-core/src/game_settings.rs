@@ -1,6 +1,6 @@
 //! Big Game Mode's own per-game settings, kept apart from falcond's profile.
 //!
-//! A falcond profile (`/usr/share/falcond/profiles/user/<process>.conf`) is
+//! A falcond profile (`<process>.conf` in [`crate::profiles::user_dir`]) is
 //! root-owned, written through the helper, and read by falcond, which uses
 //! eight fields and ignores the rest. Big Game Mode's own per-game choices —
 //! AI Graphics among them — are none of falcond's business, need no root to
@@ -137,16 +137,11 @@ pub fn save(name: &str, settings: &GameSettings) -> Result<()> {
 /// # Errors
 /// As [`save`].
 pub fn save_to(folder: &Path, name: &str, settings: &GameSettings) -> Result<()> {
-    use std::io::Write;
     let p = path_in(folder, name)?;
     let d = p.parent().context("no parent")?;
     std::fs::create_dir_all(d)?;
     let tmp = p.with_extension("toml.tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(toml::to_string_pretty(settings)?.as_bytes())?;
-        f.sync_all()?;
-    }
+    std::fs::write(&tmp, toml::to_string_pretty(settings)?)?;
     std::fs::rename(&tmp, &p).with_context(|| format!("replace {}", p.display()))?;
     Ok(())
 }

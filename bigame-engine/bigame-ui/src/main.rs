@@ -7,6 +7,7 @@ mod game_watch;
 pub mod i18n;
 mod profile_offer;
 pub mod settings;
+mod standing;
 mod style;
 mod theme;
 mod tray;

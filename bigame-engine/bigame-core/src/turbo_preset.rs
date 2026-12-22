@@ -82,9 +82,9 @@ impl Preset {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Fastest => N_("Fastest"),
+            Self::Fastest => N_("Performance"),
             Self::Quiet => N_("Quiet"),
-            Self::Pretty => N_("Pretty"),
+            Self::Pretty => N_("Visual quality"),
         }
     }
 
@@ -389,9 +389,10 @@ fn write_cas_config(path: &Path) -> Result<()> {
 }
 
 /// Replace `path` with `text` in one rename: a reader sees the old file or
-/// the new one, never half of one, and a crash leaves one of them whole.
+/// the new one, never half of one. Not synced: these are settings and
+/// records written on the way to a game, where a sync can wait seconds for a
+/// disk busy with a download.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<()> {
-    use std::io::Write as _;
     static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     // A dotfile manager's symlink stays a symlink: the file it points to is
     // the one replaced.
@@ -408,12 +409,7 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<()> {
         std::process::id(),
         SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
-    let written = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
+    let written = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = written {
         if let Err(cleanup) = std::fs::remove_file(&tmp)
             && cleanup.kind() != std::io::ErrorKind::NotFound

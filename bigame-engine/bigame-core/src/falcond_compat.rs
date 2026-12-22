@@ -77,8 +77,7 @@ pub fn record_at(record: &Path, binary: &Path, cpu_level: Option<u8>) -> anyhow:
         cpu_level,
         recorded_at: crate::unix_now(),
     };
-    std::fs::write(record, serde_json::to_string_pretty(&entry)?)?;
-    Ok(())
+    crate::turbo_preset::write_atomic(record, &serde_json::to_string_pretty(&entry)?)
 }
 
 /// [`record_at`] for falcond on this machine.
@@ -123,9 +122,42 @@ pub fn forget() {
     }
 }
 
+/// Which of `dirs` the program at `binary` names. falcond's user profile
+/// directory is a constant chosen when it is built (`-Duser-profiles-dir`),
+/// and the packages differ: `BigLinux`'s reads `/etc/falcond/profiles/user`,
+/// a plain build `/usr/share/falcond/profiles/user`. It says which nowhere
+/// but in the program itself. `None` when it names none of them.
+#[must_use]
+pub fn named_directory(binary: &Path, dirs: &[&'static str]) -> Option<&'static str> {
+    let program = std::fs::read(binary).ok()?;
+    dirs.iter()
+        .find(|d| memchr::memmem::find(&program, d.as_bytes()).is_some())
+        .copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_profile_directory_is_the_one_built_in() {
+        const ETC: &str = "/etc/falcond/profiles/user";
+        const USR: &str = "/usr/share/falcond/profiles/user";
+        let dir = tempfile::tempdir().unwrap();
+        let built_with = |directory: &str| {
+            let binary = dir.path().join("falcond");
+            let program = [
+                b"\x7fELF\0/usr/share/falcond/profiles\0",
+                directory.as_bytes(),
+            ];
+            std::fs::write(&binary, program.concat()).unwrap();
+            named_directory(&binary, &[ETC, USR])
+        };
+        assert_eq!(built_with(ETC), Some(ETC));
+        assert_eq!(built_with(USR), Some(USR));
+        assert_eq!(built_with("/opt/profiles"), None);
+        assert_eq!(named_directory(&dir.path().join("absent"), &[ETC]), None);
+    }
 
     fn set_modified(path: &Path, secs: u64) {
         let f = std::fs::File::options().write(true).open(path).unwrap();

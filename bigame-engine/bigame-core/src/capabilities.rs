@@ -246,6 +246,8 @@ pub struct Capabilities {
     pub mangoapp: bool,
     /// falcond binary present.
     pub falcond_installed: bool,
+    /// An administrator masked falcond's service, and it does not run.
+    pub falcond_masked: bool,
     /// falcond installed and not a build recorded as crashing on this
     /// processor ([`crate::falcond_compat`]): the game backend Turbo uses.
     /// Otherwise the Booster owns what falcond would.
@@ -273,13 +275,21 @@ impl Capabilities {
     /// Probe the system.
     #[must_use]
     pub fn detect() -> Self {
+        let falcond = crate::turbo::read_backend();
+        let falcond_running = falcond
+            .as_ref()
+            .is_some_and(crate::systemd::UnitState::is_active);
+        let falcond_masked = falcond.is_some_and(|unit| unit.is_masked()) && !falcond_running;
         Self {
             gamescope: gamescope_cached(),
             mangohud: which("mangohud").is_some(),
             mangoapp: which("mangoapp").is_some(),
             falcond_installed: which("falcond").is_some(),
-            falcond_usable: which("falcond").is_some() && !crate::falcond_compat::crashes_here(),
-            falcond_running: falcond_running(),
+            falcond_masked,
+            falcond_usable: which("falcond").is_some()
+                && !falcond_masked
+                && !crate::falcond_compat::crashes_here(),
+            falcond_running,
             gamemode: which("gamemoderun").is_some() || which("gamemoded").is_some(),
             power_profiles: crate::dbus::power_profile_get().is_some(),
             power_profiles_available: crate::dbus::power_profiles_available(),
@@ -389,13 +399,6 @@ pub fn detect_gamescope() -> Option<GamescopeCaps> {
         version,
         flags: GamescopeCaps::parse_help(&text),
     })
-}
-
-fn falcond_running() -> bool {
-    Command::new("systemctl")
-        .args(["is-active", "--quiet", "falcond"])
-        .status()
-        .is_ok_and(|s| s.success())
 }
 
 fn detect_sched_ext() -> SchedExtCaps {

@@ -40,9 +40,9 @@ jobs:
           # rust: cargo, rustfmt and Clippy. gtk4, libadwaita, glib2: what
           # bigame-ui links and its build script runs (glib-compile-resources).
           # dbus (and busctl, from the base image's systemd): the helper's
-          # authorization test. python, gettext: the translations.
+          # authorization test. gettext: the translations.
           # qemu-user: the tests again on an emulated baseline x86-64 CPU.
-          pacman -Syu --noconfirm --needed git rust gtk4 libadwaita glib2 dbus python gettext qemu-user
+          pacman -Syu --noconfirm --needed git rust gtk4 libadwaita glib2 dbus gettext qemu-user
           useradd --create-home builder
 
       - name: Check out the commit under test
@@ -95,8 +95,8 @@ jobs:
         id: tests
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: bigame-engine
-        # No display and no session bus: no test opens a GTK window or talks
-        # to D-Bus (the helper's bus test is the step after next).
+        # No display and no session bus: no test opens a GTK window, and the
+        # D-Bus ones start a private bus.
         run: runuser -u builder -- cargo test --locked --workspace 2>&1 | tee ../cargo-test.log
 
       - name: Run workspace tests on a baseline x86-64 CPU
@@ -130,8 +130,8 @@ jobs:
             --workspace --bin bigame-daemon
           # On a private bus, as an ordinary user, with no Polkit: every
           # privileged method must be refused before it acts.
-          runuser -u builder -- bash tests/daemon-authorization.sh \
-            bigame-engine/target/debug/bigame-daemon 2>&1 | tee daemon-authorization.log
+          runuser -u builder -- cargo run --quiet --locked --manifest-path bigame-engine/Cargo.toml \
+            -p xtask -- authorization bigame-engine/target/debug/bigame-daemon 2>&1 | tee daemon-authorization.log
 
       - name: Validate translations
         id: translations
@@ -139,7 +139,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           # The template matches the sources, and LINGUAS lists every catalogue.
-          runuser -u builder -- python3 locale/extract-strings.py --check
+          runuser -u builder -- cargo run --quiet --locked --manifest-path bigame-engine/Cargo.toml -p xtask -- strings --check
           count=0
           for po in locale/*.po; do
             msgfmt --check --check-format -o /dev/null "$po"
