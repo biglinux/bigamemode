@@ -685,6 +685,10 @@ msgstr "En forindstilling kan ændres når som helst, her eller fra statusfeltet
 msgid "A profile for every game"
 msgstr "En profil til hvert spil"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:53
+msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
+msgstr "En profil vises kun som anvendt, når falcond bekræfter den, og Hjem, systembakken og Detaljer er altid enige"
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
 msgstr "En sched-ext-scheduler kan udjævne frametimes i nogle spil. Lad den stå på den generelle konfiguration, medmindre et spil hakker; (i)-knapperne forklarer hvert valg."
@@ -2754,6 +2758,10 @@ msgstr "Spillets navn må ikke være tomt"
 msgid "Game profiles"
 msgstr "Spilprofiler"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:51
+msgid "Game profiles are saved where BigLinux's falcond reads them; before, falcond ignored them. The ones you already have are moved for you"
+msgstr "Spilprofiler gemmes der, hvor BigLinux' falcond læser dem; før ignorerede falcond dem. Dem, du allerede har, flyttes for dig"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:77
 msgid "Game profiles keep the protections falcond gives every Proton game, and no CPU scheduler is pressed on anyone"
 msgstr "Spilprofiler bevarer den beskyttelse, falcond giver alle Proton-spil, og ingen CPU-planlægger bliver presset ned over nogen"
@@ -3810,6 +3818,10 @@ msgstr "Mål i dette spil"
 msgid "Measure in this game reads each run's frame times from MangoHud's log. Install mangohud (and lib32-mangohud for 32-bit games), then measure again."
 msgstr "»Mål i dette spil« læser hver kørsels frametimes fra MangoHuds log. Installer mangohud (og lib32-mangohud til 32-bit-spil), og mål så igen."
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:54
+msgid "Measure in this game says in one sentence whether Turbo is worth keeping on for that game"
+msgstr "Mål i dette spil siger i én sætning, om det er værd at lade Turbo være slået til for det spil"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:17
 msgid "Measure in this game: repeated runs with Turbo off and on, and whether it is worth keeping"
 msgstr "Mål i dette spil: gentagne kørsler med Turbo slået fra og til, og om det er værd at beholde"
@@ -4246,8 +4258,8 @@ msgid "Not for this game"
 msgstr "Ikke til dette spil"
 
 #: bigame-engine/bigame-core/src/health.rs:99
-msgid "Not in this system's repositories: install it from your distribution or the AUR"
-msgstr "Ikke i dette systems pakkearkiver: installer det fra din distribution eller fra AUR"
+msgid "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
+msgstr "Ikke i dette systems pakkearkiver. Opdater pakkelisterne (sudo pacman -Syu): BigLinux og BigCommunity har det i biglinux-stable; andre distributioner i AUR"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:222
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:636
@@ -6643,6 +6655,10 @@ msgstr "Strømprofilen performance, mens et spil, hvis profil beder om den, kør
 msgid "The performance power profile while this game runs"
 msgstr "Strømprofilen performance, mens dette spil kører"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:52
+msgid "The power profile and the CPU scheduler you had come back when Turbo is turned off, also after a crash or a power cut during a game"
+msgstr "Den strømprofil og CPU-scheduler, du havde, kommer tilbage, når Turbo slås fra, også efter et nedbrud eller en strømafbrydelse under et spil"
+
 #: bigame-engine/bigame-ui/src/views/home.rs:238
 #: bigame-engine/bigame-ui/src/views/home.rs:273
 #: bigame-engine/bigame-ui/src/views/home.rs:278
@@ -6931,6 +6947,10 @@ msgstr "Turbo kunne ikke slås til eller fra mellem to kørsler"
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1178
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Turbo kunne ikke slås til; spillet starter uden sin profil. Se Hjem."
+
+#: data/com.biglinux.BiGameMode.metainfo.xml:49
+msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
+msgstr "Turbo giver præcis det tilbage, som det fandt, og dine spilprofiler når frem til spillet."
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:252
 msgid "Turbo in Quiet did not lower the power the graphics card uses in this game."
@@ -8392,6 +8412,14 @@ msgstr "installeret sammen med falcond, og disse spil kalder det, når de starte
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "installeret sammen med falcond; Big Game Mode bruger den ikke, fordi to styringer ville gemme og gendanne de samme indstillinger"
+
+#: bigame-engine/bigame-core/src/health.rs:192
+msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
+msgstr "installeret; falconds pakke er i konflikt med den, og disse spil kalder den, når de starter: %s"
+
+#: bigame-engine/bigame-core/src/health.rs:928
+msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"
+msgstr "installeret; falconds pakke er i konflikt med den: den skal fjernes, før falcond kan installeres"
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:237
 msgid "installed and intact; it loads when the game starts"

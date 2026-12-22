@@ -685,6 +685,10 @@ msgstr "Eelseadet saab muuta igal ajal, siin või süsteemisalvest; kui Turbo on
 msgid "A profile for every game"
 msgstr "Profiil igale mängule"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:53
+msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
+msgstr "Profiili näidatakse rakendatuna ainult siis, kui falcond seda kinnitab, ning Avaleht, süsteemisalv ja Üksikasjad näitavad alati sama"
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
 msgstr "sched-ext ajastaja võib mõnes mängus kaadriaegu ühtlustada. Jätke see üldseadistusele, kui mõni mäng just ei haki; (i) nupud selgitavad iga valikut."
@@ -2754,6 +2758,10 @@ msgstr "Mängu nimi ei tohi olla tühi"
 msgid "Game profiles"
 msgstr "Mänguprofiilid"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:51
+msgid "Game profiles are saved where BigLinux's falcond reads them; before, falcond ignored them. The ones you already have are moved for you"
+msgstr "Mänguprofiilid salvestatakse sinna, kust BigLinuxi falcond neid loeb; varem falcond eiras neid. Olemasolevad teisaldatakse sinu eest"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:77
 msgid "Game profiles keep the protections falcond gives every Proton game, and no CPU scheduler is pressed on anyone"
 msgstr "Mänguprofiilid säilitavad kaitsed, mida falcond annab igale Protoni mängule, ja kellelegi ei suruta peale CPU ajastajat"
@@ -3810,6 +3818,10 @@ msgstr "Mõõda selles mängus"
 msgid "Measure in this game reads each run's frame times from MangoHud's log. Install mangohud (and lib32-mangohud for 32-bit games), then measure again."
 msgstr "„Mõõda selles mängus” loeb iga käivituse kaadriajad MangoHudi logist. Paigaldage mangohud (ja 32-bitiste mängude jaoks lib32-mangohud) ning mõõtke seejärel uuesti."
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:54
+msgid "Measure in this game says in one sentence whether Turbo is worth keeping on for that game"
+msgstr "Mõõda selles mängus ütleb ühe lausega, kas Turbot tasub selle mängu jaoks sisselülitatuna hoida"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:17
 msgid "Measure in this game: repeated runs with Turbo off and on, and whether it is worth keeping"
 msgstr "Mõõda selles mängus: korduvad käivitused väljalülitatud ja sisselülitatud Turboga ning kas Turbot tasub sisselülitatuna hoida"
@@ -4246,8 +4258,8 @@ msgid "Not for this game"
 msgstr "Mitte selle mängu jaoks"
 
 #: bigame-engine/bigame-core/src/health.rs:99
-msgid "Not in this system's repositories: install it from your distribution or the AUR"
-msgstr "Pole selle süsteemi hoidlates: paigaldage see oma distributsioonist või AUR-ist"
+msgid "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
+msgstr "Pole selle süsteemi hoidlates. Uuendage paketiloendeid (sudo pacman -Syu): BigLinux ja BigCommunity pakuvad seda hoidlas biglinux-stable; teised distributsioonid AUR-is"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:222
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:636
@@ -6643,6 +6655,10 @@ msgstr "Toiteprofiil performance, kui töötab mäng, mille profiil seda nõuab.
 msgid "The performance power profile while this game runs"
 msgstr "Toiteprofiil performance selle mängu ajal"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:52
+msgid "The power profile and the CPU scheduler you had come back when Turbo is turned off, also after a crash or a power cut during a game"
+msgstr "Sinu varasem toiteprofiil ja protsessori ajastaja tulevad Turbo väljalülitamisel tagasi, ka pärast krahhi või voolukatkestust mängu ajal"
+
 #: bigame-engine/bigame-ui/src/views/home.rs:238
 #: bigame-engine/bigame-ui/src/views/home.rs:273
 #: bigame-engine/bigame-ui/src/views/home.rs:278
@@ -6931,6 +6947,10 @@ msgstr "Turbot ei saanud kahe käivituse vahel ümber lülitada"
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1178
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Turbot ei õnnestunud sisse lülitada; mäng käivitub ilma oma profiilita. Vaadake avalehte."
+
+#: data/com.biglinux.BiGameMode.metainfo.xml:49
+msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
+msgstr "Turbo taastab täpselt selle, mille ta eest leidis, ja sinu mänguprofiilid jõuavad mänguni."
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:252
 msgid "Turbo in Quiet did not lower the power the graphics card uses in this game."
@@ -8392,6 +8412,14 @@ msgstr "paigaldatud koos falcondiga ja need mängud kutsuvad selle käivitumisel
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "paigaldatud falcondi kõrvale; Big Game Mode seda ei kasuta, sest kaks juhtijat salvestaksid ja taastaksid samu seadeid"
+
+#: bigame-engine/bigame-core/src/health.rs:192
+msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
+msgstr "paigaldatud; falcondi pakett on sellega vastuolus ja need mängud kutsuvad selle käivitumisel välja: %s"
+
+#: bigame-engine/bigame-core/src/health.rs:928
+msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"
+msgstr "paigaldatud; falcondi pakett on sellega vastuolus: see tuleb eemaldada, enne kui falcondi saab paigaldada"
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:237
 msgid "installed and intact; it loads when the game starts"

@@ -186,6 +186,9 @@ pub struct Lsfg {
 pub struct Snapshot {
     /// Turbo, falcond and the running game.
     pub standing: Standing,
+    /// The command that installs falcond here, when it is not installed and
+    /// installs from this system's repositories.
+    pub falcond_install: Option<String>,
     /// power-profiles-daemon's active profile.
     pub power_profile: Option<String>,
     /// The scheduler.
@@ -314,6 +317,7 @@ impl Snapshot {
         let (steam_launch, wine_fsr_off_for_game) = steam_launch_facts(game.as_ref());
 
         Self {
+            falcond_install: crate::health::falcond_install_command(),
             power_profile: crate::dbus::power_profile_get(),
             scheduler,
             vcache,
