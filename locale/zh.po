@@ -668,6 +668,10 @@ msgstr "预设可随时在此处或托盘中更改；Turbo 开启时，它会作
 msgid "A profile for every game"
 msgstr "每个游戏一个配置文件"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:53
+msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
+msgstr "只有在 falcond 确认后，配置文件才会显示为已应用；主页、托盘和详情显示的状态始终一致"
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
 msgstr "sched-ext 调度器可以让部分游戏的帧时间更平稳。除非游戏出现卡顿，否则请保持通用配置；(i) 按钮会解释每个选项。"
@@ -2736,6 +2740,10 @@ msgstr "游戏名称不能为空"
 msgid "Game profiles"
 msgstr "游戏配置文件"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:51
+msgid "Game profiles are saved where BigLinux's falcond reads them; before, falcond ignored them. The ones you already have are moved for you"
+msgstr "游戏配置文件现在保存在 BigLinux 的 falcond 读取的位置；以前 falcond 会忽略它们。您已有的配置文件会自动移动"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:77
 msgid "Game profiles keep the protections falcond gives every Proton game, and no CPU scheduler is pressed on anyone"
 msgstr "游戏配置文件保留 falcond 为每个 Proton 游戏提供的保护，并且不会把任何 CPU 调度器强加给任何人"
@@ -3792,6 +3800,10 @@ msgstr "在此游戏中测量"
 msgid "Measure in this game reads each run's frame times from MangoHud's log. Install mangohud (and lib32-mangohud for 32-bit games), then measure again."
 msgstr "“在此游戏中测量”从 MangoHud 的日志中读取每次运行的帧时间。请安装 mangohud（32 位游戏还需 lib32-mangohud），然后重新测量。"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:54
+msgid "Measure in this game says in one sentence whether Turbo is worth keeping on for that game"
+msgstr "“在此游戏中测量”用一句话告诉您，该游戏是否值得保持 Turbo 开启"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:17
 msgid "Measure in this game: repeated runs with Turbo off and on, and whether it is worth keeping"
 msgstr "在此游戏中测量：在 Turbo 关闭和开启时重复运行，并判断是否值得保留"
@@ -4228,8 +4240,8 @@ msgid "Not for this game"
 msgstr "不适用于此游戏"
 
 #: bigame-engine/bigame-core/src/health.rs:99
-msgid "Not in this system's repositories: install it from your distribution or the AUR"
-msgstr "不在本系统的软件源中：请从你的发行版或 AUR 安装"
+msgid "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
+msgstr "不在本系统的软件源中。请更新软件包列表（sudo pacman -Syu）：BigLinux 和 BigCommunity 在 biglinux-stable 中提供它；其他发行版在 AUR 中"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:222
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:636
@@ -6624,6 +6636,10 @@ msgstr "在配置文件要求使用的游戏运行期间使用 performance 电�
 msgid "The performance power profile while this game runs"
 msgstr "此游戏运行期间使用 performance 电源配置"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:52
+msgid "The power profile and the CPU scheduler you had come back when Turbo is turned off, also after a crash or a power cut during a game"
+msgstr "关闭 Turbo 后，您原来的电源配置和 CPU 调度器会恢复，即使游戏期间发生崩溃或断电也是如此"
+
 #: bigame-engine/bigame-ui/src/views/home.rs:238
 #: bigame-engine/bigame-ui/src/views/home.rs:273
 #: bigame-engine/bigame-ui/src/views/home.rs:278
@@ -6911,6 +6927,10 @@ msgstr "无法在两次运行之间切换 Turbo"
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1178
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "无法开启 Turbo；游戏将在没有其配置文件的情况下启动。请查看“主页”。"
+
+#: data/com.biglinux.BiGameMode.metainfo.xml:49
+msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
+msgstr "Turbo 会原样恢复之前的设置，您的游戏配置文件也会真正作用于游戏。"
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:252
 msgid "Turbo in Quiet did not lower the power the graphics card uses in this game."
@@ -8237,6 +8257,10 @@ msgstr "已应用 falcond 的通用 Proton 配置文件：此游戏没有自己�
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "falcond 自身的设置、CPU 调速器、sched-ext 可用性、此版本接受的 Gamescope 选项，以及环境文件。"
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "falcond 的软件包与 Feral GameMode 冲突，而以下游戏启动时会调用它：%s。请先从这些游戏的启动选项中移除 gamemoderun：如果未安装它，这些游戏将无法启动。然后运行 %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "falcond 为此游戏准备的配置文件：性能模式、调度器、3D V-Cache 以及是否由 Gamescope 包装。它是 root 的文件，因此 Big Game Mode 通过其特权辅助程序写入它（可能会要求输入密码），然后 falcond 会重新加载它。"
@@ -8370,6 +8394,10 @@ msgstr "与 falcond 同时安装，且以下游戏启动时会调用它：%s。�
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "与 falcond 一同安装；Big Game Mode 不使用它，因为两个控制者会保存和恢复相同的设置"
+
+#: bigame-engine/bigame-core/src/health.rs:928
+msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"
+msgstr "已安装；falcond 的软件包与它冲突：必须先将其移除，才能安装 falcond"
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:237
 msgid "installed and intact; it loads when the game starts"

@@ -86,31 +86,90 @@ fn advice(template: &'static str) -> Option<Fix> {
     Some(Fix::Advice(Text::plain(template)))
 }
 
-/// The command that installs `packages` where they install from this
-/// system's repositories; advice where they do not (an Arch system without
-/// `BigLinux`'s repositories has falcond in the AUR).
-fn install(packages: &[&str]) -> Option<Fix> {
-    if packages
-        .iter()
-        .all(|p| crate::capabilities::in_repositories(p))
-    {
-        cmd(format!("sudo pacman -S --needed {}", packages.join(" ")))
-    } else {
-        advice(N_(
-            "Not in this system's repositories: install it from your distribution or the AUR",
-        ))
+/// What to do where falcond does not install from this system's
+/// repositories. Most often the package lists are old, or a `BigLinux` or
+/// `BigCommunity` system reads `biglinux-stable` from a mirror without it;
+/// sent to the AUR first, people end up building falcond with Zig.
+const FALCOND_NOT_IN_REPOSITORIES: &str = N_(
+    "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR",
+);
+
+/// The packages falcond comes in.
+const FALCOND_PACKAGES: [&str; 2] = ["falcond", "falcond-profiles"];
+
+/// What falcond's package conflicts with: Feral `GameMode`, under these names
+/// or a package that provides them (`gamemode-git`).
+const FALCOND_CONFLICTS: [&str; 2] = ["gamemode", "lib32-gamemode"];
+
+/// How to install falcond here, when it is not installed: the command, or
+/// what to do first or instead.
+///
+/// falcond's package conflicts with Feral `GameMode`, and pacman asks before
+/// removing it with "no" as the answer it takes by default: the install then
+/// stops with "unresolvable package conflicts". `GameMode`, when installed,
+/// is removed first, in the same command, by its packages' own names. A game
+/// that calls it would then not start, so those games come before the command.
+#[must_use]
+pub fn falcond_install() -> Option<Fix> {
+    use crate::capabilities::which;
+    if which("falcond").is_some() {
+        return None;
     }
+    // Every package's description is read only when GameMode shows: this
+    // runs with each reading of the Details page.
+    let gamemode = which("gamemoded").is_some()
+        || which("gamemoderun").is_some()
+        || Path::new("/usr/lib32/libgamemode.so.0").exists();
+    let (conflicting, callers) = if gamemode {
+        (
+            installed_providing(Path::new(PACMAN_DB), &FALCOND_CONFLICTS),
+            recent_gamemode_callers(),
+        )
+    } else {
+        (Some(Vec::new()), Vec::new())
+    };
+    Some(falcond_install_with(
+        crate::capabilities::in_repositories,
+        conflicting,
+        &callers,
+    ))
 }
 
-/// `GameMode` is installed: whether it can go, given the titles of the games
-/// that call it. A game whose launch options name a program that is gone does
-/// not start, so those come first.
+/// `conflicting`: the installed packages to remove first, `None` when
+/// pacman's database could not be read, and then no command is offered.
+/// `callers`: the games that call `GameMode`.
+fn falcond_install_with(
+    in_repositories: impl Fn(&str) -> bool,
+    conflicting: Option<Vec<String>>,
+    callers: &[String],
+) -> Fix {
+    let Some(conflicting) =
+        conflicting.filter(|_| FALCOND_PACKAGES.iter().all(|p| in_repositories(p)))
+    else {
+        return Fix::Advice(Text::plain(FALCOND_NOT_IN_REPOSITORIES));
+    };
+    let install = format!("sudo pacman -S --needed {}", FALCOND_PACKAGES.join(" "));
+    if conflicting.is_empty() {
+        return Fix::Command(install);
+    }
+    let command = format!("sudo pacman -Rns {} && {install}", conflicting.join(" "));
+    if callers.is_empty() {
+        return Fix::Command(command);
+    }
+    Fix::Advice(Text::with(
+        N_(
+            "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s",
+        ),
+        [callers.join(", "), command],
+    ))
+}
+
+/// `GameMode` is installed beside falcond: whether it can go, given the
+/// titles of the games that call it. A game whose launch options name a
+/// program that is gone does not start, so those come first.
 fn gamemode_check(db: &Path, callers: &[String]) -> Check {
-    let packages: Vec<&str> = ["gamemode", "lib32-gamemode"]
-        .into_iter()
-        .filter(|p| package_version(db, p).is_some())
-        .collect();
-    let remove = (!packages.is_empty()).then(|| format!("sudo pacman -Rs {}", packages.join(" ")));
+    let packages = installed_providing(db, &FALCOND_CONFLICTS).unwrap_or_default();
+    let remove = (!packages.is_empty()).then(|| format!("sudo pacman -Rns {}", packages.join(" ")));
     if callers.is_empty() {
         return check(
             N_("Feral GameMode"),
@@ -138,6 +197,25 @@ fn gamemode_check(db: &Path, callers: &[String]) -> Check {
             },
         ))),
     )
+}
+
+/// [`gamemode_callers`], read again after a minute: it parses Steam's
+/// configuration once per game.
+fn recent_gamemode_callers() -> Vec<String> {
+    type Reading = (std::time::Instant, Vec<String>);
+    const KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+    static LAST: std::sync::Mutex<Option<Reading>> = std::sync::Mutex::new(None);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((at, callers)) = &*last
+        && at.elapsed() < KEPT_FOR
+    {
+        return callers.clone();
+    }
+    let callers = gamemode_callers();
+    *last = Some((std::time::Instant::now(), callers.clone()));
+    callers
 }
 
 /// Titles of the installed games that Steam or Heroic start through
@@ -230,6 +308,32 @@ pub fn package_version(db: &Path, name: &str) -> Option<String> {
             })?
         })
     })
+}
+
+/// The installed packages that are, or provide, one of `names`, by their
+/// own names (only those remove them), sorted; `None` when pacman's database
+/// cannot be read.
+fn installed_providing(db: &Path, names: &[&str]) -> Option<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(db).ok()?.flatten() {
+        let Ok(desc) = std::fs::read_to_string(entry.path().join("desc")) else {
+            continue;
+        };
+        let Some(own) = desc_field(&desc, "%NAME%").first().copied() else {
+            continue;
+        };
+        let provides = desc_field(&desc, "%PROVIDES%");
+        let offers = |name: &str| {
+            provides
+                .iter()
+                .any(|p| p.split_once('=').map_or(*p, |(provided, _)| provided) == name)
+        };
+        if names.iter().any(|name| own == *name || offers(name)) {
+            found.push(own.to_owned());
+        }
+    }
+    found.sort();
+    Some(found)
 }
 
 /// The lines of one `%FIELD%` section of a pacman `desc` file.
@@ -798,7 +902,7 @@ pub fn collect() -> Vec<Check> {
             N_("falcond"),
             Status::Warning,
             N_("not installed: no per-game performance profiles; Turbo applies only the general settings"),
-            install(&["falcond", "falcond-profiles"]),
+            falcond_install(),
         ),
         (Some(u), true) if u.is_failed() => match u.failure() {
             // The specific cause, when systemd gives one: an illegal
@@ -954,8 +1058,16 @@ pub fn collect() -> Vec<Check> {
     });
 
     // GameMode
-    out.push(if caps.gamemode {
+    out.push(if caps.gamemode && caps.falcond_installed {
         gamemode_check(Path::new(PACMAN_DB), &gamemode_callers())
+    } else if caps.gamemode {
+        // falcond's own check says how to replace it.
+        check(
+            N_("Feral GameMode"),
+            Status::Info,
+            N_("installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"),
+            None,
+        )
     } else {
         check(
             N_("Feral GameMode"),
@@ -1181,7 +1293,7 @@ mod tests {
         let free = gamemode_check(&db, &[]);
         assert_eq!(
             free.fix,
-            cmd("sudo pacman -Rs gamemode lib32-gamemode"),
+            cmd("sudo pacman -Rns gamemode lib32-gamemode"),
             "no game depends on it"
         );
         let used = gamemode_check(&db, &["Hades II".into()]);
@@ -1587,6 +1699,72 @@ mod tests {
         std::fs::remove_dir_all(db.join("falcond-2.0.2-2")).unwrap();
         assert_eq!(package_version(&db, "falcond").as_deref(), Some("2.0.14"));
         let _ = std::fs::remove_dir_all(&db);
+    }
+
+    #[test]
+    fn falcond_installs_only_from_the_repositories_and_gamemode_goes_first() {
+        let everywhere = |_: &str| true;
+        let removing = |names: &[&str]| Some(names.iter().map(|n| (*n).to_owned()).collect());
+        let elsewhere = Fix::Advice(Text::plain(FALCOND_NOT_IN_REPOSITORIES));
+        assert_eq!(
+            Some(falcond_install_with(everywhere, removing(&[]), &[])),
+            cmd("sudo pacman -S --needed falcond falcond-profiles")
+        );
+        // pacman's own question would default to keeping GameMode, and the
+        // install would stop on the conflict.
+        let replacing = "sudo pacman -Rns gamemode-git lib32-gamemode && sudo pacman -S --needed falcond falcond-profiles";
+        let gamemode = removing(&["gamemode-git", "lib32-gamemode"]);
+        assert_eq!(
+            Some(falcond_install_with(everywhere, gamemode.clone(), &[])),
+            cmd(replacing)
+        );
+        let Fix::Advice(advice) = falcond_install_with(everywhere, gamemode, &["Hades II".into()])
+        else {
+            panic!("a bare command would leave the game unable to start");
+        };
+        let advice = advice.english();
+        assert!(advice.contains("Hades II") && advice.contains(replacing));
+        // A mirror with falcond but not its profiles offers no command.
+        assert_eq!(
+            falcond_install_with(|p| p == "falcond", removing(&[]), &[]),
+            elsewhere
+        );
+        // Nor does a pacman database that cannot be read.
+        assert_eq!(falcond_install_with(everywhere, None, &[]), elsewhere);
+    }
+
+    #[test]
+    fn gamemode_is_removed_by_the_names_of_the_packages_that_provide_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for (entry, desc) in [
+            (
+                "gamemode-git-r1-1",
+                "%NAME%\ngamemode-git\n\n%VERSION%\nr1-1\n\n%PROVIDES%\ngamemode=1.8.2\n",
+            ),
+            (
+                "lib32-gamemode-1.8.2-1",
+                "%NAME%\nlib32-gamemode\n\n%VERSION%\n1.8.2-1\n",
+            ),
+            (
+                "gamemode-extras-1-1",
+                "%NAME%\ngamemode-extras\n\n%VERSION%\n1-1\n",
+            ),
+            (
+                "mangohud-0.8.4-1",
+                "%NAME%\nmangohud\n\n%VERSION%\n0.8.4-1\n",
+            ),
+        ] {
+            std::fs::create_dir_all(dir.path().join(entry)).unwrap();
+            std::fs::write(dir.path().join(entry).join("desc"), desc).unwrap();
+        }
+        assert_eq!(
+            installed_providing(dir.path(), &FALCOND_CONFLICTS),
+            Some(vec!["gamemode-git".to_owned(), "lib32-gamemode".to_owned()])
+        );
+        assert_eq!(
+            installed_providing(&dir.path().join("absent"), &FALCOND_CONFLICTS),
+            None
+        );
     }
 
     #[test]

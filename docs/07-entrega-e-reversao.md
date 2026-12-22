@@ -7,13 +7,6 @@ Os comandos partem da raiz do repositório.
 > `pkgbuild/PKGBUILD` baixa o código de `biglinux/bigamemode`. Rodar `makepkg`
 > sem definir `BIGAME_SOURCE` testa **outro código**, não este.
 
-## Pacote já compilado
-
-`pkgbuild/bigame-mode-3.0.0-1-x86_64.pkg.tar.zst`, fora do controle de versão. A
-soma e a árvore de código a que ele corresponde estão em
-[06-testes-e-regressoes.md](06-testes-e-regressoes.md#pacote). Para só testar,
-pule para [Conferir e instalar](#conferir-e-instalar).
-
 ## Compilar o pacote desta cópia
 
 O pacote só inclui o que estiver em um commit.
@@ -46,14 +39,26 @@ cargo xtask package-source ~/pacote-de-teste
 ## Conferir e instalar
 
 ```bash
-sha256sum pkgbuild/bigame-mode-3.0.0-1-x86_64.pkg.tar.zst
-(cd bigame-engine && cargo xtask package-contents ../pkgbuild/bigame-mode-3.0.0-1-x86_64.pkg.tar.zst /tmp/conteudo)
-sudo pacman -U pkgbuild/bigame-mode-3.0.0-1-x86_64.pkg.tar.zst
+(cd bigame-engine && cargo xtask package-contents ../pkgbuild/bigame-mode-3.1.0-1-x86_64.pkg.tar.zst /tmp/conteudo)
+sudo pacman -U pkgbuild/bigame-mode-3.1.0-1-x86_64.pkg.tar.zst
 ```
 
-A versão declarada continua `3.0.0-1`, igual à publicada. Quem já tiver a
-`3.0.0-1` oficial reinstala com o mesmo comando; o pacman avisa que é
-reinstalação.
+### falcond
+
+O Turbo precisa do falcond para aplicar o perfil de cada jogo:
+
+```bash
+sudo pacman -S --needed falcond falcond-profiles
+```
+
+- **O falcond entra em conflito com o GameMode (`gamemode`).** O pacman pergunta
+  se pode removê-lo e, por padrão, responde não. Antes de aceitar, confira em
+  **Otimização → Visão geral** se algum jogo o usa: a opção de lançamento
+  `gamemoderun` impede esse jogo de abrir depois da remoção.
+- **“Alvo não encontrado: falcond”:** o espelho configurado não tem o pacote. Ele
+  está em `https://repo.biglinux.com.br/stable/$arch`.
+
+Um Big Game Mode já aberto continua sendo o antigo até ser aberto de novo.
 
 ## Teste rápido, cinco minutos
 
@@ -96,6 +101,8 @@ powerprofilesctl set balanced
 ```
 
 ## Voltar à versão anterior ou remover
+
+Só para desfazer a instalação. Quem acabou de instalar não roda estes comandos.
 
 ```bash
 bigame-ui --restore-all-graphics          # antes, com os jogos fechados

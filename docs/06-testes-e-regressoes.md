@@ -124,17 +124,9 @@ nos últimos 60.
 ## Pacote
 
 Compilado no contêiner limpo pelo `PKGBUILD` do projeto, com `check()` ativo, a
-partir de `cargo xtask package-source`. O arquivo está em `pkgbuild/`, fora do
-controle de versão.
-
-| Dado | Valor |
-|---|---|
-| SHA-256 do pacote | `82ced4dcd12072e11180c19b07d02ffd2d3483fb8857b6e94500d1b884f4b04d` |
-| Commit de teste | `b8f494e7719865a791fa5c80a510098fdefa261b`, cópia da árvore de trabalho sobre `abdfac08`; não existe neste repositório |
-| Árvore de `bigame-engine/` | `c828136850d8b5a607c527960debf759641b382b` |
-
-Depois do seu commit, `git rev-parse HEAD:bigame-engine` tem de dar esse mesmo
-número. Se der outro, o pacote não corresponde mais ao código.
+partir de `cargo xtask package-source`. O teste de instalação, atualização e
+remoção foi feito com o código desta versão antes da junção com o `main` e da
+troca do número para 3.1.0; o CI recompila e confere cada envio.
 
 | Verificação | Resultado |
 |---|---|
@@ -180,4 +172,3 @@ estado do próprio falcond e o registro da devolução em `/var/lib/bigame-mode`
 | Bateria, limite térmico, suspensão real | A VM não os simula | Suspender com o Turbo ligado e um jogo aberto, voltar e desativar | Energia não devolvida |
 | Monitores de 60 a 160 Hz e dois monitores | Cálculo testado sem monitor real | Objetivo Silencioso em cada taxa | Limite de quadros inadequado |
 | Plasma, Big WindowMaker, Orca | Só sessão Wayland oculta | Abrir, fechar para a bandeja, reabrir e sair | Ícone da bandeja ausente |
-| CI no GitHub | Nada foi enviado | Abrir o pull request | A sintaxe `uses: $/…` só foi conferida por ferramentas |

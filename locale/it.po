@@ -685,6 +685,10 @@ msgstr "Un preset può essere cambiato in qualsiasi momento, qui o dall’area d
 msgid "A profile for every game"
 msgstr "Un profilo per ogni gioco"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:53
+msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
+msgstr "Un profilo risulta applicato solo quando falcond lo conferma, e Home, l’area di notifica e Dettagli concordano sempre"
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
 msgstr "Uno scheduler sched-ext può rendere più regolari i frametime in alcuni giochi. Lascialo sulla configurazione generale, a meno che un gioco non scatti; i pulsanti (i) spiegano ogni scelta."
@@ -2754,6 +2758,10 @@ msgstr "Il nome del gioco non può essere vuoto"
 msgid "Game profiles"
 msgstr "Profili dei giochi"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:51
+msgid "Game profiles are saved where BigLinux's falcond reads them; before, falcond ignored them. The ones you already have are moved for you"
+msgstr "I profili dei giochi vengono salvati dove li legge il falcond di BigLinux; prima falcond li ignorava. Quelli che hai già vengono spostati per te"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:77
 msgid "Game profiles keep the protections falcond gives every Proton game, and no CPU scheduler is pressed on anyone"
 msgstr "I profili di gioco mantengono le protezioni che falcond dà a ogni gioco Proton, e nessuno scheduler della CPU viene imposto a nessuno"
@@ -3810,6 +3818,10 @@ msgstr "Misura in questo gioco"
 msgid "Measure in this game reads each run's frame times from MangoHud's log. Install mangohud (and lib32-mangohud for 32-bit games), then measure again."
 msgstr "«Misura in questo gioco» legge i frametime di ogni esecuzione dal log di MangoHud. Installa mangohud (e lib32-mangohud per i giochi a 32 bit), poi misura di nuovo."
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:54
+msgid "Measure in this game says in one sentence whether Turbo is worth keeping on for that game"
+msgstr "Misura in questo gioco dice in una frase se vale la pena tenere Turbo attivato per quel gioco"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:17
 msgid "Measure in this game: repeated runs with Turbo off and on, and whether it is worth keeping"
 msgstr "Misura in questo gioco: esecuzioni ripetute con Turbo disattivato e attivato, e se vale la pena tenerlo"
@@ -4246,8 +4258,8 @@ msgid "Not for this game"
 msgstr "Non per questo gioco"
 
 #: bigame-engine/bigame-core/src/health.rs:99
-msgid "Not in this system's repositories: install it from your distribution or the AUR"
-msgstr "Non presente nei repository di questo sistema: installalo dalla tua distribuzione o dall’AUR"
+msgid "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
+msgstr "Non presente nei repository di questo sistema. Aggiorna gli elenchi dei pacchetti (sudo pacman -Syu): BigLinux e BigCommunity lo offrono in biglinux-stable; le altre distribuzioni, nell’AUR"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:222
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:636
@@ -6643,6 +6655,10 @@ msgstr "Il profilo energetico performance mentre è in esecuzione un gioco il cu
 msgid "The performance power profile while this game runs"
 msgstr "Il profilo energetico performance mentre questo gioco è in esecuzione"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:52
+msgid "The power profile and the CPU scheduler you had come back when Turbo is turned off, also after a crash or a power cut during a game"
+msgstr "Il profilo energetico e lo scheduler della CPU che avevi tornano quando Turbo viene disattivato, anche dopo un arresto anomalo o un’interruzione di corrente durante un gioco"
+
 #: bigame-engine/bigame-ui/src/views/home.rs:238
 #: bigame-engine/bigame-ui/src/views/home.rs:273
 #: bigame-engine/bigame-ui/src/views/home.rs:278
@@ -6931,6 +6947,10 @@ msgstr "Impossibile cambiare lo stato di Turbo tra due esecuzioni"
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1178
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Impossibile attivare Turbo; il gioco si avvia senza il suo profilo. Vedi Home."
+
+#: data/com.biglinux.BiGameMode.metainfo.xml:49
+msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
+msgstr "Turbo ripristina esattamente ciò che ha trovato e i tuoi profili arrivano al gioco."
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:252
 msgid "Turbo in Quiet did not lower the power the graphics card uses in this game."
@@ -8259,6 +8279,10 @@ msgstr "È applicato il profilo Proton generico di falcond: questo gioco non ha 
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "Le impostazioni proprie di falcond, il governor della CPU, la disponibilità di sched-ext, le opzioni di Gamescope accettate da questa build e il file dell’ambiente."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "Il pacchetto di falcond è in conflitto con Feral GameMode, che questi giochi richiamano all’avvio: %s. Togli prima gamemoderun dalle opzioni di avvio di quei giochi: se non è installato, non si avviano. Poi esegui %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "Il profilo di falcond per questo gioco: modalità prestazioni, lo scheduler, la 3D V-Cache e se Gamescope lo avvolge. È un file di root, quindi Big Game Mode lo scrive tramite il suo helper privilegiato, che può chiederti la password, e falcond lo ricarica."
@@ -8392,6 +8416,10 @@ msgstr "installato insieme a falcond, e questi giochi lo richiamano all’avvio:
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "installato insieme a falcond; Big Game Mode non lo usa, perché due controllori salverebbero e ripristinerebbero le stesse impostazioni"
+
+#: bigame-engine/bigame-core/src/health.rs:928
+msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"
+msgstr "installato; il pacchetto di falcond è in conflitto con esso: va rimosso prima di poter installare falcond"
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:237
 msgid "installed and intact; it loads when the game starts"

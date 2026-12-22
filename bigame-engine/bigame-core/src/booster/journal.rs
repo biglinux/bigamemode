@@ -145,8 +145,8 @@ impl Journal {
     ///
     /// Returns `Ok(None)` for "no journal" and for "a journal we cannot trust",
     /// which are the same thing from the caller's point of view. A record that
-    /// cannot be used is set aside (`set_aside`): it no longer fails
-    /// every start, and what the machine looked like can still be read.
+    /// cannot be used is set aside (`set_aside`): the start goes on, and what
+    /// the machine looked like can still be read.
     ///
     /// # Errors
     /// Returns an error only for unexpected I/O failures.

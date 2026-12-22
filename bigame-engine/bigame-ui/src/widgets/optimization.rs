@@ -57,8 +57,9 @@ pub struct Machine {
     pub lsfg_dll: bool,
     /// `mangohud` is on `PATH`.
     pub mangohud: bool,
-    /// falcond is installed: Turbo and the per-game performance profiles.
-    pub falcond: bool,
+    /// How to install falcond (Turbo and the per-game performance profiles)
+    /// here, when it is not installed.
+    pub falcond_install: Option<bigame_core::health::Fix>,
 }
 
 impl Machine {
@@ -77,7 +78,7 @@ impl Machine {
             lsfg: bigame_core::fg::layer_installed(),
             lsfg_dll: bigame_core::fg::is_lossless_dll_ready(),
             mangohud: bigame_core::capabilities::which("mangohud").is_some(),
-            falcond: bigame_core::capabilities::which("falcond").is_some(),
+            falcond_install: bigame_core::health::falcond_install(),
         }
     }
 }
@@ -286,6 +287,21 @@ pub fn missing_row(title: &str, what: &str, command: &str) -> adw::ActionRow {
         crate::widgets::toast::show(b, &i18n("Copied"));
     });
     row.add_suffix(&copy);
+    row
+}
+
+/// [`missing_row`] for something no command installs here: what to do
+/// instead, in words.
+#[must_use]
+pub fn missing_advice_row(title: &str, what: &str, advice: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .subtitle_lines(6)
+        .use_markup(false)
+        .build();
+    row.set_title(title);
+    row.set_subtitle(&format!("{what}\n→ {advice}"));
+    let chip = Chip::new(State::Missing);
+    row.add_suffix(chip.widget());
     row
 }
 

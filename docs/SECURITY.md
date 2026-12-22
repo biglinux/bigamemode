@@ -63,8 +63,10 @@ an administrator's password.
 | V-Cache mode | `frequency` or `cache`; the attribute is found by listing the driver directory, never by a hardcoded ACPI id |
 
 - Writes are atomic: a new temporary file in the same directory, created
-  exclusively and never through a symlink (`O_EXCL | O_NOFOLLOW`), synced,
-  renamed over the target, then the directory is synced.
+  exclusively and never through a symlink (`O_EXCL | O_NOFOLLOW`), then renamed
+  over the target. Only two are also synced to the disk: the record of what ran
+  before Turbo, needed after a power cut, and a profile moved between
+  directories, before the original is removed.
 - Every writing method takes one lock, so concurrent calls cannot interleave
   two writes of a file or two backend switches.
 - cpufreq values go to every online CPU; partial success is reported as

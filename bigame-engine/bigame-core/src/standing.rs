@@ -196,10 +196,14 @@ fn left_changed() -> Vec<Text> {
         .iter()
         .map(crate::booster::knob::Knob::title_text)
         .collect();
+    // The power profile can be in both.
     if let Some(before) = BeforeTurbo::load() {
-        left.extend(before.still_left());
+        for text in before.still_left() {
+            if !left.contains(&text) {
+                left.push(text);
+            }
+        }
     }
-    left.dedup();
     left
 }
 

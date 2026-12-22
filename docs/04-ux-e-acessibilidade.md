@@ -70,7 +70,7 @@ joga e não tem conhecimento técnico. É uma simulação: não substitui pessoa
 
 ## Idiomas
 
-29 catálogos, 2.206 mensagens em cada um, nenhuma pendente nem aproximada. O
+29 catálogos, 2.213 mensagens em cada um, nenhuma pendente nem aproximada. O
 nome dos tradutores fica em branco de propósito. Os textos novos tiveram uma
 revisão automática separada de quem os escreveu. O islandês merece a leitura de
 uma pessoa nativa.

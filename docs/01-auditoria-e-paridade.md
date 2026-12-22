@@ -12,7 +12,6 @@
 | Máquina virtual | BigLinux/Manjaro, 4 núcleos, 3 GB, systemd 262, D-Bus, Polkit, falcond 2.0.14, `scx_loader`, power-profiles-daemon 0.30, renderização por software |
 | Falhas preexistentes | `cargo fmt --check`: uma diferença em `processes.rs`. Clippy: só `assert_is_empty`, que o CI já libera. Testes: 1.065 aprovados, 1 ignorado |
 
-As mudanças estão na árvore de trabalho e não foram enviadas a nenhum servidor.
 Os resultados estão em [06-testes-e-regressoes.md](06-testes-e-regressoes.md); o
 que falta, em [00-plano-e-progresso.md](00-plano-e-progresso.md).
 

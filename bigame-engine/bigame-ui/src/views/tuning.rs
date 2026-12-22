@@ -29,6 +29,7 @@ use adw::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
 
+use bigame_core::health::Fix;
 use bigame_core::models::{FrameGenBackend, GamescopeFilter};
 use bigame_core::optimization::{self as opt, Feature, PROFILE_SETS, VCACHE_MODES};
 use bigame_core::overview::State;
@@ -516,8 +517,8 @@ fn report_steam_gamescope(
 fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGroup {
     let shared = falcond.shared();
     let group = ui::section(N_("Performance"));
-    if !m.falcond {
-        group.add(&falcond_missing_row());
+    if let Some(install) = &m.falcond_install {
+        group.add(&falcond_missing_row(install));
         return group;
     }
     group.set_description(Some(&i18n(
@@ -1511,14 +1512,14 @@ fn add_falcond_rows(group: &adw::PreferencesGroup, falcond: &FalcondSaver) {
 }
 
 /// What Tuning shows in falcond's place when it is not installed.
-fn falcond_missing_row() -> adw::ActionRow {
-    ui::missing_row(
-        "falcond",
-        &i18n(
-            "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable.",
-        ),
-        "sudo pacman -S falcond",
-    )
+fn falcond_missing_row(install: &Fix) -> adw::ActionRow {
+    let what = i18n(
+        "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable.",
+    );
+    match install {
+        Fix::Command(command) => ui::missing_row("falcond", &what, command),
+        Fix::Advice(advice) => ui::missing_advice_row("falcond", &what, &tr(advice)),
+    }
 }
 
 /// falcond's own settings and the facts for the person who knows what a
@@ -1530,10 +1531,9 @@ fn build_advanced(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGroup 
         "For those who want to look under the hood. The defaults suit almost everyone: nothing here needs changing to play.",
     )));
 
-    if m.falcond {
-        add_falcond_rows(&group, falcond);
-    } else {
-        group.add(&falcond_missing_row());
+    match &m.falcond_install {
+        None => add_falcond_rows(&group, falcond),
+        Some(install) => group.add(&falcond_missing_row(install)),
     }
     // The governor, for reference: power-profiles-daemon sets it.
     let gov_row = adw::ActionRow::builder()

@@ -668,6 +668,10 @@ msgstr "프리셋은 여기나 트레이에서 언제든지 바꿀 수 있습니
 msgid "A profile for every game"
 msgstr "게임마다 프로필"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:53
+msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
+msgstr "프로필은 falcond가 확인한 경우에만 적용됨으로 표시되며, 홈, 트레이, 세부 정보는 항상 일치합니다"
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
 msgstr "sched-ext 스케줄러는 일부 게임에서 프레임타임을 고르게 해 줄 수 있습니다. 게임이 끊기지 않는다면 공통 설정으로 두세요. 각 선택지는 (i) 버튼에서 설명합니다."
@@ -2736,6 +2740,10 @@ msgstr "게임 이름은 비워 둘 수 없습니다"
 msgid "Game profiles"
 msgstr "게임 프로필"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:51
+msgid "Game profiles are saved where BigLinux's falcond reads them; before, falcond ignored them. The ones you already have are moved for you"
+msgstr "게임 프로필은 BigLinux의 falcond가 읽는 위치에 저장됩니다. 이전에는 falcond가 이를 무시했습니다. 이미 있는 프로필은 자동으로 옮겨집니다"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:77
 msgid "Game profiles keep the protections falcond gives every Proton game, and no CPU scheduler is pressed on anyone"
 msgstr "게임 프로필은 falcond가 모든 Proton 게임에 주는 보호를 유지하며, 어떤 CPU 스케줄러도 누구에게 강요하지 않습니다"
@@ -3792,6 +3800,10 @@ msgstr "이 게임에서 측정"
 msgid "Measure in this game reads each run's frame times from MangoHud's log. Install mangohud (and lib32-mangohud for 32-bit games), then measure again."
 msgstr "‘이 게임에서 측정’은 각 실행의 프레임타임을 MangoHud 로그에서 읽습니다. mangohud(32비트 게임에는 lib32-mangohud도)를 설치한 다음 다시 측정하세요."
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:54
+msgid "Measure in this game says in one sentence whether Turbo is worth keeping on for that game"
+msgstr "이 게임에서 측정은 해당 게임에서 Turbo를 켜 둘 가치가 있는지 한 문장으로 알려 줍니다"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:17
 msgid "Measure in this game: repeated runs with Turbo off and on, and whether it is worth keeping"
 msgstr "이 게임에서 측정: Turbo를 끄고 켠 상태로 반복 실행하여 계속 사용할 가치가 있는지 확인"
@@ -4228,8 +4240,8 @@ msgid "Not for this game"
 msgstr "이 게임에는 해당 없음"
 
 #: bigame-engine/bigame-core/src/health.rs:99
-msgid "Not in this system's repositories: install it from your distribution or the AUR"
-msgstr "이 시스템의 저장소에 없습니다: 배포판이나 AUR에서 설치하세요"
+msgid "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
+msgstr "이 시스템의 저장소에 없습니다. 패키지 목록을 업데이트하세요 (sudo pacman -Syu). BigLinux와 BigCommunity는 biglinux-stable에, 다른 배포판은 AUR에 있습니다"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:222
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:636
@@ -6624,6 +6636,10 @@ msgstr "프로필에서 요청하는 게임이 실행되는 동안 performance �
 msgid "The performance power profile while this game runs"
 msgstr "이 게임이 실행되는 동안 performance 전원 프로필 사용"
 
+#: data/com.biglinux.BiGameMode.metainfo.xml:52
+msgid "The power profile and the CPU scheduler you had come back when Turbo is turned off, also after a crash or a power cut during a game"
+msgstr "Turbo를 끄면 원래 사용하던 전원 프로필과 CPU 스케줄러로 돌아갑니다. 게임 중에 충돌이나 정전이 발생한 뒤에도 마찬가지입니다"
+
 #: bigame-engine/bigame-ui/src/views/home.rs:238
 #: bigame-engine/bigame-ui/src/views/home.rs:273
 #: bigame-engine/bigame-ui/src/views/home.rs:278
@@ -6911,6 +6927,10 @@ msgstr "두 실행 사이에 Turbo를 전환하지 못했습니다"
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1178
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Turbo를 켤 수 없어 게임이 프로필 없이 시작됩니다. 홈을 확인하세요."
+
+#: data/com.biglinux.BiGameMode.metainfo.xml:49
+msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
+msgstr "Turbo는 처음 상태를 그대로 되돌려 주며, 게임 프로필이 게임에 제대로 적용됩니다."
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:252
 msgid "Turbo in Quiet did not lower the power the graphics card uses in this game."
@@ -8237,6 +8257,10 @@ msgstr "falcond의 일반 Proton 프로필이 적용됨: 이 게임에는 자체
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "falcond 자체 설정, CPU 거버너, sched-ext 사용 가능 여부, 이 빌드가 받아들이는 Gamescope 옵션, 환경 파일."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "falcond 패키지는 Feral GameMode와 충돌하는데, 다음 게임이 시작할 때 이를 호출합니다: %s. 먼저 해당 게임의 실행 옵션에서 gamemoderun을 제거하세요. 설치되어 있지 않으면 게임이 시작되지 않습니다. 그런 다음 %s 명령을 실행하세요"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "이 게임의 falcond 프로필: 성능 모드, 스케줄러, 3D V-Cache, Gamescope로 감쌀지 여부. root의 파일이므로 Big Game Mode는 권한 있는 도우미를 통해 기록하며(비밀번호를 물을 수 있음), falcond가 이를 다시 불러옵니다."
@@ -8370,6 +8394,10 @@ msgstr "falcond와 함께 설치되어 있으며 다음 게임이 시작할 때 
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "falcond와 함께 설치되어 있습니다. 두 제어 도구가 같은 설정을 저장하고 복원하게 되므로 Big Game Mode는 이를 사용하지 않습니다"
+
+#: bigame-engine/bigame-core/src/health.rs:928
+msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"
+msgstr "설치되어 있습니다. falcond 패키지가 이것과 충돌하므로 falcond를 설치하기 전에 제거해야 합니다"
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:237
 msgid "installed and intact; it loads when the game starts"

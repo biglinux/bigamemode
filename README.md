@@ -9,13 +9,13 @@ One switch for per-game performance, presets for what games should favour,
 a library that says how each game runs on Linux, AI Graphics with full backup
 and undo, and pages that show — with evidence — what is really in effect.
 
-[![Version](https://img.shields.io/badge/version-3.0.0-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
+[![Version](https://img.shields.io/badge/version-3.1.0-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-2ea44f?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-dea584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GTK4](https://img.shields.io/badge/GTK4-libadwaita-4a86cf?style=for-the-badge&logo=gnome&logoColor=white)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
 [![Languages](https://img.shields.io/badge/languages-29-f39c12?style=for-the-badge)](#languages)
 
-[What's new](#whats-new-in-300) ·
+[What's new](#whats-new-in-310) ·
 [Tour](#a-tour-of-the-application) ·
 [Features](#features) ·
 [Game information](#game-information) ·
@@ -53,7 +53,36 @@ always with a backup and a way back.
 > Nothing is changed in bulk either: there is no "apply all", a DNS server is
 > never changed and a program never paused or closed without you asking.
 
-## What's new in 3.0.0
+## What's new in 3.1.0
+
+**Your game profiles reach the game, and Turbo gives back what it found.**
+
+- **Profiles are saved where falcond reads them.** BigLinux's falcond reads
+  `/etc/falcond/profiles/user`; profiles were saved in the other directory it
+  can be built with, so a saved profile was never applied. The directory now
+  comes from the installed falcond, and profiles left in the other one are
+  moved the next time the helper starts.
+- **Turning Turbo off restores the power profile and the CPU scheduler you
+  had,** also after falcond crashed or the computer lost power in the middle
+  of a game. When what was there before cannot be recorded, Turbo does not
+  start and says why.
+- **One state everywhere.** Home, the tray, Optimization and Details read the
+  same state, and a profile is *applied* only when the falcond running now
+  confirms it for this game.
+- **One action for each state** on Home: open the library, see what is active,
+  see the diagnosis, how to solve it, or try the restoration again.
+- **Measure in this game** (formerly Measure the difference) answers in one
+  sentence whether Turbo is worth keeping on for that game.
+- **Installing falcond:** the command shown fits the system, and the games
+  that call Feral GameMode are named before it is removed.
+- **Window Maker and wlmaker** are the desktop: Network and apps never offers
+  to pause or close them.
+- The presets are called **Performance**, **Quiet** and **Visual quality**.
+
+<details>
+<summary><b>Earlier versions</b> (2.3.0 to 3.0.0)</summary>
+
+### 3.0.0
 
 **A new layout, one purpose per page.** Seven pages became six, in the order
 a person uses them:
@@ -86,9 +115,6 @@ a person uses them:
 - A game whose anti-cheat refuses Linux is said before **Play**, and the
   window never leaves the focus on a notice's button (keys meant for a game
   could press it).
-
-<details>
-<summary><b>Earlier versions</b> (2.3.0 to 2.4.1)</summary>
 
 ### 2.4.1
 
@@ -398,7 +424,7 @@ background at login; handing falcond back as it was; notifications; **Game
 Information** (each source on or off, when it last answered, refresh or clear
 what was downloaded); and the advanced options.
 
-<div align="center"><img src="docs/screenshots/about.png" width="560" alt="About Big Game Mode 3.0.0"></div>
+<div align="center"><img src="docs/screenshots/about.png" width="560" alt="The About window of Big Game Mode"></div>
 
 ## Features
 
@@ -605,6 +631,31 @@ On BigLinux every optional component above is in the distribution's own
 repositories; on Arch, the three marked "BigLinux repository" come from the
 AUR. The launchers themselves (Steam, Heroic, Lutris, Faugus) are not
 dependencies: Big Game Mode finds the ones installed, native or Flatpak.
+
+### Installing falcond
+
+On BigLinux and BigCommunity (on Arch, falcond comes from the AUR):
+
+```bash
+sudo pacman -S --needed falcond falcond-profiles
+```
+
+- **Feral GameMode is installed.** falcond's package conflicts with it, and
+  pacman's question to remove it answers *no* by default, which stops the
+  install. Remove it in the same command:
+  `sudo pacman -Rns gamemode && sudo pacman -S --needed falcond falcond-profiles`
+  (`lib32-gamemode` or `gamemode-git` too, when they are there). A Steam launch option still
+  calling `gamemoderun` then stops that game from starting; the support
+  report (`bigame-ui --diagnostics`) names it under *Conflicts*.
+- **`target not found: falcond` on BigLinux or BigCommunity.** The package
+  lists are old, or `[biglinux-stable]` in `/etc/pacman.conf` reads from a
+  mirror that lacks it. Run `sudo pacman -Syu`; if it is still missing, check
+  that section's `Server` line (`https://repo.biglinux.com.br/stable/$arch`
+  carries falcond). There is no need to build falcond from the AUR.
+
+Diagnostics and Optimization give the command that fits the system: with
+GameMode's removal in it when GameMode is installed, and none where falcond
+is not in the repositories.
 
 The package installs `bigame-ui` (the application, run as your user),
 `bigame-daemon` (the root helper) with its systemd unit, D-Bus files and Polkit
