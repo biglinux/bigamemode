@@ -81,7 +81,7 @@ an administrator's password.
 - The helper runs no external program; systemd is driven through its D-Bus
   API. The only environment variable it honours is the bus library's
   `DBUS_SYSTEM_BUS_ADDRESS`, which systemd does not set for the unit and which
-  `tests/daemon-authorization.sh` uses to run it on a private bus.
+  `cargo xtask authorization` uses to run it on a private bus.
 
 ## Sandbox
 
@@ -129,12 +129,13 @@ not use:
   socket needs no write access to the mount.
 - Writable besides those sysfs attributes: `/etc/falcond`
   (`ConfigurationDirectory=falcond`: falcond's package does not ship it, and
-  an absent `ReadWritePaths` entry is ignored, which left it read-only),
-  `/usr/share/falcond/profiles/user` and `StateDirectory=bigame-mode`. Only
-  the user profiles: the system profiles beside them may carry start scripts
-  falcond runs as root, so a path bug in the helper cannot plant one. The
-  package owns that directory, so it exists when the helper starts even if
-  falcond is installed later.
+  an absent `ReadWritePaths` entry is ignored, which left it read-only), with
+  the user profiles BigLinux's falcond reads;
+  `/usr/share/falcond/profiles/user`, where a plain build reads them; and
+  `StateDirectory=bigame-mode`. Not the system profiles beside the latter:
+  they may carry start scripts falcond runs as root, so a path bug in the
+  helper cannot plant one there. The package owns both user directories, so
+  they exist when the helper starts even if falcond is installed later.
 - Turning falcond on that does not reach `active` disables the unit again,
   so a failed Turbo does not come back on at the next boot; off does not
   disable a unit that is still stopping. A unit found `enabled-runtime` is
@@ -146,7 +147,7 @@ not use:
   never starts the helper outside its sandbox. Package upgrades and removal also
   stop a helper an older release let the bus start directly.
 
-`tests/daemon-authorization.sh` starts the real helper on a private bus as an
+`cargo xtask authorization` starts the real helper on a private bus as an
 ordinary user with no Polkit reachable. The bus has the system bus's defaults
 with the shipped bus policy included as it is, so the test also checks that
 policy: the helper's interface, Introspectable and Peer get through, an
