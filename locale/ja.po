@@ -8257,6 +8257,10 @@ msgstr "falcondの汎用Protonプロファイルが適用されています: こ
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "falcond自身の設定、CPUガバナー、sched-extの利用可否、このビルドが受け付けるGamescopeオプション、環境ファイル。"
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "falcond のパッケージは Feral GameMode と競合しますが、次のゲームは起動時にこれを呼び出します: %s。まず、これらのゲームの起動オプションから gamemoderun を外してください。インストールされていないと起動しません。その後 %s を実行してください"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "このゲームのfalcondプロファイル: パフォーマンスモード、スケジューラー、3D V-Cache、Gamescopeでラップするかどうか。rootのファイルのため、Big Game Modeは特権ヘルパーを通じて書き込み（パスワードを求められる場合があります）、falcondがそれを再読み込みします。"
@@ -8390,10 +8394,6 @@ msgstr "falcond と一緒にインストールされていて、次のゲーム�
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "falcondと一緒にインストールされていますが、Big Game Modeは使用しません。2つのコントローラーが同じ設定を保存・復元することになるためです"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "インストールされています。falcond のパッケージはこれと競合し、次のゲームが起動時に呼び出します: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

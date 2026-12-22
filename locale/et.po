@@ -8279,6 +8279,10 @@ msgstr "Rakendatud on falcondi üldine Protoni profiil: sellel mängul pole oma 
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "falcondi enda seaded, protsessori regulaator, sched-ext'i saadavus, selle järgu aktsepteeritavad Gamescope'i valikud ja keskkonnafail."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "Falcondi pakett on vastuolus Feral GameMode’iga, mille need mängud käivitumisel välja kutsuvad: %s. Eemaldage kõigepealt gamemoderun nende mängude käivitusvalikutest: kui see pole paigaldatud, siis need ei käivitu. Seejärel käivitage %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "falcondi profiil selle mängu jaoks: jõudlusrežiim, ajastaja, 3D V-Cache ja see, kas Gamescope seda ümbritseb. See on root'i fail, seega kirjutab Big Game Mode selle oma privilegeeritud abiprogrammi kaudu, mis võib küsida teie parooli, ja falcond laadib selle uuesti."
@@ -8412,10 +8416,6 @@ msgstr "paigaldatud koos falcondiga ja need mängud kutsuvad selle käivitumisel
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "paigaldatud falcondi kõrvale; Big Game Mode seda ei kasuta, sest kaks juhtijat salvestaksid ja taastaksid samu seadeid"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "paigaldatud; falcondi pakett on sellega vastuolus ja need mängud kutsuvad selle käivitumisel välja: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

@@ -8257,6 +8257,10 @@ msgstr "falcond의 일반 Proton 프로필이 적용됨: 이 게임에는 자체
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "falcond 자체 설정, CPU 거버너, sched-ext 사용 가능 여부, 이 빌드가 받아들이는 Gamescope 옵션, 환경 파일."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "falcond 패키지는 Feral GameMode와 충돌하는데, 다음 게임이 시작할 때 이를 호출합니다: %s. 먼저 해당 게임의 실행 옵션에서 gamemoderun을 제거하세요. 설치되어 있지 않으면 게임이 시작되지 않습니다. 그런 다음 %s 명령을 실행하세요"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "이 게임의 falcond 프로필: 성능 모드, 스케줄러, 3D V-Cache, Gamescope로 감쌀지 여부. root의 파일이므로 Big Game Mode는 권한 있는 도우미를 통해 기록하며(비밀번호를 물을 수 있음), falcond가 이를 다시 불러옵니다."
@@ -8390,10 +8394,6 @@ msgstr "falcond와 함께 설치되어 있으며 다음 게임이 시작할 때 
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "falcond와 함께 설치되어 있습니다. 두 제어 도구가 같은 설정을 저장하고 복원하게 되므로 Big Game Mode는 이를 사용하지 않습니다"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "설치되어 있습니다. falcond 패키지가 이것과 충돌하며, 다음 게임이 시작할 때 호출합니다: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

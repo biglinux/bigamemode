@@ -8279,6 +8279,10 @@ msgstr "A falcond általános Proton-profilja alkalmazva: ennek a játéknak nin
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "A falcond saját beállításai, a CPU governor, a sched-ext elérhetősége, az ezen build által elfogadott Gamescope-opciók és a környezeti fájl."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "A falcond csomagja ütközik a Feral GameMode-dal, amelyet ezek a játékok induláskor meghívnak: %s. Először vedd ki a gamemoderun parancsot ezeknek a játékoknak az indítási opcióiból: ha nincs telepítve, nem indulnak el. Ezután futtasd ezt: %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "A falcond profilja ehhez a játékhoz: teljesítménymód, ütemező, 3D V-Cache, és hogy a Gamescope becsomagolja-e. Ez a root fájlja, ezért a Big Game Mode az emelt jogú segédprogramján keresztül írja, amely kérheti a jelszavadat, a falcond pedig újratölti."
@@ -8412,10 +8416,6 @@ msgstr "a falconddal együtt van telepítve, és ezek a játékok induláskor me
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "a falcond mellett telepítve; a Big Game Mode nem használja, mert két vezérlő mentené és állítaná vissza ugyanazokat a beállításokat"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "telepítve; a falcond csomagja ütközik vele, és ezek a játékok induláskor meghívják: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

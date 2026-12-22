@@ -8279,6 +8279,10 @@ msgstr "Приложен е общият Proton профил на falcond: та�
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "Собствените настройки на falcond, регулаторът на CPU, наличността на sched-ext, опциите на Gamescope, които тази версия приема, и файлът със средата."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "Пакетът на falcond е в конфликт с Feral GameMode, който тези игри извикват при стартиране: %s. Първо махнете gamemoderun от опциите за стартиране на тези игри: когато не е инсталиран, те не се стартират. След това изпълнете %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "Профилът на falcond за тази игра: режим на производителност, планировчикът, 3D V-Cache и дали Gamescope я обвива. Това е файл на root, затова Big Game Mode го записва чрез привилегирования си помощник, който може да поиска паролата ви, а falcond го презарежда."
@@ -8412,10 +8416,6 @@ msgstr "инсталиран заедно с falcond, а тези игри го 
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "инсталиран заедно с falcond; Big Game Mode не го използва, защото два управляващи биха записвали и възстановявали едни и същи настройки"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "инсталиран; пакетът на falcond е в конфликт с него, а тези игри го извикват при стартиране: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

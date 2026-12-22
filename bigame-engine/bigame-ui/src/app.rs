@@ -464,14 +464,16 @@ fn follow_problems(
 ) {
     {
         let error_indicator = std::sync::Arc::clone(error_indicator);
-        crate::standing::subscribe(move |standing| {
-            let (standing, tray_handle, error_indicator) = (
-                standing.clone(),
+        crate::standing::subscribe(move |_| {
+            let (tray_handle, error_indicator) = (
                 std::rc::Rc::clone(&tray_handle),
                 std::sync::Arc::clone(&error_indicator),
             );
             glib::spawn_future_local(async move {
-                if let Ok(missing) = gtk4::gio::spawn_blocking(MissingRuntime::read).await {
+                let missing = gtk4::gio::spawn_blocking(MissingRuntime::read).await;
+                // The last standing, which may be newer than the one that
+                // started this reading.
+                if let (Ok(missing), Some(standing)) = (missing, crate::standing::current()) {
                     show_problems(&standing, &missing, &tray_handle, &error_indicator);
                 }
             });

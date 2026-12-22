@@ -4259,7 +4259,7 @@ msgstr "Nicht für dieses Spiel"
 
 #: bigame-engine/bigame-core/src/health.rs:99
 msgid "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
-msgstr "Nicht in den Repositorys dieses Systems. Aktualisiere die Paketlisten (sudo pacman -Syu): BigLinux und BigCommunity führen es in biglinux-stable, andere Distributionen im AUR"
+msgstr "Nicht in den Repositorys dieses Systems. Aktualisieren Sie die Paketlisten (sudo pacman -Syu): BigLinux und BigCommunity führen es in biglinux-stable, andere Distributionen im AUR"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:222
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:636
@@ -8279,6 +8279,10 @@ msgstr "Das allgemeine Proton-Profil von falcond ist angewendet: Dieses Spiel ha
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "Die eigenen Einstellungen von falcond, der CPU-Governor, die Verfügbarkeit von sched-ext, die Gamescope-Optionen, die dieser Build akzeptiert, und die Umgebungsdatei."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "Das Paket von falcond steht in Konflikt mit Feral GameMode, das diese Spiele beim Start aufrufen: %s. Entfernen Sie zuerst gamemoderun aus den Startoptionen dieser Spiele: Ist es nicht installiert, starten sie nicht. Führen Sie dann %s aus"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "Das falcond-Profil für dieses Spiel: Leistungsmodus, Scheduler, 3D V-Cache und ob Gamescope es umhüllt. Es ist eine Datei von root, daher schreibt Big Game Mode sie über seinen privilegierten Helfer, der nach Ihrem Passwort fragen kann, und falcond lädt sie neu."
@@ -8412,10 +8416,6 @@ msgstr "zusammen mit falcond installiert, und diese Spiele rufen es beim Start a
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "neben falcond installiert; Big Game Mode verwendet es nicht, weil zwei steuernde Komponenten dieselben Einstellungen sichern und wiederherstellen würden"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "installiert; das Paket von falcond steht damit in Konflikt, und diese Spiele rufen es beim Start auf: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

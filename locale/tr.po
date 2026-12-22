@@ -8279,6 +8279,10 @@ msgstr "falcond'un genel Proton profili uygulanıyor: bu oyunun kendi profili yo
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "falcond'un kendi ayarları, CPU yöneticisi, sched-ext kullanılabilirliği, bu derlemenin kabul ettiği Gamescope seçenekleri ve ortam dosyası."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "falcond paketi, bu oyunların başlarken çağırdığı Feral GameMode ile çakışıyor: %s. Önce bu oyunların başlatma seçeneklerinden gamemoderun komutunu kaldırın: kurulu değilse oyunlar başlamaz. Sonra şunu çalıştırın: %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "Bu oyun için falcond profili: performans modu, zamanlayıcı, 3D V-Cache ve Gamescope'un onu sarıp sarmadığı. Bu root'un dosyasıdır, bu yüzden Big Game Mode onu parolanızı isteyebilecek ayrıcalıklı yardımcısı aracılığıyla yazar ve falcond onu yeniden yükler."
@@ -8412,10 +8416,6 @@ msgstr "falcond ile birlikte kurulu ve bu oyunlar başlarken onu çağırıyor: 
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "falcond ile birlikte kurulu; Big Game Mode onu kullanmaz, çünkü iki denetleyici aynı ayarları kaydedip geri yükler"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "kurulu; falcond paketi bununla çakışır ve bu oyunlar başlarken onu çağırıyor: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

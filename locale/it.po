@@ -8279,6 +8279,10 @@ msgstr "È applicato il profilo Proton generico di falcond: questo gioco non ha 
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "Le impostazioni proprie di falcond, il governor della CPU, la disponibilità di sched-ext, le opzioni di Gamescope accettate da questa build e il file dell’ambiente."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "Il pacchetto di falcond è in conflitto con Feral GameMode, che questi giochi richiamano all’avvio: %s. Togli prima gamemoderun dalle opzioni di avvio di quei giochi: se non è installato, non si avviano. Poi esegui %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "Il profilo di falcond per questo gioco: modalità prestazioni, lo scheduler, la 3D V-Cache e se Gamescope lo avvolge. È un file di root, quindi Big Game Mode lo scrive tramite il suo helper privilegiato, che può chiederti la password, e falcond lo ricarica."
@@ -8412,10 +8416,6 @@ msgstr "installato insieme a falcond, e questi giochi lo richiamano all’avvio:
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "installato insieme a falcond; Big Game Mode non lo usa, perché due controllori salverebbero e ripristinerebbero le stesse impostazioni"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "installato; il pacchetto di falcond è in conflitto con esso, e questi giochi lo richiamano all’avvio: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

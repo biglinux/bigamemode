@@ -6,6 +6,7 @@ use adw::prelude::*;
 use libadwaita as adw;
 
 use bigame_core::capabilities::Support;
+use bigame_core::health::Fix;
 use bigame_core::overview::{RequestedBy, Snapshot, State};
 use bigame_core::standing::{AppliedProfile, Service};
 
@@ -127,8 +128,9 @@ impl Performance {
                 "Turn Turbo off and on again at Home to restart it. Logs show why it failed.",
             )),
             State::Missing => match &snap.falcond_install {
-                Some(command) => body.command(command),
-                None => body.note(&i18n(bigame_core::health::FALCOND_NOT_IN_REPOSITORIES)),
+                Some(Fix::Command(command)) => body.command(command),
+                Some(Fix::Advice(advice)) => body.note(&tr(advice)),
+                None => body,
             },
             State::Off => body.note(&i18n(
                 "Turn Turbo on at Home. Until then no profile, scheduler or power profile is applied for a game.",

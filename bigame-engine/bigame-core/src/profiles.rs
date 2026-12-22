@@ -32,26 +32,27 @@ pub fn user_dir() -> &'static Path {
 
 /// The one of [`USER_PROFILES_DIRS`] the installed falcond names, if any.
 fn named_user_dir() -> Option<&'static Path> {
-    static KNOWN: Mutex<Option<(Build, &str)>> = Mutex::new(None);
+    static KNOWN: Mutex<Option<(Build, Option<&str>)>> = Mutex::new(None);
     let binary = Path::new(crate::falcond_compat::BINARY);
     let build = Build::of(binary)?;
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((of, dir)) = &*known
         && *of == build
     {
-        return Some(Path::new(*dir));
+        return dir.map(Path::new);
     }
-    let Some(dir) = crate::falcond_compat::named_directory(binary, &USER_PROFILES_DIRS) else {
+    let dir = crate::falcond_compat::named_directory(binary, &USER_PROFILES_DIRS);
+    if dir.is_none() {
         tracing::warn!("falcond names no known user profile directory");
-        return None;
-    };
+    }
     *known = Some((build, dir));
-    Some(Path::new(dir))
+    dir.map(Path::new)
 }
 
 /// The user profiles in a directory the installed falcond does not read:
-/// written for another falcond build, and never applied. None while it is not
-/// known which one it reads.
+/// written for another falcond build, and never applied. Not the ones it has
+/// under the same name in the directory it reads, and none while it is not
+/// known which that is.
 #[must_use]
 pub fn unread() -> Vec<PathBuf> {
     named_user_dir().map_or_else(Vec::new, |read| {
@@ -79,6 +80,7 @@ fn unread_in(dirs: &[&Path], read: &Path) -> Vec<PathBuf> {
         .filter_map(|d| std::fs::read_dir(d).ok())
         .flat_map(|entries| entries.flatten().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|e| e == "conf"))
+        .filter(|p| p.file_name().is_some_and(|name| !read.join(name).exists()))
         .collect();
     found.sort();
     found
@@ -1000,6 +1002,19 @@ some_future_falcond_key = 42
         };
         assert_eq!(failed.errors().len(), 1);
         assert!(!failed.complete());
+    }
+
+    #[test]
+    fn profile_falcond_has_is_read() {
+        let root = tempfile::tempdir().unwrap();
+        let (read, other) = (root.path().join("read"), root.path().join("other"));
+        for dir in [&read, &other] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("Both.exe.conf"), "").unwrap();
+        }
+        let only = other.join("Only.exe.conf");
+        std::fs::write(&only, "").unwrap();
+        assert_eq!(unread_in(&[&read, &other], &read), [only]);
     }
 
     #[test]

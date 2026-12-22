@@ -8279,6 +8279,10 @@ msgstr "פרופיל ה-Proton הכללי של falcond מוחל: למשחק זה
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "ההגדרות של falcond עצמו, מושל ה-CPU, זמינות sched-ext, אפשרויות Gamescope שגרסה זו מקבלת, וקובץ הסביבה."
 
+#: bigame-engine/bigame-core/src/health.rs:160
+msgid "falcond's package conflicts with Feral GameMode, which these games call when they start: %s. Take gamemoderun out of their launch options first: without it installed they do not start. Then run %s"
+msgstr "החבילה של falcond מתנגשת עם Feral GameMode, שהמשחקים האלה קוראים לו בהפעלה: %s. תחילה יש להסיר את gamemoderun מאפשרויות ההפעלה של המשחקים האלה: כשהוא לא מותקן, הם לא נפתחים. לאחר מכן יש להריץ %s"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1250
 msgid "falcond's profile for this game: performance mode, the scheduler, 3D V-Cache and whether Gamescope wraps it. It is root's file, so Big Game Mode writes it through its privileged helper, which may ask for your password, and falcond reloads it."
 msgstr "הפרופיל של falcond עבור משחק זה: מצב ביצועים, המתזמן, 3D V-Cache והאם Gamescope עוטף אותו. זהו קובץ של root, ולכן Big Game Mode כותב אותו דרך רכיב העזר המורשה שלו, שעשוי לבקש את הסיסמה שלך, ו-falcond טוען אותו מחדש."
@@ -8412,10 +8416,6 @@ msgstr "מותקן לצד falcond, והמשחקים האלה קוראים לו �
 #: bigame-engine/bigame-core/src/health.rs:118
 msgid "installed alongside falcond; Big Game Mode does not use it, because two controllers would save and restore the same settings"
 msgstr "מותקן לצד falcond; Big Game Mode אינו משתמש בו, כי שני בקרים היו שומרים ומשחזרים את אותן הגדרות"
-
-#: bigame-engine/bigame-core/src/health.rs:192
-msgid "installed; falcond's package conflicts with it, and these games call it when they start: %s"
-msgstr "מותקן; החבילה של falcond מתנגשת בו, והמשחקים האלה קוראים לו בהפעלה: %s"
 
 #: bigame-engine/bigame-core/src/health.rs:928
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"

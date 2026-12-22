@@ -127,12 +127,14 @@ pub async fn remember(connection: &zbus::Connection, crashed: bool) -> anyhow::R
         before.falconds.extend(general_scheduler());
     }
     save(&record)?;
-    // It is there for a machine that loses power under a game, so it reaches
-    // the disk; Turbo does not wait for one that is busy.
+    // It is there for a machine that loses power under a game, so it and its
+    // name reach the disk; Turbo does not wait for one that is busy.
     tokio::task::spawn_blocking(|| {
-        let synced = std::fs::File::open(BEFORE_RECORD).and_then(|f| f.sync_all());
-        if let Err(e) = synced {
-            warn!(error = %e, "the record of what ran before Turbo may not survive a power loss");
+        let record = Path::new(BEFORE_RECORD);
+        for written in [Some(record), record.parent()].into_iter().flatten() {
+            if let Err(e) = std::fs::File::open(written).and_then(|f| f.sync_all()) {
+                warn!(error = %e, "the record of what ran before Turbo may not survive a power loss");
+            }
         }
     });
     Ok(())

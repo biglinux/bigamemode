@@ -57,11 +57,9 @@ pub struct Machine {
     pub lsfg_dll: bool,
     /// `mangohud` is on `PATH`.
     pub mangohud: bool,
-    /// falcond is installed: Turbo and the per-game performance profiles.
-    pub falcond: bool,
-    /// The command that installs falcond here, when it is not installed and
-    /// installs from this system's repositories.
-    pub falcond_install: Option<String>,
+    /// How to install falcond (Turbo and the per-game performance profiles)
+    /// here, when it is not installed.
+    pub falcond_install: Option<bigame_core::health::Fix>,
 }
 
 impl Machine {
@@ -80,8 +78,7 @@ impl Machine {
             lsfg: bigame_core::fg::layer_installed(),
             lsfg_dll: bigame_core::fg::is_lossless_dll_ready(),
             mangohud: bigame_core::capabilities::which("mangohud").is_some(),
-            falcond: bigame_core::capabilities::which("falcond").is_some(),
-            falcond_install: bigame_core::health::falcond_install_command(),
+            falcond_install: bigame_core::health::falcond_install(),
         }
     }
 }
