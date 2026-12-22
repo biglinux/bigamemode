@@ -54,8 +54,8 @@ when the setup succeeded, so the first failure does not hide the others.
 | Tests | `cargo test --locked --workspace` |
 | Tests on a baseline x86-64 CPU | the same tests under `qemu-x86_64 -cpu Opteron_G1` (SSE2 only), see [CPU-COMPATIBILITY.md](CPU-COMPATIBILITY.md) |
 | Documentation | `RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --no-deps` |
-| Helper authorization | `tests/daemon-authorization.sh` on a private `dbus-daemon`, no Polkit: every privileged method must answer *Access denied* |
-| Translations | `locale/extract-strings.py --check` (template current, `LINGUAS` complete), `msgfmt --check --check-format` on every catalogue |
+| Helper authorization | `cargo xtask authorization` on a private `dbus-daemon`, no Polkit: every privileged method must answer *Access denied* |
+| Translations | `cargo xtask strings --check` (template current, `LINGUAS` complete), `msgfmt --check --check-format` on every catalogue |
 
 `--locked` everywhere: CI never rewrites `Cargo.lock`.
 `clippy::assert_is_empty` is the one allowed lint: it would rewrite test
@@ -64,7 +64,7 @@ line because an older Clippy rejects the unknown name.
 
 ### build-package.yml: the package
 
-1. **Source of this commit.** `.github/scripts/prepare-package-source.sh`
+1. **Source of this commit.** `cargo xtask package-source`
    copies `pkgbuild/` as committed, packs `HEAD` with `git archive` and
    appends `source=(<tarball>) sha256sums=(<sum>)` to the copy, so
    `prepare()`, `build()`, `check()` and `package()` run exactly as written.
@@ -72,23 +72,22 @@ line because an older Clippy rejects the unknown name.
    `makepkg --printsrcinfo`. `pkgbuild/PKGBUILD` itself still builds `main`.
 2. **Build.** `makepkg --syncdeps --cleanbuild --noconfirm --log` as
    `builder`, whose sudo is limited to `pacman`: the LTO release build, the
-   template check, the catalogues, `check()` and `package()`.
+   catalogues, `check()` (which also refuses a stale template) and `package()`.
 3. **Identify** the package and `bigame-mode-debug` with
    `makepkg --packagelist` and `pacman -Qpq`.
-4. **Metadata.** Name, version and architecture match the recipe; the
-   `[workspace.package]` version in `Cargo.toml` and the newest `<release>` in
-   the AppStream file equal `pkgver`.
-5. **Contents.** `.github/scripts/check-package-contents.sh`: every runtime
-   file with its mode and owner, a catalogue per `locale/LINGUAS` entry,
+4. **Description** of the package and its file list, kept as artifacts.
+5. **Contents.** `cargo xtask package-contents`: name, architecture and
+   version (the `[workspace.package]` one and the newest AppStream
+   `<release>`), every AppStream `<url>` in
+   `https://github.com/biglinux/bigamemode`, every runtime file with its mode and owner, a catalogue per `locale/LINGUAS` entry,
    nothing outside `/etc` and `/usr`, and the references between the files
    (desktop `Exec`/`Icon`, D-Bus activation → systemd unit → binary, bus
    policy → bus name, AppStream → desktop entry).
-6. **Legacy CPUs.** `.github/scripts/legacy-cpu-test.sh` runs the packaged
+6. **Legacy CPUs.** `cargo xtask legacy-cpu` runs the packaged
    binaries on emulated processors, see
    [CPU-COMPATIBILITY.md](CPU-COMPATIBILITY.md).
 7. **Desktop entry and AppStream.** `desktop-file-validate`, and
-   `appstreamcli validate --no-net`; every AppStream `<url>` must be
-   `https://github.com/biglinux/bigamemode[/…]`.
+   `appstreamcli validate --no-net`.
 8. **namcap** on `pkgbuild/PKGBUILD` and the package. Errors fail the build;
    warnings go to the summary.
 9. **Artifact** `bigame-mode-<pkgver>-<pkgrel>-<commit>`: both packages,
@@ -105,7 +104,7 @@ every path ends up in the package).
 
 | Message | Why |
 |---|---|
-| `Directory (etc/falcond) is empty`, `Directory (usr/share/falcond/profiles/user) is empty` | The package owns them so the helper's sandbox can write there before falcond is installed. |
+| `Directory (etc/falcond/profiles/user) is empty`, `Directory (usr/share/falcond/profiles/user) is empty` | The package owns both directories falcond may read user profiles from, so they exist before the helper and falcond start. |
 | `Dependency cairo / pango / graphene / gdk-pixbuf2 detected and implicitly satisfied` | `bigame-ui` links them through gtk4-rs; `gtk4` pulls them in. |
 | `Dependency included, but may not be needed ('dbus', 'polkit', 'systemd', 'curl', 'libarchive', 'hwdata', 'iputils', 'iproute2')` | namcap sees only ELF links. These are services the helper runs under, programs Big Game Mode runs (`curl`, `bsdtar`, `ping`, `tc`) and data it reads (`pci.ids`). |
 
@@ -122,27 +121,29 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -A
 cargo test --locked --workspace
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --no-deps
 cargo build --locked --workspace --bin bigame-daemon
+cargo xtask authorization target/debug/bigame-daemon
+cargo xtask strings --check
 cd ..
-bash tests/daemon-authorization.sh bigame-engine/target/debug/bigame-daemon
-python3 locale/extract-strings.py --check
 for po in locale/*.po; do msgfmt --check --check-format -o /dev/null "$po"; done
 ```
 
 The package as CI builds it (committed content only):
 
 ```bash
+xtask=bigame-engine/target/debug/xtask    # cargo build -p xtask
 dir=$(mktemp -d)/package-build
-.github/scripts/prepare-package-source.sh "$dir"
+$xtask package-source "$dir"
 (cd "$dir" && makepkg --syncdeps --cleanbuild --noconfirm --log)
 pkg=$(cd "$dir" && makepkg --packagelist | grep -v -- '-debug-')
-.github/scripts/check-package-contents.sh "$pkg" "$dir/package-root"
+$xtask package-contents "$pkg" "$dir/package-root"
 desktop-file-validate "$dir"/package-root/usr/share/applications/*.desktop
 appstreamcli validate --no-net "$dir"/package-root/usr/share/metainfo/*.xml
 namcap pkgbuild/PKGBUILD "$pkg"
 ```
 
-`actionlint .github/workflows/*.yml` and `shellcheck .github/scripts/*.sh
-tests/*.sh` check the workflows themselves.
+`actionlint .github/workflows/*.yml` checks the workflows themselves. Version
+1.7 does not know GitHub's `uses: $/...` form for this repository's own
+workflows (runner 2.336 or newer) and reports the two lines that use it.
 
 ## Investigating a failure
 

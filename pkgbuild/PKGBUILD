@@ -49,7 +49,6 @@ makedepends=(
     'git'
     'rust'
     'gettext'
-    'python'
 )
 # The Lutris library tests write a real Lutris database with sqlite3; without
 # it they are skipped, not failed.
@@ -68,7 +67,7 @@ optdepends=(
     'scx-tools: scx_loader, through which falcond switches schedulers'
     # What the launch settings drive.
     'gamescope: Gamescope per game and in Turbo presets'
-    'mangohud: the overlay, its frame cap and Measure the difference'
+    'mangohud: the overlay, its frame cap and Measure in this game'
     'lib32-mangohud: MangoHud in 32-bit games'
     'vkbasalt: CAS sharpening and the Nara Linux look'
     # Frame generation, with the user's own Lossless.dll from Lossless
@@ -128,20 +127,13 @@ prepare() {
 build() {
     cd "${srcdir}/${pkgname}"
     _cargo_env
-    # The whole workspace: bigame-ui (the application) and bigame-daemon
-    # (the root helper). build.rs compiles the gresource bundle with
-    # glib-compile-resources from glib2.
-    cargo build --release --frozen --workspace \
+    # bigame-ui (the application) and bigame-daemon (the root helper).
+    # build.rs compiles the gresource bundle with glib-compile-resources from
+    # glib2.
+    cargo build --release --frozen -p bigame-ui -p bigame-daemon \
         --manifest-path bigame-engine/Cargo.toml
 
-    # Verify the translation template is current, then compile the catalogues.
-    #
-    # It is checked rather than regenerated: a package build is the wrong place
-    # to silently change source files, and a stale template should fail the
-    # build so it gets fixed in the repository. xgettext has no Rust mode,
-    # hence the project's own extractor.
-    python3 locale/extract-strings.py --check
-
+    # The catalogues. A template older than the sources fails check().
     for po in locale/*.po; do
         lang=$(basename "${po}" .po)
         install -d "locale/mo/${lang}/LC_MESSAGES"
@@ -199,12 +191,11 @@ package() {
         "${pkgdir}/usr/lib/systemd/system/bigame-daemon.service"
     install -Dm644 data/com.biglinux.BiGameMode.service \
         "${pkgdir}/usr/share/dbus-1/system-services/com.biglinux.BiGameMode.service"
-    # Where the helper writes falcond's global configuration; falcond's
-    # package does not ship it. Owned here so removal takes it away when empty.
-    install -dm755 "${pkgdir}/etc/falcond"
-    # The per-game profiles the helper writes, the only part of falcond's
-    # profile tree its sandbox can write. Owned here so it exists before the
-    # helper starts, with falcond installed or not.
+    # The per-game profiles the helper writes. falcond reads one of these two,
+    # chosen when it is built: BigLinux's the first, a plain build the second,
+    # the only part of falcond's own profile tree the helper's sandbox can
+    # write. Owned here so both exist before the helper and falcond start.
+    install -dm755 "${pkgdir}/etc/falcond/profiles/user"
     install -dm755 "${pkgdir}/usr/share/falcond/profiles/user"
 
     # Icons: the application icon and the tray's. The tray gives its icon by

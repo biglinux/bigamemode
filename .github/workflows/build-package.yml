@@ -38,7 +38,7 @@ jobs:
   # The code's checks, in parallel with the package. A run is successful,
   # and so handed to the BigLinux builders, only when both pass.
   rust:
-    uses: ./.github/workflows/backend-tests.yml
+    uses: $/.github/workflows/backend-tests.yml
 
   package:
     name: Build and validate the Arch package
@@ -69,9 +69,10 @@ jobs:
       - name: Prepare Arch environment
         run: |
           set -Eeuo pipefail
-          # git for a real checkout (git archive); the rest for the checks.
+          # git for a real checkout (git archive); rust and dbus for the
+          # project's own tasks (cargo xtask); the rest for the checks.
           # makepkg --syncdeps installs the recipe's depends, makedepends and checkdepends.
-          pacman -Syu --noconfirm --needed git namcap desktop-file-utils appstream libxml2 qemu-user
+          pacman -Syu --noconfirm --needed git rust dbus namcap desktop-file-utils appstream libxml2 qemu-user
           useradd --create-home builder
           # makepkg refuses root. The build user may run pacman, and only
           # pacman, through sudo, which --syncdeps needs.
@@ -97,7 +98,7 @@ jobs:
           fi
           chown -R builder:builder "$GITHUB_WORKSPACE"
           # The recipe as committed, its git source replaced by this commit.
-          runuser -u builder -- .github/scripts/prepare-package-source.sh package-build
+          runuser -u builder -- cargo run --quiet --locked --manifest-path bigame-engine/Cargo.toml -p xtask -- package-source package-build
 
       - name: Build Arch package
         id: build
@@ -141,12 +142,11 @@ jobs:
             echo "debug=$debug"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Validate package metadata
+      - name: Describe the package
         id: metadata
         working-directory: package-build
         env:
           PACKAGE: ${{ steps.packages.outputs.main }}
-          PKGNAME: ${{ steps.packages.outputs.pkgname }}
         run: |
           set -Eeuo pipefail
           LC_ALL=C pacman -Qip "$PACKAGE" | tee package-info.txt
@@ -155,28 +155,7 @@ jobs:
           field() { sed -n "s/^[[:space:]]$1 = //p" <<<"$srcinfo" | head -n 1; }
           epoch=$(field epoch)
           version="${epoch:+$epoch:}$(field pkgver)-$(field pkgrel)"
-          arch=$(field arch)
-          cargo=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' ../bigame-engine/Cargo.toml)
-          appstream=$(grep -o -m 1 '<release version="[^"]*"' ../data/com.biglinux.BiGameMode.metainfo.xml | cut -d '"' -f 2)
-          built_arch=$(sed -n 's/^Architecture *: //p' package-info.txt)
-          failed=0
-          check() {
-            if [[ "$2" == "$3" ]]; then
-              printf '  ok    %-28s %s\n' "$1" "$2"
-            else
-              printf '  FAIL  %-28s %s, expected %s\n' "$1" "$2" "$3"
-              failed=1
-            fi
-          }
-          check 'package name and version' "$(pacman -Qp "$PACKAGE")" "$PKGNAME $version"
-          check 'architecture' "$built_arch" "$arch"
-          check 'Cargo workspace version' "$cargo" "$(field pkgver)"
-          check 'newest AppStream release' "$appstream" "$(field pkgver)"
           echo "  $(wc -l < package-files.txt) entries in the package (package-files.txt)"
-          if (( failed )); then
-            echo "::error::the package's version or architecture disagrees with the sources"
-            exit 1
-          fi
           {
             echo "version=$version"
             # An artifact name cannot hold the ':' of an epoch.
@@ -187,7 +166,9 @@ jobs:
         id: contents
         env:
           PACKAGE: ${{ steps.packages.outputs.main }}
-        run: .github/scripts/check-package-contents.sh "package-build/$PACKAGE" package-build/package-root
+        run: >-
+          bigame-engine/target/debug/xtask package-contents
+          "package-build/$PACKAGE" package-build/package-root
 
       - name: Check CPU compatibility (legacy x86-64)
         id: cpu
@@ -198,11 +179,11 @@ jobs:
           # std and memchr keep AVX2 paths they take only after a CPUID
           # check, so newer instructions are expected here and decide nothing.
           for bin in bigame-ui bigame-daemon; do
-            python3 .github/scripts/x86-64-isa-report.py "$root/usr/bin/$bin"
+            bigame-engine/target/debug/xtask isa "$root/usr/bin/$bin"
           done
           # What decides: the packaged binaries, run on emulated processors
           # from the x86-64 baseline (2003) up to a current AMD part.
-          runuser -u builder -- .github/scripts/legacy-cpu-test.sh \
+          runuser -u builder -- bigame-engine/target/debug/xtask legacy-cpu \
             "$root/usr/bin/bigame-ui" "$root/usr/bin/bigame-daemon"
 
       - name: Validate desktop entry
@@ -216,18 +197,6 @@ jobs:
           set -Eeuo pipefail
           metainfo=package-build/package-root/usr/share/metainfo/com.biglinux.BiGameMode.metainfo.xml
           appstreamcli validate --no-net --explain "$metainfo"
-          # Every project address is this repository, not a fork or an
-          # earlier home.
-          failed=0
-          while IFS= read -r url; do
-            if [[ "$url" == https://github.com/biglinux/bigamemode || "$url" == https://github.com/biglinux/bigamemode/* ]]; then
-              echo "  ok    $url"
-            else
-              echo "  FAIL  $url is not https://github.com/biglinux/bigamemode"
-              failed=1
-            fi
-          done < <(sed -n 's:.*<url type="[^"]*">\(.*\)</url>.*:\1:p' "$metainfo")
-          (( ! failed ))
 
       - name: Run namcap
         id: namcap
@@ -297,8 +266,8 @@ jobs:
             echo "| PKGBUILD prepared for this commit | $(result "$SOURCE") |"
             echo "| makepkg (build, check, package) | $(result "$BUILD") |"
             echo "| Package and debug package identified | $(result "$PACKAGES") |"
-            echo "| Package metadata and versions | $(result "$METADATA") |"
-            echo "| Package contents | $(result "$CONTENTS") |"
+            echo "| Package described | $(result "$METADATA") |"
+            echo "| Package contents, versions and references | $(result "$CONTENTS") |"
             echo "| Runs on x86-64 baseline to v3 CPUs (QEMU) | $(result "$CPU") |"
             echo "| Desktop entry | $(result "$DESKTOP") |"
             echo "| AppStream metadata | $(result "$APPSTREAM") |"
