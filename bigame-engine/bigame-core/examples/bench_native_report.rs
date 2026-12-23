@@ -11,12 +11,11 @@
 //! Every run's graphics settings are compared with the first run's before
 //! anything is computed. A session in which the game's settings changed is two
 //! experiments, and it is refused rather than averaged.
-// A report generator: one long linear main, text built by appending, and
-// frame counts far below 2^52.
-#![allow(
+#![expect(
     clippy::too_many_lines,
     clippy::format_push_string,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    reason = "a report generator: counts far below 2^53, written section by section"
 )]
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -205,11 +204,13 @@ fn main() -> Result<()> {
             arms.insert(name, runs);
         }
     }
-    anyhow::ensure!(!arms.is_empty(), "no runs found under {}", dir.display());
-
     // Same experiment throughout, or nothing — except the settings named in
     // --vary, which may differ between arms but not within one.
-    let reference = &arms.values().next().unwrap()[0].native.settings;
+    let first_arm = arms
+        .values()
+        .next()
+        .with_context(|| format!("no runs found under {}", dir.display()))?;
+    let reference = &first_arm[0].native.settings;
     for (arm, runs) in &arms {
         let arm_reference = &runs[0].native.settings;
         for run in runs {
@@ -331,7 +332,7 @@ fn main() -> Result<()> {
     }
     let mut reports = vec![MetricReport {
         metric: "avg_fps".into(),
-        comparisons: comparisons.clone(),
+        comparisons,
     }];
     for s in &lows {
         reports.push(MetricReport {

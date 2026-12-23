@@ -666,7 +666,11 @@ fn values_of(format: Format, g: &Table) -> Values {
         .and_then(Value::as_integer)
         .and_then(|m| u32::try_from(m).ok())
         .unwrap_or(default_multiplier);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a percentage, clamped to its range right after"
+    )]
     let flow = g
         .get("flow_scale")
         // lsfg-vk accepts a whole number (`flow_scale = 1`); within 0–1 it
@@ -1323,7 +1327,7 @@ mod tests {
     }
 
     #[test]
-    fn test_global_state_allows_lsfg_only_for_enabled_lsfg_backend() {
+    fn global_state_allows_lsfg_only_for_enabled_lsfg_backend() {
         let disabled = FrameGenSettings::default();
         assert!(!global_state_allows_lsfg(&disabled));
         let off = FrameGenSettings {

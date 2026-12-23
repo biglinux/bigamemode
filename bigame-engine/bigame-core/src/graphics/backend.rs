@@ -134,9 +134,10 @@ pub enum Maturity {
 }
 
 /// What a backend needs and offers, as data.
-// Independent facts a page reads one by one; grouping them would only hide
-// which is which.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts a page reads one by one; grouping them would only hide which is which"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Capabilities {
     /// Which backend.

@@ -59,7 +59,10 @@ impl Capture {
     pub fn stats(&self) -> Option<FrameStats> {
         let mut stats = FrameStats::from_frametimes(&self.frametimes_ms, self.duration_s)?;
         // A card without the sensor is logged as 0 W.
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a frame count is far below 2^53"
+        )]
         let mean = self.gpu_power.iter().sum::<f64>() / self.gpu_power.len() as f64;
         stats.gpu_power_w = (mean > 0.0).then_some(mean);
         Some(stats)
@@ -265,7 +268,10 @@ impl FrameStats {
         sorted.sort_by(f64::total_cmp);
 
         let n = sorted.len();
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a frame count is far below 2^53"
+        )]
         let n_f = n as f64;
         let total_ms: f64 = sorted.iter().sum();
         let mean_ms = total_ms / n_f;
@@ -301,10 +307,11 @@ pub fn percentile(sorted: &[f64], p: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
     }
-    #[allow(
+    #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
-        clippy::cast_sign_loss
+        clippy::cast_sign_loss,
+        reason = "a rank between 1 and the number of frames"
     )]
     let rank = ((p / 100.0) * sorted.len() as f64).ceil() as usize;
     sorted[rank.saturating_sub(1).min(sorted.len() - 1)]
@@ -321,14 +328,18 @@ pub fn low_fps(sorted_ascending: &[f64], fraction: f64) -> f64 {
     if sorted_ascending.is_empty() {
         return 0.0;
     }
-    #[allow(
+    #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
-        clippy::cast_sign_loss
+        clippy::cast_sign_loss,
+        reason = "a fraction of the number of frames"
     )]
     let count = (((sorted_ascending.len() as f64) * fraction).ceil() as usize).max(1);
     let slowest = &sorted_ascending[sorted_ascending.len() - count..];
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a frame count is far below 2^53"
+    )]
     let mean_ms = slowest.iter().sum::<f64>() / slowest.len() as f64;
     if mean_ms > 0.0 { 1000.0 / mean_ms } else { 0.0 }
 }

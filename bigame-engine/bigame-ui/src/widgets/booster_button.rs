@@ -409,7 +409,10 @@ fn wake(area: &gtk4::DrawingArea, art: &std::rc::Rc<std::cell::RefCell<Art>>, ti
     let id = area.add_tick_callback(move |area, clock| {
         let mut a = art.borrow_mut();
         let now = clock.frame_time();
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "microseconds between two frames"
+        )]
         let dt = if a.last_tick == 0 {
             0.0
         } else {

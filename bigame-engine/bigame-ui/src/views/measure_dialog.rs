@@ -68,8 +68,11 @@ pub fn present(parent: &impl IsA<gtk4::Widget>, title: &str, process: &str, comm
     let plan = {
         let (command, process) = (command.to_vec(), process.to_owned());
         let (scene, runs) = (scene.clone(), runs.clone());
-        // The ranges of the rows fit.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "both rows are limited to small whole numbers"
+        )]
         move || MeasurementPlan {
             command: command.clone(),
             process: process.clone(),

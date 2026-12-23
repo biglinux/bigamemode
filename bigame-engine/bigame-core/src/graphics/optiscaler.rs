@@ -748,8 +748,10 @@ pub enum FrameGen {
 }
 
 /// How `OptiScaler` is set up for one game.
-// Independent facts about the GPU and the game, each read on its own.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the GPU and the game, each read on its own"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Options {
     /// DLL slot it loads through (`dxgi.dll`).

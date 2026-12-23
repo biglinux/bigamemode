@@ -460,14 +460,14 @@ impl MissingRuntime {
 /// reading of Turbo's standing.
 fn follow_problems(
     tray_handle: std::rc::Rc<tray::TrayHandle>,
-    error_indicator: &std::sync::Arc<crate::widgets::error_indicator::ErrorIndicator>,
+    error_indicator: &std::rc::Rc<crate::widgets::error_indicator::ErrorIndicator>,
 ) {
     {
-        let error_indicator = std::sync::Arc::clone(error_indicator);
+        let error_indicator = std::rc::Rc::clone(error_indicator);
         crate::standing::subscribe(move |_| {
             let (tray_handle, error_indicator) = (
                 std::rc::Rc::clone(&tray_handle),
-                std::sync::Arc::clone(&error_indicator),
+                std::rc::Rc::clone(&error_indicator),
             );
             glib::spawn_future_local(async move {
                 let missing = gtk4::gio::spawn_blocking(MissingRuntime::read).await;

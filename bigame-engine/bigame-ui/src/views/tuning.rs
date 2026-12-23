@@ -513,7 +513,10 @@ fn report_steam_gamescope(
 // ── Performance (falcond) ───────────────────────────────────────────────────
 
 /// Performance mode, the scheduler and 3D V-Cache, as falcond applies them.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one group of rows, built top to bottom"
+)]
 fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGroup {
     let shared = falcond.shared();
     let group = ui::section(N_("Performance"));
@@ -539,7 +542,6 @@ fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGro
             me.shared().borrow_mut().enable_performance_mode = row.is_active();
             me.save(row);
         });
-        let perf = perf.clone();
         falcond.on_revert(move |c| perf.set_active(c.enable_performance_mode));
     }
 
@@ -668,7 +670,7 @@ struct Display {
 }
 
 impl Display {
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
     fn build(saver: &VideoSaver, m: &Machine) -> Self {
         let video = saver.shared();
         let group = ui::section(N_("Display"));
@@ -758,7 +760,11 @@ impl Display {
             // One step at a time would be one write per step: saved once it rests.
             let row = sharpness_row.row.clone();
             sharpness_row.connect_changed(move |value| {
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "the row is limited to small whole numbers"
+                )]
                 let v = value as u8;
                 saver.shared().borrow_mut().upscaling.gamescope_sharpness = v;
                 saver.save_settled(&row);
@@ -818,7 +824,10 @@ fn show_sharpness(row: &NumberRow, filter: GamescopeFilter) {
 
 /// Wine FSR and vkBasalt, with the conflict against Gamescope's upscaling
 /// resolved in both directions.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one group of rows, built top to bottom"
+)]
 fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::PreferencesGroup {
     let video = saver.shared();
     let group = ui::section(N_("Image quality"));
@@ -942,7 +951,7 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
 
     // Wine FSR switched on while Gamescope upscales: ask.
     {
-        let (saver, quality, quiet) = (Rc::clone(saver), quality.clone(), Rc::clone(&quiet));
+        let (saver, quiet) = (Rc::clone(saver), Rc::clone(&quiet));
         let video = Rc::clone(saver.shared());
         let turn_off = Rc::clone(&turn_off);
         let refresh = Rc::clone(&refresh_legacy);
@@ -986,7 +995,7 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
     // Wine FSR is on: ask. Keeping Wine FSR puts the render size back.
     if let Some((switch, render)) = display.rows.clone() {
         let ask = {
-            let (saver, wine, quiet) = (Rc::clone(saver), wine.clone(), Rc::clone(&quiet));
+            let (saver, quiet) = (Rc::clone(saver), Rc::clone(&quiet));
             let video = Rc::clone(saver.shared());
             let turn_off = Rc::clone(&turn_off);
             let refresh = Rc::clone(&refresh_legacy);
@@ -1082,7 +1091,10 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
 }
 
 /// vkBasalt's switch, its look and its file.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one group of rows, built top to bottom"
+)]
 fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
     use bigame_core::vkbasalt::{self as vkb, Style, StyleState};
     let video = saver.shared();
@@ -1131,13 +1143,9 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
     look.row.add_suffix(&launch::vkbasalt_looks_button());
     group.add(&look.row);
 
-    let shown = cfg
-        .upscaling
-        .vkbasalt_config_path
-        .clone()
-        .unwrap_or_else(|| {
-            vkb::default_config().map_or_else(String::new, |p| p.to_string_lossy().into_owned())
-        });
+    let shown = cfg.upscaling.vkbasalt_config_path.unwrap_or_else(|| {
+        vkb::default_config().map_or_else(String::new, |p| p.to_string_lossy().into_owned())
+    });
     let conf = adw::EntryRow::builder()
         .title(i18n("Configuration file"))
         .text(&shown)
@@ -1153,7 +1161,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
     group.add(missing.widget());
     let quiet = Rc::new(Cell::new(false));
     {
-        let (saver, missing, quiet) = (Rc::clone(saver), missing.clone(), Rc::clone(&quiet));
+        let (saver, quiet) = (Rc::clone(saver), Rc::clone(&quiet));
         // Saved once typing rests: a half-typed path is never written.
         conf.connect_changed(move |row| {
             let text = row.text().to_string();
@@ -1167,7 +1175,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
         });
     }
     {
-        let (switch, conf, quiet) = (switch.clone(), conf.clone(), Rc::clone(&quiet));
+        let (conf, quiet) = (conf.clone(), Rc::clone(&quiet));
         saver.on_revert(move |c| {
             switch.set_active(c.upscaling.vkbasalt_enabled);
             quiet.set(true);
@@ -1183,7 +1191,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
 
     // A look is written to vkBasalt's own file, so that is the file used.
     let point_at_user_file = {
-        let (saver, conf, quiet) = (Rc::clone(saver), conf.clone(), Rc::clone(&quiet));
+        let (saver, quiet) = (Rc::clone(saver), Rc::clone(&quiet));
         Rc::new(move || {
             let file = vkb::user_config();
             let path = file.exists().then(|| file.to_string_lossy().into_owned());
@@ -1334,7 +1342,6 @@ fn build_frame_generation(saver: &VideoSaver, m: &Machine) -> adw::PreferencesGr
                 }
             });
         });
-        let switch = switch.clone();
         saver.on_revert(move |c| switch.set_active(opt::lsfg_general_on(c)));
     }
     let dll_state = Notice::new(Kind::Warning, "", "");
@@ -1469,12 +1476,15 @@ fn add_falcond_rows(group: &adw::PreferencesGroup, falcond: &FalcondSaver) {
         // once the value rests.
         let row = poll_row.row.clone();
         poll_row.connect_changed(move |value| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the row is limited to small whole numbers"
+            )]
             let val = value as u32;
             me.shared().borrow_mut().poll_interval_ms = val;
             me.save_settled(&row);
         });
-        let poll_row = poll_row.clone();
         falcond.on_revert(move |c| poll_row.set_value(f64::from(c.poll_interval_ms)));
     }
     // The set's own name in the list; what it is for, under it.
@@ -1524,7 +1534,10 @@ fn falcond_missing_row(install: &Fix) -> adw::ActionRow {
 
 /// falcond's own settings and the facts for the person who knows what a
 /// scheduler flag is: last, each with its ⓘ.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one group of rows, built top to bottom"
+)]
 fn build_advanced(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGroup {
     let group = ui::section(N_("Advanced"));
     group.set_description(Some(&i18n(
@@ -1549,28 +1562,25 @@ fn build_advanced(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGroup 
         ),
     ));
     group.add(&gov_row);
-    {
-        let row = gov_row.clone();
-        glib::spawn_future_local(async move {
-            let (available, current) = gio::spawn_blocking(|| {
-                let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-                (
-                    read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors"),
-                    read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
-                )
-            })
-            .await
-            .unwrap_or_default();
-            let current = current.trim();
-            row.set_subtitle(&if current.is_empty() {
-                i18n("No cpufreq driver reports a governor")
-            } else {
-                i18n("%c now, set by power-profiles-daemon through the power profile (available: %a)")
-                    .replace("%c", current)
-                    .replace("%a", available.trim())
-            });
+    glib::spawn_future_local(async move {
+        let (available, current) = gio::spawn_blocking(|| {
+            let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+            (
+                read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors"),
+                read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
+            )
+        })
+        .await
+        .unwrap_or_default();
+        let current = current.trim();
+        gov_row.set_subtitle(&if current.is_empty() {
+            i18n("No cpufreq driver reports a governor")
+        } else {
+            i18n("%c now, set by power-profiles-daemon through the power profile (available: %a)")
+                .replace("%c", current)
+                .replace("%a", available.trim())
         });
-    }
+    });
 
     let scx_status = adw::ActionRow::builder()
         .title(i18n("sched-ext availability"))

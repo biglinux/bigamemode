@@ -183,7 +183,7 @@ impl LatencyStats {
             0.0
         } else {
             let total: f64 = samples_ms.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss, reason = "a handful of ping samples")]
             let n = (samples_ms.len() - 1) as f64;
             total / n
         };
@@ -325,7 +325,10 @@ pub fn time_lookup(resolver: IpAddr, domain: &str, timeout: Duration) -> Option<
 
     // A fresh transaction id per query. It also defeats any cached response
     // being mistaken for a fresh one at the socket layer.
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "any 16 bits serve as a query id"
+    )]
     let id = (std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos())) as u16;

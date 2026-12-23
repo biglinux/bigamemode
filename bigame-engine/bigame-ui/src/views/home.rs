@@ -77,7 +77,11 @@ const PING_EVERY: u32 = 5;
 /// changing it runs what the Turbo button and the preset picker run. The
 /// tray reads and changes Turbo through them, never beside them.
 #[must_use]
-#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
+#[expect(
+    clippy::too_many_lines,
+    clippy::needless_pass_by_value,
+    reason = "the page, built top to bottom; its caller hands the callbacks over"
+)]
 pub fn build(
     app: &adw::Application,
     show_report: ShowReport,
@@ -528,14 +532,13 @@ pub fn build(
 
     // ── Live readings ───────────────────────────────────────────────────
     {
-        let card = card.clone();
         let root = home_root.clone();
         // Read once, off the main thread: the CPU model and the GPUs do not
         // change while the application runs, and naming the GPUs reads the
         // PCI database. Until then (and if it fails) the tiles still run.
         let hw: Rc<RefCell<Option<std::sync::Arc<Hardware>>>> = Rc::new(RefCell::new(None));
         {
-            let (hw, machine) = (Rc::clone(&hw), machine.clone());
+            let hw = Rc::clone(&hw);
             glib::spawn_future_local(async move {
                 let Ok(read) = gio::spawn_blocking(|| {
                     let hw = Hardware::detect();
@@ -563,18 +566,19 @@ pub fn build(
             });
         }
         let tick = Cell::new(0u32);
-        let net = net_tile.clone();
         let gpu_busy = Rc::new(Cell::new(false));
-        let tiles = readings.clone();
         let refresh = Refresh {
             update: Box::new(move |n| {
                 // Hidden in simple mode: nothing to read for them.
-                if !tiles.is_visible() {
+                if !readings.is_visible() {
                     card.tick();
                     return;
                 }
                 if let Some(khz) = crate::views::telemetry::read_cpu_khz() {
-                    #[allow(clippy::cast_precision_loss)]
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "a clock rate in kHz is far below 2^53"
+                    )]
                     let ghz = khz as f64 / 1_000_000.0;
                     cpu_tile.set(&format!("{ghz:.1} GHz"), ghz);
                 }
@@ -593,7 +597,7 @@ pub fn build(
                     });
                 }
                 if n % PING_EVERY == 1 {
-                    let net = net.clone();
+                    let net = net_tile.clone();
                     glib::spawn_future_local(async move {
                         let target = crate::settings::load().ping_target;
                         let ms = gio::spawn_blocking(move || {
@@ -941,7 +945,7 @@ fn centred(classes: &[&str]) -> gtk4::Label {
 }
 
 impl InfoCard {
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
     fn new(last_report: Rc<RefCell<Option<Report>>>, show_report: ShowReport) -> Self {
         // The cover in a frame of its size: the picture over it is neither
         // measured nor let out of it, so the art never sizes the card.
@@ -1148,7 +1152,10 @@ impl InfoCard {
     }
 
     // The empty card and the game's, side by side: one reads as the other.
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "every widget of the card follows one state"
+    )]
     fn show(&self, standing: &Standing) {
         let game = standing.game.as_ref();
         let turbo_on = standing.on;
@@ -1559,7 +1566,7 @@ fn gpu_reading(hw: &Hardware, running: Option<&str>) -> Option<(String, f64)> {
     }
     match (s.busy_pct, s.temp_c) {
         (Some(b), _) => Some((format!("{b}%"), f64::from(b))),
-        #[allow(clippy::cast_possible_truncation)]
+        #[expect(clippy::cast_possible_truncation, reason = "a temperature in degrees")]
         (None, Some(t)) => Some((format!("{} °C", t.round() as i64), t)),
         (None, None) => None,
     }

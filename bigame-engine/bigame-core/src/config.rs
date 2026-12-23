@@ -236,9 +236,8 @@ mod tests {
 
     #[test]
     fn read_from_file() {
-        let dir = std::env::temp_dir().join("bigame_test_config");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("config.conf");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.conf");
         let content = r#"
 enable_performance_mode = true
 scx_sched = "lavd"
@@ -255,7 +254,6 @@ poll_interval_ms = 3000
         assert_eq!(cfg.vcache_mode, "freq");
         assert_eq!(cfg.profile_mode, "htpc");
         assert_eq!(cfg.poll_interval_ms, 3000);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

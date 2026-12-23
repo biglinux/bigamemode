@@ -133,9 +133,10 @@ impl Overview {
     }
 
     /// Show a reading.
-    // One pass over the chips, top to bottom; splitting it would scatter
-    // the one place that maps the snapshot to the page.
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over the chips, top to bottom; splitting it would scatter the one place that maps the snapshot to the page"
+    )]
     pub fn show(&self, snap: &Snapshot) {
         let game_name = snap.standing.game.as_ref().map(|g| g.display_name.clone());
         let (icon, title, mut subtitle) = match snap.standing.headline() {

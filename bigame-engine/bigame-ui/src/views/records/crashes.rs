@@ -40,7 +40,7 @@ pub fn group() -> adw::PreferencesGroup {
 
     let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
     let refresh: Rc<dyn Fn()> = {
-        let (group, rows, none) = (group.clone(), Rc::clone(&rows), none.clone());
+        let (group, rows) = (group.clone(), Rc::clone(&rows));
         Rc::new(move || {
             let (group, rows, none) = (group.clone(), Rc::clone(&rows), none.clone());
             glib::spawn_future_local(async move {

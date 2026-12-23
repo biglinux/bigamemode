@@ -194,10 +194,10 @@ pub fn decide(
 }
 
 /// Gamescope display and rendering configuration.
-///
-/// The booleans are independent feature requests rather than a state machine,
-/// so grouping them would add nesting without removing a decision.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "features asked for one by one, not one state"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -424,7 +424,7 @@ mod tests {
             output_height: 1440,
             ..Config::default()
         };
-        assert_eq!(own.clone().with_screen_output(screen).output_width, 2560);
+        assert_eq!(own.with_screen_output(screen).output_width, 2560);
         assert_eq!(Config::default().with_screen_output(None).output_width, 0);
     }
 

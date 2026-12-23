@@ -79,7 +79,11 @@ pub fn chart(scale: Scale, height: i32) -> SparkHandle {
     spark
 }
 
-#[allow(clippy::many_single_char_names, clippy::cast_precision_loss)]
+#[expect(
+    clippy::many_single_char_names,
+    clippy::cast_precision_loss,
+    reason = "coordinates of a small graph; x, y, w and h are its geometry"
+)]
 fn make(scale: Scale) -> SparkHandle {
     let data: SparkData = Arc::new(Mutex::new(VecDeque::with_capacity(MAX_POINTS)));
     let color: ColorOverride = Arc::new(Mutex::new(None));
@@ -115,9 +119,15 @@ fn make(scale: Scale) -> SparkHandle {
         // Resolve RGB: color override → the design's chart colour (Gamer
         // defines one) → accent_color from theme → fallback blue
         let (r, g, b) = col.lock().ok().and_then(|c| *c).unwrap_or_else(|| {
-            #[allow(deprecated)]
+            #[expect(
+                deprecated,
+                reason = "GTK offers no other lookup of a named theme color"
+            )]
             let style = widget.style_context();
-            #[allow(deprecated)]
+            #[expect(
+                deprecated,
+                reason = "GTK offers no other lookup of a named theme color"
+            )]
             style
                 .lookup_color("bgm_chart_color")
                 .or_else(|| style.lookup_color("accent_color"))

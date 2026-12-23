@@ -16,7 +16,6 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use crate::i18n::{error_text, i18n};
 use crate::settings;
@@ -79,19 +78,14 @@ pub fn help_key(page: &str, tab: &str) -> String {
 /// + content area (`AdwViewStack` driven by sidebar selection).
 ///
 /// On narrow screens the split view collapses to show one pane at a time.
-#[allow(clippy::too_many_lines)]
-// The error indicator is shared with the application's status timer, which
-// runs on the GTK main loop. `Arc` rather than `Rc` because the tuple crosses
-// an API boundary; GTK widgets are not `Send`, so this never leaves the main
-// thread in practice.
-#[allow(clippy::arc_with_non_send_sync)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 pub fn build(
     app: &adw::Application,
 ) -> (
     adw::ApplicationWindow,
-    Arc<crate::widgets::error_indicator::ErrorIndicator>,
+    Rc<crate::widgets::error_indicator::ErrorIndicator>,
 ) {
-    let error_indicator = Arc::new(crate::widgets::error_indicator::ErrorIndicator::new());
+    let error_indicator = Rc::new(crate::widgets::error_indicator::ErrorIndicator::new());
     // ── View stack (content driven by sidebar) ───────────────────────
     let view_stack = adw::ViewStack::new();
 
@@ -237,16 +231,13 @@ pub fn build(
     // otherwise press it (seen on the reference desktop: Heroic "reopened"
     // three times by keys meant for The Callisto Protocol). They stay a
     // click, or a Tab, away.
-    {
-        let notices = notices.clone();
-        window.connect_is_active_notify(move |w| {
-            if w.is_active()
-                && gtk4::prelude::GtkWindowExt::focus(w).is_some_and(|f| f.is_ancestor(&notices))
-            {
-                gtk4::prelude::GtkWindowExt::set_focus(w, None::<&gtk4::Widget>);
-            }
-        });
-    }
+    window.connect_is_active_notify(move |w| {
+        if w.is_active()
+            && gtk4::prelude::GtkWindowExt::focus(w).is_some_and(|f| f.is_ancestor(&notices))
+        {
+            gtk4::prelude::GtkWindowExt::set_focus(w, None::<&gtk4::Widget>);
+        }
+    });
 
     // ── Sidebar row selection → switch content + update title ─────────
     {
@@ -307,21 +298,19 @@ pub fn build(
     // ── The sidebar and the title follow the page ─────────────────────
     {
         let stack = view_stack.clone();
-        let title = page_title.clone();
-        let list = sidebar_list.clone();
         let place = Rc::clone(&current_place);
         view_stack.connect_visible_child_name_notify(move |_| {
             let Some(name) = stack.visible_child_name() else {
                 return;
             };
             let mut idx = 0i32;
-            while let Some(row) = list.row_at_index(idx) {
+            while let Some(row) = sidebar_list.row_at_index(idx) {
                 if row.widget_name() == name.as_str() {
                     if !row.is_selected() {
-                        list.select_row(Some(&row));
+                        sidebar_list.select_row(Some(&row));
                     }
                     if let Some(ar) = row.downcast_ref::<adw::ActionRow>() {
-                        title.set_title(&ar.title());
+                        page_title.set_title(&ar.title());
                     }
                     break;
                 }
@@ -354,12 +343,11 @@ pub fn build(
     let go_action = gio::SimpleAction::new("go", Some(glib::VariantTy::STRING));
     {
         let go = Rc::clone(&go);
-        let split = nav_split.clone();
         go_action.connect_activate(move |_, place| {
             if let Some(place) = place.and_then(glib::Variant::get::<String>) {
                 go(&place);
-                if split.is_collapsed() {
-                    split.set_show_content(true);
+                if nav_split.is_collapsed() {
+                    nav_split.set_show_content(true);
                 }
             }
         });
@@ -435,8 +423,6 @@ pub fn build(
     // everything Restore Defaults resets. Games and their files stay.
     let normal_action = gio::SimpleAction::new("back-to-normal", None);
     {
-        let stack = view_stack.clone();
-        let overlay = toast_overlay.clone();
         let win = window.clone();
         let opt = Rc::clone(&optimization);
         let app = app.clone();
@@ -453,8 +439,8 @@ pub fn build(
             dialog.set_default_response(Some("cancel"));
             dialog.set_close_response("cancel");
             let (stack, overlay, opt, app) = (
-                stack.clone(),
-                overlay.clone(),
+                view_stack.clone(),
+                toast_overlay.clone(),
                 Rc::clone(&opt),
                 app.clone(),
             );
@@ -573,7 +559,6 @@ fn show_app_icon(header: &adw::HeaderBar) {
     };
     let apply = {
         let header = header.clone();
-        let image = image.clone();
         move |settings: &gtk4::Settings| {
             let layout = settings.gtk_decoration_layout().unwrap_or_default();
             if layout.is_empty() {

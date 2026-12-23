@@ -66,7 +66,11 @@ fn open_internal(
     });
 }
 
-#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
+#[expect(
+    clippy::too_many_lines,
+    clippy::needless_pass_by_value,
+    reason = "one dialog, built top to bottom; its caller hands the callbacks over"
+)]
 fn open_detected(
     parent: &gtk4::Widget,
     suggested_name: Option<String>,
@@ -76,7 +80,7 @@ fn open_detected(
     game: ui::Game,
 ) {
     let parent_w = parent.clone();
-    let process = suggested_name.clone().unwrap_or_default();
+    let process = suggested_name.unwrap_or_default();
     let draft = GameOptimization::new(&process);
     let fields = Rc::new(GameFields::build(&draft, m, &game, false));
     let draft = Rc::new(RefCell::new(draft));
@@ -274,7 +278,7 @@ fn open_detected(
     let current = Rc::new(std::cell::Cell::new(0usize));
     let show = {
         let (stack, steps, dots) = (stack.clone(), Rc::clone(&steps), Rc::clone(&dots));
-        let (back_btn, next_btn, progress) = (back_btn.clone(), next_btn.clone(), progress.clone());
+        let (back_btn, next_btn) = (back_btn.clone(), next_btn.clone());
         let (summary_box, fields, draft, name_entry) = (
             summary_box.clone(),
             Rc::clone(&fields),

@@ -71,8 +71,10 @@ pub struct GameLaunch {
 /// Proton flavour.
 pub const FSR4_OFF: [(&str, &str); 2] = [("FSR4_UPGRADE", "0"), ("PROTON_FSR4_UPGRADE", "0")];
 
-// serde's `skip_serializing_if` passes a reference.
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes a reference"
+)]
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }

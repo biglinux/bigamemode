@@ -1114,7 +1114,7 @@ mod tests {
         let native = user("/home/u/.local/share/Steam/userdata/1/config/localconfig.vdf");
         assert!(flatpak.flatpak() && !native.flatpak());
         assert!(any_flatpak(&[native.clone(), flatpak.clone()]));
-        assert!(!only_flatpak(&[native.clone(), flatpak.clone()]));
+        assert!(!only_flatpak(&[native, flatpak.clone()]));
         assert!(only_flatpak(std::slice::from_ref(&flatpak)));
         assert!(!only_flatpak(&[]));
         assert_eq!(
