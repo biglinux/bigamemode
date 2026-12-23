@@ -999,7 +999,7 @@ fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> Game
                     .map_or(ProxyOwner::Unknown, |b| identify_owner(&b)),
             };
             proxies.push(Proxy {
-                slot: name.clone(),
+                slot: name,
                 path: rel.clone(),
                 owner,
                 version: block.as_deref().and_then(pe::file_version),

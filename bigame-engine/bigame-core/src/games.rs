@@ -2330,9 +2330,7 @@ pub fn lutris_games(roots: &[LutrisRoot]) -> Vec<DetectedGame> {
                 launch_file: Some(launch_file),
                 icon: None,
                 launch_command,
-                launcher: Some(LauncherRef::Lutris {
-                    config_file: path.clone(),
-                }),
+                launcher: Some(LauncherRef::Lutris { config_file: path }),
             });
         }
     }
