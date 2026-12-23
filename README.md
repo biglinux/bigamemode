@@ -815,8 +815,8 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings -A clippy::
 | `bigame-daemon` | the root helper on D-Bus, authorised by Polkit |
 | `xtask` | development tasks; not installed |
 
-- `-A clippy::assert_is_empty` needs Clippy 1.99 or newer, where that lint
-  exists; with an older one, leave it out.
+- The Clippy command needs Clippy 1.99 or newer: older ones do not know every
+  lint it names.
 - Without the package installed the interface runs, but what needs root
   (profiles, Turbo, falcond's configuration) is unavailable.
 - `cargo xtask` lists the development tasks, all in Rust: the translation

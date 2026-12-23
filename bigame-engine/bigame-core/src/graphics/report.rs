@@ -434,7 +434,10 @@ impl Report {
 /// One linear ladder of evidence, strongest first; splitting it would hide
 /// the order, which is the point.
 #[must_use]
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one piece of evidence after another, strongest first"
+)]
 pub fn api_evidence(scan: &GameScan, running: Option<Graphics>) -> ApiEvidence {
     let mut evidence = Vec::new();
     let translation = match running {

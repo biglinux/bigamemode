@@ -60,7 +60,10 @@ pub fn snapshot() -> Vec<Proc> {
 /// `status`'s `Uid:` line was read for; the `stat` of the directory costs
 /// no open and no parse, for the hundreds of processes that are not the
 /// user's.
-#[allow(clippy::similar_names)]
+#[expect(
+    clippy::similar_names,
+    reason = "pid and ppid are what /proc calls them"
+)]
 fn snapshot_in(root: &Path) -> Vec<Proc> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: getuid cannot fail and has no side effects.
@@ -1427,9 +1430,10 @@ fn submits_gpu_work(root: &Path, pid: u32) -> bool {
 /// vkBasalt, lsfg-vk), frame generation only when lsfg-vk is mapped *and*
 /// has an entry for the game, Gamescope only when it is in the game's
 /// process tree, a scheduler only when the kernel reports one loaded.
-// Independent facts read one by one; grouping them to please the lint would
-// only add indirection.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts read one by one; grouping them to please the lint would only add indirection"
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InGame {
     /// `MangoHud`'s layer or preload library is in the game.
@@ -1649,9 +1653,16 @@ pub fn running_for(pid: u32) -> Option<u64> {
     if hz <= 0 {
         return None;
     }
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "clock ticks since boot are far below 2^53"
+    )]
     let started = start_ticks as f64 / hz as f64;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the age of a process in seconds, never negative"
+    )]
     Some((uptime - started).max(0.0) as u64)
 }
 
@@ -1743,9 +1754,11 @@ fn matching_profile_in(
 }
 
 #[cfg(test)]
-// PIDs are copied verbatim from a real process list; pid and ppid are the
-// /proc names.
-#[allow(clippy::unreadable_literal, clippy::similar_names)]
+#[expect(
+    clippy::unreadable_literal,
+    clippy::similar_names,
+    reason = "values as /proc prints them; pid and ppid are its names"
+)]
 mod tests {
     use super::*;
 

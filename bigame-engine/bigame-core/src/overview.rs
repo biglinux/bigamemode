@@ -179,9 +179,10 @@ pub struct Lsfg {
 }
 
 /// What Details shows, read once.
-// Independent facts about the machine, each read from its own source; a
-// state machine would hide that they can disagree, which is the point.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the machine, each read from its own source; a state machine would hide that they can disagree, which is the point"
+)]
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     /// Turbo, falcond and the running game.
@@ -760,7 +761,7 @@ mod tests {
             frame_generation: None,
         };
         let mut s = Snapshot {
-            ai_graphics: Some(active.clone()),
+            ai_graphics: Some(active),
             wine_fsr_in_game: Some(true),
             ..Snapshot::default()
         };

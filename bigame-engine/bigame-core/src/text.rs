@@ -16,7 +16,10 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 
 /// Mark a string for translation without translating it here.
-#[allow(non_snake_case)]
+#[expect(
+    non_snake_case,
+    reason = "gettext's name for a string translated later"
+)]
 #[must_use]
 pub const fn N_(s: &'static str) -> &'static str {
     s

@@ -33,8 +33,10 @@ use crate::widgets::status::Chip;
 // ── The machine ─────────────────────────────────────────────────────────────
 
 /// What the machine has, read once for a page: file reads, no process.
-// Independent facts about the machine.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the machine"
+)]
 #[derive(Debug, Clone)]
 pub struct Machine {
     /// falcond's general configuration.
@@ -72,7 +74,7 @@ impl Machine {
             video: bigame_core::video_config::load(),
             schedulers: bigame_core::sched::detect_installed(),
             sched: caps.switchable(),
-            sched_installed: caps.installed.clone(),
+            sched_installed: caps.installed,
             vcache: bigame_core::vcache::is_available(),
             gamescope: bigame_core::capabilities::which("gamescope").is_some(),
             lsfg: bigame_core::fg::layer_installed(),
@@ -585,7 +587,7 @@ pub fn vcache_items(scope: Scope<'_>) -> Vec<(String, String)> {
 /// What a profile holds, as label/value lines: the wizard's review and
 /// anything else that summarises a profile. Unavailable features say so
 /// rather than disappearing.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one summary row per setting")]
 #[must_use]
 pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
     use bigame_core::gamescope::Mode;

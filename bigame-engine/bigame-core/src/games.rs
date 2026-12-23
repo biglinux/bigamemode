@@ -3983,9 +3983,10 @@ mod tests {
     }
 
     #[test]
-    // One library of real layouts, read in one scan; split up, each half
-    // would test less.
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one library of real layouts, read in one scan; split up, each half would test less"
+    )]
     fn steams_launch_configuration_names_the_game_and_its_type_filters_tools() {
         use appinfo::tests::{Kv, Writer};
         let home = tempdir("steam-appinfo");

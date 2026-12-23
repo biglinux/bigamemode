@@ -267,7 +267,10 @@ pub fn process_age(pid: u32) -> Option<Duration> {
         .next()?
         .parse()
         .ok()?;
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "clock ticks since boot are far below 2^53"
+    )]
     let started = start_ticks as f64 / hz as f64;
     Some(Duration::from_secs_f64((uptime - started).max(0.0)))
 }

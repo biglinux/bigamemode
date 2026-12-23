@@ -122,7 +122,10 @@ fn read_amdgpu(device: &Path, hwmon: Option<&Path>, s: &mut GpuSample) {
     if let Some(h) = hwmon {
         s.clock_mhz =
             read_u64(&h.join("freq1_input")).and_then(|hz| u32::try_from(hz / 1_000_000).ok());
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "sensor readings are far below 2^53"
+        )]
         {
             s.temp_c = read_u64(&h.join("temp1_input")).map(|m| m as f64 / 1000.0);
             s.power_w = read_u64(&h.join("power1_average"))
@@ -213,11 +216,6 @@ mod nvml {
         pstate: unsafe extern "C" fn(Device, *mut c_uint) -> Ret,
         reasons: unsafe extern "C" fn(Device, *mut c_ulonglong) -> Ret,
     }
-
-    // The function pointers are process-global symbols of a thread-safe
-    // library; sharing them between threads is what NVML documents.
-    unsafe impl Send for Api {}
-    unsafe impl Sync for Api {}
 
     /// How long a failed load or initialisation is remembered before NVML
     /// is tried again: the driver may have been loading, or just installed.
@@ -354,7 +352,10 @@ mod nvml {
     /// `nvmlPstates_t` uses 32 for "unknown".
     const PSTATE_UNKNOWN: c_uint = 32;
 
-    #[allow(clippy::many_single_char_names)] // out-values of a C API, read once each
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "out-values of a C API, read once each"
+    )]
     pub(super) fn read(bus_id: &str, s: &mut GpuSample) {
         let Some(api) = api() else { return };
         let Ok(bus) = CString::new(bus_id) else {
@@ -365,7 +366,7 @@ mod nvml {
         if unsafe { (api.by_pci)(bus.as_ptr(), &raw mut dev) } != SUCCESS {
             return;
         }
-        // SAFETY (every call below): `dev` is a handle NVML just returned and
+        // SAFETY: for every call below, `dev` is a handle NVML just returned and
         // each out-pointer is a live local of the type nvml.h specifies.
         unsafe {
             let mut v: c_uint = 0;
@@ -385,7 +386,10 @@ mod nvml {
             }
             let mut m2 = MemoryV2 {
                 // NVML_STRUCT_VERSION(Memory, 2)
-                #[allow(clippy::cast_possible_truncation)]
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "the size of a struct of a few words"
+                )]
                 version: (std::mem::size_of::<MemoryV2>() as c_uint) | (2 << 24),
                 ..MemoryV2::default()
             };

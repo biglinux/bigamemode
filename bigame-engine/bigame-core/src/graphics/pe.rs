@@ -431,8 +431,10 @@ pub fn file_version(bytes: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
-// Test images are a few hundred bytes; no offset in them can truncate.
-#[allow(clippy::cast_possible_truncation)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "test images are a few hundred bytes; no offset in them can truncate"
+)]
 pub(crate) mod fixture {
     //! A tiny PE32+ image builder, so the parser is tested against bytes whose
     //! every field is known, not against whatever DLLs a machine happens to have.
@@ -551,7 +553,7 @@ mod tests {
         for cut in [0x40, 0x84, 0x90, 0x100, 0x200, 0x3ff, 0x410] {
             let _ = parse(&img[..cut.min(img.len())]);
         }
-        let mut bad_magic = img.clone();
+        let mut bad_magic = img;
         bad_magic[0x80 + 24] = 0x33;
         assert_eq!(parse(&bad_magic), Err(PeError::UnknownFormat));
     }

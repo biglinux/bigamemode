@@ -158,8 +158,10 @@ fn step_row(n: u32, text: &str) -> gtk4::Box {
 }
 
 /// The help for a page.
-// One entry per page; splitting the table would only scatter it.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one entry per page; splitting the table would only scatter it"
+)]
 fn content(tab: &str) -> Help {
     match tab {
         "home" => Help {

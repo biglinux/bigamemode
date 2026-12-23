@@ -119,7 +119,7 @@ pub mod service {
     #[zbus::interface(name = "com.biglinux.BiGameMode.Falcond")]
     impl FalcondIface {
         /// Return current falcond status (raw key-value text).
-        #[allow(clippy::unused_self)] // zbus interface methods require &self
+        #[expect(clippy::unused_self, reason = "zbus interface methods take &self")]
         fn get_status(&self) -> String {
             crate::status::Published::newest()
                 .map(|p| p.text)
@@ -155,9 +155,9 @@ pub mod service {
             let Ok(iface) = iface_ref else {
                 continue;
             };
-            FalcondIface::status_changed(iface.signal_emitter(), &content)
-                .await
-                .ok();
+            if let Err(e) = FalcondIface::status_changed(iface.signal_emitter(), &content).await {
+                tracing::debug!("falcond status not announced on the session bus: {e}");
+            }
         }
     }
 
@@ -166,7 +166,7 @@ pub mod service {
     /// Non-blocking: returns immediately. The service runs for the process lifetime.
     /// Silently exits if the session bus is unavailable (headless/tty environments).
     pub fn start() {
-        std::thread::Builder::new()
+        let service = std::thread::Builder::new()
             .name("bigame-dbus-service".into())
             .spawn(|| {
                 // One status-file rebroadcast needs no worker pool: a
@@ -187,7 +187,9 @@ pub mod service {
                         tracing::debug!("falcond D-Bus status service exited: {e}");
                     }
                 });
-            })
-            .ok(); // silently ignore thread spawn failure
+            });
+        if let Err(e) = service {
+            tracing::error!("D-Bus service: failed to start its thread: {e}");
+        }
     }
 }

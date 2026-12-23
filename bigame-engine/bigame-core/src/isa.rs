@@ -12,7 +12,10 @@
 
 /// The extensions that decide which x86-64 level a processor reaches.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, not one state"
+)]
 pub struct CpuIsa {
     /// The x86-64 baseline itself.
     pub sse2: bool,

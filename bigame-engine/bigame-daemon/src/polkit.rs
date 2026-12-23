@@ -38,7 +38,6 @@ pub mod actions {
 )]
 trait Authority {
     #[zbus(name = "CheckAuthorization")]
-    #[allow(clippy::type_complexity)]
     fn check_authorization(
         &self,
         subject: &(&str, HashMap<&str, OwnedValue>),

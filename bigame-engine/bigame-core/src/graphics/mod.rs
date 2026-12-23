@@ -358,8 +358,10 @@ pub enum ChoiceState {
 }
 
 /// The facts [`choice_state`] reads, so the rule can be tested alone.
-// Independent facts about one analysis, read in one place.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one analysis, read in one place"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ChoiceFacts {
     blocked: bool,
@@ -1275,7 +1277,7 @@ fn update_in(
     let carry = user_ini_edits(staged.as_deref(), &removed);
     match apply_release(state, target, o, &new_cached, &exe_dir, &carry) {
         Ok(mut m) => {
-            m.previous = Some(old.source.clone());
+            m.previous = Some(old.source);
             m.save(state)?;
             tracing::info!(target: "graphics", game = %target.process, version = %to.version,
                 "OptiScaler updated; the previous version is kept to go back to");

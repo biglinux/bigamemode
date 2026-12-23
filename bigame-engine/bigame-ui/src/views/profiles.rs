@@ -247,7 +247,7 @@ impl LibraryView {
 }
 
 /// Build the profile list page.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
     let page = crate::widgets::layout::Page::new();
 
@@ -467,7 +467,7 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
             linux_filter.clone(),
             anticheat_filter.clone(),
             sort.clone(),
-            second.clone(),
+            second,
         );
         let first = std::cell::Cell::new(true);
         crate::settings::follow_advanced(move |on| {
@@ -852,7 +852,7 @@ fn build_editor(
 /// The rows are `widgets::game_fields`', the same the wizard shows one per
 /// step, over the same `GameOptimization`; Save writes each part to its
 /// owner and says which part did not take.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 fn editor(
     g: GameOptimization,
     card: Option<&game_card::Entry>,
@@ -1914,9 +1914,10 @@ pub(crate) fn source_label(source: bigame_core::games::Source) -> String {
 }
 
 /// Overflow menu for one card.
-// One action per entry, built where the menu is; splitting them would
-// separate an item from what it does.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one action per entry, built where the menu is; splitting them would separate an item from what it does"
+)]
 fn show_card_menu(
     entry: &game_card::Entry,
     anchor: &gtk4::Widget,
@@ -2059,7 +2060,6 @@ fn show_card_menu(
         let delete = gio::SimpleAction::new("delete", None);
         let entry = entry.clone();
         let anchor_ref = anchor.clone();
-        let rescan = rescan.clone();
         delete.connect_activate(move |_, _| {
             let dialog = adw::AlertDialog::new(
                 Some(&i18n("Delete this profile?")),

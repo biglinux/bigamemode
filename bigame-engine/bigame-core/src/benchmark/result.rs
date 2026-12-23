@@ -57,7 +57,7 @@ impl ArmSummary {
             return None;
         }
         let n = runs.len();
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss, reason = "a handful of runs")]
         let count = n as f64;
         let mean = runs.iter().sum::<f64>() / count;
 
@@ -256,7 +256,7 @@ impl Comparison {
 
 /// Standard error of the difference of two means.
 fn standard_error(a: &ArmSummary, b: &ArmSummary) -> f64 {
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss, reason = "a handful of runs")]
     let (na, nb) = (a.runs.len() as f64, b.runs.len() as f64);
     (a.stddev.powi(2) / na + b.stddev.powi(2) / nb).sqrt()
 }
@@ -288,7 +288,7 @@ fn welch_t(a: &ArmSummary, b: &ArmSummary) -> f64 {
 
 /// Welch–Satterthwaite degrees of freedom.
 fn welch_df(a: &ArmSummary, b: &ArmSummary) -> f64 {
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss, reason = "a handful of runs")]
     let (na, nb) = (a.runs.len() as f64, b.runs.len() as f64);
     let (va, vb) = (a.stddev.powi(2) / na, b.stddev.powi(2) / nb);
     let denominator = va.powi(2) / (na - 1.0) + vb.powi(2) / (nb - 1.0);

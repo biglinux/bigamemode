@@ -71,7 +71,7 @@ const STAGES: &[(&str, &str, &str)] = &[
 impl Pipeline {
     /// Build the group.
     #[must_use]
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
     pub fn new(hw: &bigame_core::hardware::Hardware) -> Self {
         let header = adw::PreferencesGroup::new();
         header.set_title(&i18n("Video pipeline"));
@@ -237,7 +237,7 @@ impl Pipeline {
     }
 
     /// Show a reading.
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "every row follows one snapshot")]
     pub fn show(&self, snap: &Snapshot) {
         *self.last.borrow_mut() = Some(snap.clone());
         let game = snap.standing.game.is_some();

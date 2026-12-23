@@ -298,7 +298,7 @@ mod tests {
         // A vkBasalt installed for this user only, beside the copy: copied,
         // and the copy is never taken for a vkBasalt of its own.
         std::fs::write(user.join("vkBasalt.json"), SYSTEM).unwrap();
-        let sources = [system.clone(), user.clone()];
+        let sources = [system, user.clone()];
         sync_in(&user, &sources, true).unwrap();
         assert_eq!(ours(&user), [user.join("bigame-mode-vkBasalt.json")]);
         sync_in(&user, &sources, true).unwrap();

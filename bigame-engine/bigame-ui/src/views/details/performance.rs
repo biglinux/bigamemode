@@ -82,7 +82,7 @@ impl Performance {
     }
 
     /// Show a reading.
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "every row follows one snapshot")]
     pub fn show(&self, snap: &Snapshot) {
         let game = snap.standing.game.is_some();
         let yes = i18n("Yes");

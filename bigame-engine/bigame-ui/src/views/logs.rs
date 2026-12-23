@@ -90,7 +90,7 @@ struct State {
 
 /// Build the Logs page.
 #[must_use]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 pub fn build() -> gtk4::Widget {
     let page = layout::Page::new();
     page.intro(&i18n(
@@ -291,15 +291,12 @@ pub fn build() -> gtk4::Widget {
         let load = Rc::clone(&load);
         refresh.connect_clicked(move |_| load());
     }
-    {
-        let view = view.clone();
-        copy.connect_clicked(move |b| {
-            let buffer = view.buffer();
-            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-            b.clipboard().set_text(&text);
-            crate::widgets::toast::show(b, &i18n("Copied"));
-        });
-    }
+    copy.connect_clicked(move |b| {
+        let buffer = view.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        b.clipboard().set_text(&text);
+        crate::widgets::toast::show(b, &i18n("Copied"));
+    });
     {
         let state = Rc::clone(&state);
         export.connect_clicked(move |b| export_to_file(b, &state.borrow()));
@@ -318,7 +315,6 @@ pub fn build() -> gtk4::Widget {
     }
     {
         let load = Rc::clone(&load);
-        let scroll = scroll.clone();
         glib::spawn_future_local(async move {
             loop {
                 crate::views::details::in_view(&scroll).await;

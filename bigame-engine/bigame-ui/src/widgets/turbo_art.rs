@@ -79,7 +79,11 @@ fn spectrum(x: f64, tint: Tint) -> Rgb {
     }
     let stops = [CYAN, BLUE, PURPLE, MAGENTA, CYAN];
     let x = x.rem_euclid(1.0) * 4.0;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "one of the four stretches between the color stops"
+    )]
     let i = (x.floor() as usize).min(3);
     mix(stops[i], stops[i + 1], x - x.floor())
 }
@@ -93,7 +97,7 @@ fn smooth(edge0: f64, edge1: f64, x: f64) -> f64 {
 pub fn draw(cr: &cairo::Context, size: f64, look: Look) {
     let c = size / 2.0;
     let r = size * 0.40;
-    cr.save().ok();
+    let _ = cr.save();
     cr.translate(c, c);
     halo(cr, r, look);
     body(cr, r, look);
@@ -101,7 +105,7 @@ pub fn draw(cr: &cairo::Context, size: f64, look: Look) {
     glass(cr, r);
     rim(cr, r, look);
     symbol(cr, r, look);
-    cr.restore().ok();
+    let _ = cr.restore();
 }
 
 /// The glow round the disc while it is on: one smooth ring in the colour
@@ -161,7 +165,7 @@ fn liquid(cr: &cairo::Context, r: f64, look: Look) {
             + sway * ((x / r) * 3.1 + t * 2.3).sin()
             + sway * 0.5 * ((x / r) * 5.7 - t * 1.7).sin()
     };
-    cr.save().ok();
+    let _ = cr.save();
     cr.arc(0.0, 0.0, r - 0.5, 0.0, TAU);
     cr.clip();
     // The body of the liquid: the spectrum, drifting, darkened towards the
@@ -208,25 +212,25 @@ fn liquid(cr: &cairo::Context, r: f64, look: Look) {
         cr.arc(0.0, 0.0, r, 0.0, TAU);
         let _ = cr.fill();
     }
-    cr.restore().ok();
+    let _ = cr.restore();
 }
 
 /// A glass highlight across the top of the disc.
 fn glass(cr: &cairo::Context, r: f64) {
-    cr.save().ok();
+    let _ = cr.save();
     cr.arc(0.0, 0.0, r - 0.5, 0.0, TAU);
     cr.clip();
     let g = cairo::LinearGradient::new(0.0, -r, 0.0, -r * 0.1);
     g.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.14);
     g.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
     let _ = cr.set_source(&g);
-    cr.save().ok();
+    let _ = cr.save();
     cr.translate(0.0, -r * 0.55);
     cr.scale(1.0, 0.5);
     cr.arc(0.0, 0.0, r * 0.85, 0.0, TAU);
-    cr.restore().ok();
+    let _ = cr.restore();
     let _ = cr.fill();
-    cr.restore().ok();
+    let _ = cr.restore();
 }
 
 /// The rim: thin and cold off; a swirling spectrum on, lit clockwise from

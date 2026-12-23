@@ -171,8 +171,10 @@ impl Db<'_> {
                 for i in 0..cells {
                     let mut at = usize::from(be16(page, header + 8 + 2 * i)?);
                     let size = varint(page, &mut at)?;
-                    // Two's complement, as SQLite stores it.
-                    #[allow(clippy::cast_possible_wrap)]
+                    #[expect(
+                        clippy::cast_possible_wrap,
+                        reason = "Two's complement, as SQLite stores it"
+                    )]
                     let rowid = varint(page, &mut at)? as i64;
                     let payload =
                         self.payload(page, at, usize::try_from(size).map_err(|_| "payload size")?)?;
