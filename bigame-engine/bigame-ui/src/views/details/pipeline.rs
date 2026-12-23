@@ -672,9 +672,8 @@ impl Pipeline {
                     .tooltip_text(i18n("Open"))
                     .css_classes(["flat"])
                     .build();
-                let t = target.clone();
                 open.connect_clicked(move |b| {
-                    crate::views::ai_graphics::open(b, t.clone(), None);
+                    crate::views::ai_graphics::open(b, target.clone(), None);
                 });
                 row.add_suffix(&open);
                 row.set_activatable_widget(Some(&open));
