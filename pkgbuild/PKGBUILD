@@ -150,11 +150,11 @@ build() {
         -o locale/merged/com.biglinux.BiGameMode.metainfo.xml
     msgfmt --xml -d locale --template=data/com.biglinux.BiGameMode.policy \
         -o locale/merged/com.biglinux.BiGameMode.policy
-    # msgfmt tags a translation with a BCP 47 name (pt-BR). polkit looks one
-    # up by the POSIX locale name (pt_BR), then by the language alone (pt),
-    # and never matches pt-BR: asked for pt_BR, polkit 127 served another
+    # msgfmt tags a translation with a BCP 47 name (pt-BR, zh-Hant-TW). polkit
+    # looks one up by the POSIX locale name (pt_BR), then by the language alone
+    # (pt), and never matches pt-BR: asked for pt_BR, polkit 127 served another
     # policy's pt text over its pt-BR one. Back to the POSIX form.
-    sed -E -i 's/xml:lang="([a-z]{2,3})-([A-Z]{2})"/xml:lang="\1_\2"/g' \
+    sed -E -i 's/xml:lang="([a-z]{2,3})(-[A-Z][a-z]{3})?-([A-Z]{2})"/xml:lang="\1_\3"/g' \
         locale/merged/com.biglinux.BiGameMode.policy
 }
 
