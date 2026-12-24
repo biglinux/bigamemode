@@ -593,7 +593,11 @@ pub fn falcond_dirs_check(dirs: &[&Path]) -> Option<Check> {
         })
         .map(|d| d.display().to_string())
         .collect();
-    let first = open.first()?;
+    if open.is_empty() {
+        return None;
+    }
+    let quoted: Vec<String> = open.iter().map(|d| format!("'{d}'")).collect();
+    let quoted = quoted.join(" ");
     Some(check(
         N_("falcond's files"),
         Status::Warning,
@@ -604,7 +608,7 @@ pub fn falcond_dirs_check(dirs: &[&Path]) -> Option<Check> {
             [open.join(", ")],
         ),
         cmd(format!(
-            "sudo chown root:root '{first}' && sudo chmod 755 '{first}'"
+            "sudo chown root:root {quoted} && sudo chmod 755 {quoted}"
         )),
     ))
 }
@@ -1368,11 +1372,13 @@ mod tests {
     fn a_falcond_directory_writable_without_root_is_named() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = std::env::temp_dir().join(format!("bgm-fdirs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let inner = dir.join("user");
+        std::fs::create_dir_all(&inner).unwrap();
         // Owned by this (non-root) user: writable without the password.
-        let c = falcond_dirs_check(&[&dir]).unwrap();
+        let c = falcond_dirs_check(&[&dir, &inner]).unwrap();
         assert_eq!(c.status, Status::Warning);
-        assert!(c.fix.unwrap().english().contains("chmod 755"));
+        let both = format!("chmod 755 '{}' '{}'", dir.display(), inner.display());
+        assert!(c.fix.unwrap().english().contains(&both));
         // A root-owned 0755 directory is fine; a missing one is not checked.
         assert!(falcond_dirs_check(&[Path::new("/usr"), &dir.join("absent")]).is_none());
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
