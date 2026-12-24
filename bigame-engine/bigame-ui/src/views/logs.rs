@@ -152,6 +152,7 @@ pub fn build() -> gtk4::Widget {
             .css_classes(["compact"])
             .visible(false)
             .build(),
+        take: gtk4::Box::builder().spacing(6).sensitive(false).build(),
     });
     let glance = layout::row_box();
     for (card, _) in [&summary.shown, &summary.errors, &summary.warnings] {
@@ -214,8 +215,9 @@ pub fn build() -> gtk4::Widget {
     bar.append(&search);
     bar.append(&live);
     bar.append(&refresh);
-    bar.append(&copy);
-    bar.append(&export);
+    summary.take.append(&copy);
+    summary.take.append(&export);
+    bar.append(&summary.take);
     bar.set_margin_top(6);
     group.append(&bar);
 
@@ -395,6 +397,8 @@ struct Summary {
     problem: adw::Banner,
     /// In place of the list.
     empty: adw::StatusPage,
+    /// The buttons that take what the list shows.
+    take: gtk4::Box,
 }
 
 impl Summary {
@@ -448,6 +452,7 @@ impl Summary {
         );
         self.problem.set_revealed(reason.is_some() && !nothing_read);
         self.empty.set_visible(shown == 0);
+        self.take.set_sensitive(shown > 0);
     }
 }
 
