@@ -10,7 +10,7 @@ use bigame_core::health::Fix;
 use bigame_core::overview::{RequestedBy, Snapshot, State};
 use bigame_core::standing::{AppliedProfile, Service};
 
-use crate::i18n::{i18n, ni18n, tr};
+use crate::i18n::{i18n, tr};
 use crate::widgets::status::{Body, StatusRow};
 
 /// The performance group.
@@ -402,7 +402,5 @@ impl Performance {
         };
         self.vcache.set_state(vc_state, None, &line);
         self.vcache.set_body(body.build());
-
-        let _ = ni18n; // the plural helper is used by other groups of the page
     }
 }
