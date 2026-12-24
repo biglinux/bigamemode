@@ -439,10 +439,6 @@ msgstr "%s — 주 화면"
 msgid "%s → %s"
 msgstr "%s → %s"
 
-#: bigame-engine/bigame-core/src/turbo.rs:784
-msgid "%s → %s: the handheld profiles run games in power-saving mode, and this machine is not a handheld"
-msgstr "%s → %s: 휴대용 기기 프로필은 게임을 절전 모드로 실행하는데, 이 컴퓨터는 휴대용 기기가 아닙니다"
-
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:188
 msgid "%s% of one CPU"
 msgstr "CPU 1개 기준 %s%"
@@ -1274,6 +1270,10 @@ msgstr "Big Game Mode는 창을 닫을 때처럼 종료를 요청합니다(SIGTE
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode는 이 게임을 시작할 수 없으며, 이 게임의 런처는 Big Game Mode에서 실행 설정을 받지 않습니다. 조정의 Wine FSR은 세션 환경에서 받지만, Steam 또는 Big Game Mode가 시작하는 게임에만 적용되는 vkBasalt는 받지 않습니다."
 
+#: bigame-ui/src/views/logs.rs
+msgid "Big Game Mode failed while reading it"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/mod.rs:267
 #: bigame-engine/bigame-core/src/graphics/transaction.rs:798
 msgid "Big Game Mode has installed nothing in %s"
@@ -1561,10 +1561,6 @@ msgstr "업스케일러와 프레임 생성을 직접 선택합니다."
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
 msgstr "게임이 무엇을 우선할지 선택하세요: 같은 카드의 전원 버튼 아래에 있는 세 가지 프리셋 중 하나입니다."
-
-#: bigame-engine/bigame-ui/src/views/home.rs:761
-msgid "Choosing falcond's profile set"
-msgstr "falcond 프로필 세트 선택 중"
 
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
 msgid "Chosen for this game, but not installed."
@@ -2326,6 +2322,10 @@ msgstr "모든 게임의 그래픽을 한 번에 복원할 수 있으며, OptiSc
 #: bigame-engine/bigame-ui/src/views/settings.rs:535
 msgid "Every game's graphics were restored"
 msgstr "모든 게임의 그래픽이 복원되었습니다"
+
+#: bigame-engine/bigame-ui/src/window.rs:394
+msgid "Every setting shown in Tuning goes back to its default. The files that change are copied first to %s."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:830
 msgid "Everything a supporter needs about this machine. Your username, home directory, hostname and public network addresses are removed as the report is built."
@@ -3251,6 +3251,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:920
 msgid "In Heroic's Flatpak, vkBasalt reads its own file inside Heroic's folder, not the look chosen in Tuning: without one it uses its own sharpening (CAS)."
 msgstr "Heroic의 Flatpak에서는 vkBasalt가 조정에서 선택한 스타일이 아니라 Heroic 폴더 안의 자체 파일을 읽습니다. 파일이 없으면 자체 샤프닝(CAS)을 사용합니다."
+
+#: bigame-engine/bigame-core/src/health.rs:970
+msgid "In Optimization, open Tuning (shown in advanced mode) and choose Desktop as the profile set"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:393
 msgid "In advanced mode, Tuning holds the general configuration and Details shows what a running game really got."
@@ -5585,10 +5589,6 @@ msgstr "필요한 패키지를 시스템에서 찾을 수 없습니다"
 msgid "Rescan game library"
 msgstr "게임 라이브러리 다시 검색"
 
-#: bigame-engine/bigame-ui/src/window.rs:405
-msgid "Reset all Tuning and Gamescope settings to recommended defaults. This cannot be undone."
-msgstr "모든 조정 및 Gamescope 설정을 권장 기본값으로 초기화합니다. 이 작업은 되돌릴 수 없습니다."
-
 #: bigame-engine/bigame-core/src/health.rs:1141
 #: bigame-engine/bigame-core/src/health.rs:1151
 msgid "Resizable BAR"
@@ -7028,9 +7028,9 @@ msgstr "Turbo 꺼짐"
 msgid "Turbo turns falcond's service on and off. The first time it did, it recorded whether falcond was enabled and running. Handing back restores exactly that and leaves falcond alone. Taking control back records falcond's state as it is then — so a later hand-back restores that — and makes it follow Turbo again: kept running and enabled if it runs, kept stopped and disabled if it does not. Switching Turbo on or off also takes control back."
 msgstr "Turbo는 falcond 서비스를 켜고 끕니다. 처음 그렇게 했을 때 falcond가 활성화되어 실행 중이었는지를 기록했습니다. 되돌려주기는 정확히 그 상태를 복원하고 이후 falcond를 건드리지 않습니다. 제어권 되찾기는 그 시점의 falcond 상태를 기록하고(그래서 나중에 되돌려주면 그 상태가 복원됩니다) 다시 Turbo를 따르게 합니다: 실행 중이면 실행 및 활성 상태를 유지하고, 그렇지 않으면 중지 및 비활성 상태를 유지합니다. Turbo를 켜거나 꺼도 제어권을 되찾습니다."
 
-#: bigame-engine/bigame-ui/src/window.rs:446
-msgid "Turbo turns off, the choice goes back to Performance, and every setting goes back to how it started. Your games are not touched."
-msgstr "Turbo가 꺼지고, 선택이 ‘성능’으로 돌아가며, 모든 설정이 처음 상태로 돌아갑니다. 게임은 건드리지 않습니다."
+#: bigame-engine/bigame-ui/src/window.rs:434
+msgid "Turbo turns off, the choice goes back to Performance, and every setting shown in Tuning goes back to its default. The files that change are copied first to %s. Your games are not touched."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:230
 msgid "Turbo's state cannot be read"
@@ -7074,10 +7074,6 @@ msgstr "홈에서 Turbo를 켜거나 끄세요: 무엇을 적용하는지, 각 �
 #: bigame-engine/bigame-ui/src/widgets/booster_button.rs:62
 msgid "Turn Turbo on to use your games' profiles."
 msgstr "게임 프로필을 사용하려면 Turbo를 켜세요."
-
-#: bigame-engine/bigame-core/src/health.rs:867
-msgid "Turn Turbo on — or off and on again if it is already on — to switch falcond to its desktop profiles"
-msgstr "falcond를 데스크톱 프로필로 전환하려면 Turbo를 켜세요 — 이미 켜져 있다면 껐다가 다시 켜세요"
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2028
 msgid "Turn Wine FSR off for this game"
@@ -8234,10 +8230,6 @@ msgstr "falcond는 게임 프로필에 따라 게임마다 설정합니다. 게�
 msgid "falcond ships ready-made profiles for well-known games, in three sets. The set decides which of them falcond uses; the profiles you make here apply in every set. falcond reloads its profiles after a change."
 msgstr "falcond는 잘 알려진 게임을 위한 기성 프로필을 세 가지 세트로 제공합니다. 세트에 따라 falcond가 그중 어떤 프로필을 사용할지 결정되며, 여기서 만든 프로필은 모든 세트에서 적용됩니다. falcond는 변경 후 프로필을 다시 불러옵니다."
 
-#: bigame-engine/bigame-ui/src/views/report.rs:91
-msgid "falcond ships separate profile sets for desktops, handhelds and home-theatre PCs. The handheld set runs games in power-saving mode, which is the wrong set for a desktop."
-msgstr "falcond는 데스크톱, 휴대용 기기, 홈시어터 PC용 프로필 세트를 따로 제공합니다. 휴대용 기기 세트는 게임을 절전 모드로 실행하므로 데스크톱에는 맞지 않는 세트입니다."
-
 #: bigame-engine/bigame-core/src/turbo.rs:1017
 msgid "falcond stopped on an instruction this processor rejected: a CPU instruction-set incompatibility, or a damaged falcond binary."
 msgstr "falcond가 이 프로세서가 거부한 명령어에서 멈췄습니다. CPU 명령어 집합 비호환이거나 손상된 falcond 실행 파일일 수 있습니다."
@@ -8263,6 +8255,10 @@ msgstr "falcond는 상태를 /var/lib/falcond/status(또는 /tmp/falcond_status)
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:180
 msgid "falcond's built-in profile %s is applied"
 msgstr "falcond 내장 프로필 %s이(가) 적용되었습니다"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs:320
+msgid "falcond's configuration could not be read"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:494
 msgid "falcond's files"
@@ -9092,10 +9088,6 @@ msgstr "%s의 캐시된 사본이 설치된 것과 다릅니다"
 msgid "the component runs its kernels through AMD's Windows HIP runtime (amdhip64_7.dll), which comes with the Adrenalin driver; Proton ships none, and this prefix has none"
 msgstr "이 구성 요소는 Adrenalin 드라이버와 함께 제공되는 AMD Windows HIP 런타임(amdhip64_7.dll)으로 커널을 실행합니다. Proton에는 포함되어 있지 않으며, 이 prefix에도 없습니다"
 
-#: bigame-engine/bigame-core/src/turbo.rs:795
-msgid "the configuration was written but reads back unchanged"
-msgstr "구성을 기록했지만 다시 읽으면 변경되지 않았습니다"
-
 #: bigame-engine/bigame-core/src/graphics/plan.rs:619
 msgid "the executable has code for %s, but the DLL it runs from is not in the game's folder, so the game cannot offer it"
 msgstr "실행 파일에 %s 코드가 있지만, 실행에 필요한 DLL이 게임 폴더에 없어 게임이 이를 제공할 수 없습니다"
@@ -9314,6 +9306,10 @@ msgstr "유일한 GPU"
 msgid "the overlay showed normally with OptiScaler loaded"
 msgstr "OptiScaler가 로드된 상태에서 오버레이가 정상적으로 표시됨"
 
+#: bigame-core/src/booster/mod.rs
+msgid "the power profile in force could not be read, so whether it is still Turbo's is not known"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/booster/plan.rs:368
 msgid "the power profile sets the CPU's energy preference; forcing the performance governor would override it, and measured no faster"
 msgstr "전원 프로필이 CPU 에너지 선호도를 설정합니다. performance 거버너를 강제하면 이를 무시하게 되며, 측정 결과 더 빠르지 않았습니다"
@@ -9325,6 +9321,10 @@ msgstr "전원 프로필이 CPU 주파수 정책을 설정하며, falcond가 각
 #: bigame-engine/bigame-core/src/recommend.rs:132
 msgid "the process falcond sees for this game; the profile applies whenever it runs"
 msgstr "falcond가 이 게임에 대해 보는 프로세스입니다. 이 프로세스가 실행될 때마다 프로필이 적용됩니다"
+
+#: bigame-core/src/turbo.rs
+msgid "the record of what was in force before Turbo is damaged, so whether it is back is not known; the record is kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:337
 msgid "the record of what was installed cannot be read: %s"
@@ -9583,6 +9583,10 @@ msgstr "vkBasalt 기본값"
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:255
 msgid "vkBasalt's looks"
 msgstr "vkBasalt 스타일"
+
+#: bigame-core/src/booster/mod.rs
+msgid "what Turbo changed earlier could not all be put back, so nothing new was changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:329
 msgid "while that folder is there, Big Game Mode changes nothing in either: move the game back, or remove the old copy"

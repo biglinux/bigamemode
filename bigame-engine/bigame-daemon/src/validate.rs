@@ -510,24 +510,27 @@ fn accepted<'a>(
         .collect()
 }
 
-/// Validate falcond's global configuration payload: the generic [`payload`]
-/// checks, one plain assignment per line, and only the keys falcond's
-/// configuration has.
+/// Validate falcond's global configuration payload, to be written over a
+/// file that holds `replaced`: the generic [`payload`] checks, one plain
+/// assignment per line, and only the keys falcond's configuration has, or
+/// one an administrator wrote in `replaced`, with the very value it has
+/// there.
 ///
 /// # Errors
 /// Returns an error for anything [`accepted`] refuses.
-pub fn config_payload(content: &str) -> Result<(), String> {
-    accepted(content, CONFIG_KEYS, &[], true).map(|_| ())
+pub fn config_over(content: &str, replaced: &str) -> Result<(), String> {
+    let kept = assignments(replaced, true).unwrap_or_default();
+    accepted(content, CONFIG_KEYS, &kept, true).map(|_| ())
 }
 
-/// The settings of a configuration payload that passed [`config_payload`],
-/// read the same strict way.
+/// The settings of a configuration that [`config_over`] accepts, read the
+/// same strict way.
 #[must_use]
 pub fn config_settings(content: &str) -> Vec<(String, String)> {
-    accepted(content, CONFIG_KEYS, &[], true)
+    assignments(content, true)
         .unwrap_or_default()
         .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .map(|(k, v)| (k.to_owned(), v.trim_matches('"').to_owned()))
         .collect()
 }
 
@@ -678,7 +681,11 @@ mod tests {
     #[test]
     fn booleans_and_the_scan_interval_take_only_their_values() {
         assert!(
-            config_payload("poll_interval_ms = 9000\nenable_performance_mode = true\n").is_ok()
+            config_over(
+                "poll_interval_ms = 9000\nenable_performance_mode = true\n",
+                ""
+            )
+            .is_ok()
         );
         for bad in [
             "poll_interval_ms = 0\n",
@@ -686,7 +693,7 @@ mod tests {
             "poll_interval_ms = fast\n",
             "enable_performance_mode = yes\n",
         ] {
-            assert!(config_payload(bad).is_err(), "{bad}");
+            assert!(config_over(bad, "").is_err(), "{bad}");
         }
         let profile = "name = \"game.exe\"\nperformance_mode = 1\n";
         assert!(profile_payload(profile).is_err());
@@ -830,7 +837,8 @@ mod tests {
 
     #[test]
     fn the_global_configuration_is_read_as_strictly() {
-        use super::{config_payload, config_settings};
+        use super::{config_over, config_settings};
+        let config_payload = |content: &str| config_over(content, "");
         // This machine's file, and the list Big Game Mode writes.
         let conf = "enable_performance_mode = true\nscx_sched = lavd\nscx_sched_props = gaming\nvcache_mode = none\nprofile_mode = none\npoll_interval_ms = 9000\nsystem_processes = [\"steam\", \"Xwayland\"]\n";
         assert!(config_payload(conf).is_ok());
@@ -840,6 +848,23 @@ mod tests {
         assert!(config_payload("system_processes = [\"a\" ] scx_sched = lavd\n").is_err());
         assert!(config_payload("start_script = \"x\"\n").is_err());
         assert!(config_payload("scx_sched = lavd\nscx_sched = bpfland\n").is_err());
+    }
+
+    #[test]
+    fn a_configuration_repeats_only_the_files_own_keys() {
+        use super::config_over;
+        let file = "scx_sched = lavd\nadmin_note = keep\n";
+        assert!(config_over("scx_sched = none\nadmin_note = keep\n", file).is_ok());
+        assert!(config_over("admin_note = other\n", file).is_err());
+        assert!(config_over("another = keep\n", file).is_err());
+        assert!(config_over("admin_note = keep\n", "").is_err());
+        // A file two parsers could read differently lends nothing.
+        for doubtful in [
+            "admin_note = keep x = 1\n",
+            "admin_note = 1\nadmin_note = keep\n",
+        ] {
+            assert!(config_over("admin_note = keep\n", doubtful).is_err());
+        }
     }
 
     #[test]

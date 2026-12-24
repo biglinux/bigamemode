@@ -38,10 +38,11 @@ and applies per-game profiles. **Turbo's state is falcond's unit state as
 systemd reports it**, never a flag of Big Game Mode's own, so it cannot say
 "off" while falcond runs.
 
-- **On:** conflicts are noted → falcond's profile set is corrected when clearly
-  wrong (`handheld` on a desktop or laptop) → falcond is enabled and started
-  through systemd's D-Bus API and verified → the Booster applies its
-  evidence-gated global plan → a report is written.
+- **On:** conflicts are noted → falcond is enabled and started through
+  systemd's D-Bus API and verified → the Booster applies its evidence-gated
+  global plan → a report is written. falcond's configuration is not changed:
+  a `handheld` profile set on a machine that is not one is a warning of
+  Health, and the set is chosen in Tuning.
 - **Off**, in reverse on purpose: falcond is stopped (its shutdown restores the
   profile of a running game) and disabled → the Booster journal is restored →
   report. falcond's snapshot of a running game was taken after the Booster's
@@ -572,7 +573,13 @@ of it needs root.
   for a direct command, Restore only with files installed).
 - **Tuning** is the *general configuration*: falcond's settings (through
   the helper) and the launch settings (`video.toml`, the session
-  environment). A game's profile and the profile wizard show the same
+  environment). A change writes only the settings that changed, over the file
+  as it is at that moment, and the page reads both files again each time it
+  is shown: other lines, keys and comments of `config.conf` stay, and one that
+  cannot be read shows its error in place of the controls. Restore Defaults
+  and Back to normal (`tuning_defaults`) reset what the page shows, after
+  copying the files that change to
+  `$XDG_STATE_HOME/bigame-mode/before-restore/`. A game's profile and the profile wizard show the same
   sections with the same rows (`widgets::optimization`, over
   `bigame_core::optimization`), for one game; the wizard builds exactly the
   `GameOptimization` the editor edits and saves it with the same call.

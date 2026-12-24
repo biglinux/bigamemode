@@ -68,7 +68,6 @@ fn section_icon(section: Section) -> &'static str {
 fn kind_title(kind: &Kind) -> String {
     match kind {
         Kind::GameBackend => i18n("Per-game optimization (falcond)"),
-        Kind::ProfileSet => i18n("falcond profile set"),
         Kind::GameMode => i18n("Feral GameMode"),
         Kind::Scheduler => i18n("sched-ext scheduler"),
         // Only reports saved before titles were translatable get here: the
@@ -87,9 +86,6 @@ fn kind_explanation(kind: &Kind) -> String {
     match kind {
         Kind::GameBackend => i18n(
             "falcond applies a profile to each game while it runs and restores everything when it exits. Turbo turns it on and off: with Turbo off it does not run at all.",
-        ),
-        Kind::ProfileSet => i18n(
-            "falcond ships separate profile sets for desktops, handhelds and home-theatre PCs. The handheld set runs games in power-saving mode, which is the wrong set for a desktop.",
         ),
         Kind::GameMode => i18n(
             "Feral GameMode does the same job as falcond. Running both would make two controllers save and restore the same settings, and the one that restores last writes the other's changes back as if they were the original. Only falcond is used.",
@@ -312,7 +308,6 @@ mod tests {
     fn every_kind_explains_itself() {
         for kind in [
             Kind::GameBackend,
-            Kind::ProfileSet,
             Kind::GameMode,
             Kind::Scheduler,
             Kind::Knob("Power profile".into()),

@@ -303,7 +303,9 @@ package.
 - **What do you want?** — *Performance*, *Quiet* or *Visual quality*, chosen before or
   while Turbo is on (see [Turbo and presets](#turbo-and-presets)).
 - **Back to normal** turns Turbo off, brings the choice back to Performance and
-  every setting to how it started. Your games are not touched.
+  every setting shown in Tuning to its default, after copying the files that
+  change to `~/.local/state/bigame-mode/before-restore/`. Your games are not
+  touched.
 - **Now** shows the game being played with its cover, launcher, runtime
   (Proton version or native) and graphics API, how long it has run, its tags,
   and one flag per feature as Big Game Mode reads it from the running game:

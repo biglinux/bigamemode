@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::knob::Knob;
+use super::knob::Machine;
 use super::plan::Plan;
 use super::snapshot::Snapshot;
 
@@ -44,8 +44,8 @@ pub struct Journal {
     pub snapshot: Snapshot,
     /// What was planned.
     pub plan: Plan,
-    /// Knob ids that were written and verified, so a recovery pass knows which
-    /// ones actually need undoing.
+    /// Knob ids about to be written or written, each recorded before its
+    /// write, so a recovery pass knows which ones may need undoing.
     pub applied: Vec<String>,
 }
 
@@ -89,14 +89,6 @@ impl Journal {
         !self.boot_id.is_empty() && self.boot_id == Self::current_boot_id()
     }
 
-    /// Persist to the default location.
-    ///
-    /// # Errors
-    /// Returns an error if the journal cannot be written.
-    pub fn save(&self) -> Result<()> {
-        self.save_to(&Self::path())
-    }
-
     /// Persist atomically to `path`, with owner-only permissions.
     ///
     /// # Errors
@@ -135,14 +127,6 @@ impl Journal {
         Ok(())
     }
 
-    /// Load the journal from the default location.
-    ///
-    /// # Errors
-    /// Returns an error only for unexpected I/O failures.
-    pub fn load() -> Result<Option<Self>> {
-        Self::load_from(&Self::path())
-    }
-
     /// Load a journal from `path`, if one exists and is intelligible.
     ///
     /// Returns `Ok(None)` for "no journal" and for "a journal we cannot trust",
@@ -153,12 +137,12 @@ impl Journal {
     /// # Errors
     /// Returns an error only for unexpected I/O failures.
     pub fn load_from(path: &std::path::Path) -> Result<Option<Self>> {
-        let content = match std::fs::read_to_string(path) {
+        let content = match std::fs::read(path) {
             Ok(c) => c,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).context("read journal"),
         };
-        match serde_json::from_str::<Self>(&content) {
+        match serde_json::from_slice::<Self>(&content) {
             Ok(j) if j.format == FORMAT => Ok(Some(j)),
             Ok(j) => {
                 tracing::warn!(
@@ -183,17 +167,21 @@ impl Journal {
         std::fs::rename(path, path.with_extension("unusable.json")).context("set journal aside")
     }
 
-    /// Remove the journal from the default location. Booster is no longer active.
-    pub fn clear() {
-        Self::clear_at(&Self::path());
+    /// Remove the journal at `path`: Booster is no longer active.
+    ///
+    /// # Errors
+    /// Returns an error when it stays, since a journal left there reads as
+    /// changes in force.
+    pub fn clear_at(path: &std::path::Path) -> Result<()> {
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(e).context("remove the record of what Booster changed")
+            }
+            _ => Ok(()),
+        }
     }
 
-    /// Remove the journal at `path`.
-    pub fn clear_at(path: &std::path::Path) {
-        let _ = std::fs::remove_file(path);
-    }
-
-    /// Record that a knob was applied and verified.
+    /// Record that a knob is about to be written.
     pub fn mark_applied(&mut self, knob_id: String) {
         if !self.applied.contains(&knob_id) {
             self.applied.push(knob_id);
@@ -201,51 +189,61 @@ impl Journal {
     }
 }
 
-/// What of a previous boot's `record` is still in force in this one, as a
-/// record of this boot (`boot_id`): the applied knobs whose state survives a
-/// reboot ([`Knob::survives_reboot`]) and that `read` finds still at the
-/// value Booster wrote. `None` when there is none, and the record goes.
+/// What of a previous boot's record is still in force in this one.
+#[derive(Debug)]
+pub enum Carried {
+    /// The applied knobs that survived the reboot still as Booster left
+    /// them, as a record of this boot.
+    Record(Box<Journal>),
+    /// One that survives a reboot cannot be read now.
+    Unreadable,
+    /// Nothing: the record goes.
+    Nothing,
+}
+
+/// What of a previous boot's `record` is still in force in this one
+/// (`boot_id`): the applied knobs whose state survives a reboot
+/// ([`Knob::survives_reboot`]) and that `machine` holds still at the value
+/// Booster wrote.
 ///
 /// A value that moved since is someone else's choice now, and putting the
 /// baseline back over it would be a new change, not a restoration.
-pub fn carried_over(
-    record: &Journal,
-    boot_id: &str,
-    read: impl Fn(&Knob) -> Option<String>,
-) -> Option<Journal> {
-    let kept: Vec<String> = record
-        .applied
-        .iter()
-        .filter(|id| {
-            record.plan.changes.iter().any(|c| {
-                c.knob.id() == **id
-                    && c.knob.survives_reboot()
-                    && read(&c.knob).as_deref() == Some(c.to.as_str())
-            })
-        })
-        .cloned()
-        .collect();
+pub(super) fn carried_over(record: &Journal, boot_id: &str, machine: &impl Machine) -> Carried {
+    let mut kept: Vec<String> = Vec::new();
+    for id in &record.applied {
+        let Some(change) = record.plan.changes.iter().find(|c| c.knob.id() == *id) else {
+            continue;
+        };
+        if !change.knob.survives_reboot() {
+            continue;
+        }
+        match machine.read(&change.knob) {
+            Some(value) if value == change.to => kept.push(id.clone()),
+            None if !machine.is_gone(&change.knob) => return Carried::Unreadable,
+            _ => {}
+        }
+    }
     if kept.is_empty() || boot_id.is_empty() {
-        return None;
+        return Carried::Nothing;
     }
     let mut snapshot = record.snapshot.clone();
     snapshot.entries.retain(|id, _| kept.contains(id));
     let mut plan = record.plan.clone();
     plan.changes.retain(|c| kept.contains(&c.knob.id()));
-    Some(Journal {
+    Carried::Record(Box::new(Journal {
         format: FORMAT,
         boot_id: boot_id.to_owned(),
         activated_at: record.activated_at,
         snapshot,
         plan,
         applied: kept,
-    })
+    }))
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    use crate::booster::knob::Knob;
+    use crate::booster::knob::{Knob, bench::Bench};
     use crate::booster::snapshot::Captured;
 
     /// A private journal path per test.
@@ -255,10 +253,10 @@ mod tests {
     /// threads, so mutating one races every other test in the binary. Passing
     /// the path explicitly keeps each test hermetic — which is also why
     /// `save_to`/`load_from` exist as public API.
-    struct Fixture(PathBuf);
+    pub struct Fixture(PathBuf);
 
     impl Fixture {
-        fn new(tag: &str) -> Self {
+        pub fn new(tag: &str) -> Self {
             let dir = std::env::temp_dir().join(format!(
                 "bigame_journal_{tag}_{}_{:?}",
                 std::process::id(),
@@ -269,7 +267,7 @@ mod tests {
             Self(dir.join("booster-journal.json"))
         }
 
-        fn path(&self) -> &std::path::Path {
+        pub fn path(&self) -> &std::path::Path {
             &self.0
         }
     }
@@ -324,14 +322,24 @@ mod tests {
     #[test]
     fn corrupt_journal_is_set_aside() {
         let f = Fixture::new("corrupt");
-        std::fs::write(f.path(), b"{ this is not json").unwrap();
+        for damaged in [b"{ this is not json".as_slice(), b"{\"format\": \xff"] {
+            std::fs::write(f.path(), damaged).unwrap();
+            assert!(Journal::load_from(f.path()).unwrap().is_none());
+            assert!(!f.path().exists());
+            assert_eq!(
+                std::fs::read(f.path().with_extension("unusable.json")).unwrap(),
+                damaged
+            );
+        }
+    }
 
-        assert!(Journal::load_from(f.path()).unwrap().is_none());
-        assert!(!f.path().exists());
-        assert_eq!(
-            std::fs::read(f.path().with_extension("unusable.json")).unwrap(),
-            b"{ this is not json"
-        );
+    #[test]
+    fn an_unreadable_journal_is_an_error() {
+        let f = Fixture::new("unreadable");
+        std::fs::create_dir(f.path()).unwrap();
+        assert!(Journal::load_from(f.path()).is_err());
+        assert!(Journal::clear_at(f.path()).is_err());
+        assert!(f.path().exists());
     }
 
     #[test]
@@ -390,6 +398,9 @@ mod tests {
             .unwrap();
         let mode = std::fs::metadata(f.path()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "journal must not be world-readable");
+        let dir = f.path().parent().unwrap();
+        let mode = std::fs::metadata(dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     #[test]
@@ -431,18 +442,18 @@ mod tests {
             .save_to(f.path())
             .unwrap();
         assert!(Journal::load_from(f.path()).unwrap().is_some());
-        Journal::clear_at(f.path());
+        Journal::clear_at(f.path()).unwrap();
         assert!(Journal::load_from(f.path()).unwrap().is_none());
     }
 
     #[test]
     fn clearing_an_absent_record_is_harmless() {
         let f = Fixture::new("clear_absent");
-        Journal::clear_at(f.path());
-        Journal::clear_at(f.path());
+        Journal::clear_at(f.path()).unwrap();
+        Journal::clear_at(f.path()).unwrap();
     }
 
-    fn boosted(profile_to: &str) -> Journal {
+    pub fn boosted(profile_to: &str) -> Journal {
         use crate::booster::plan::{Change, Risk};
         let mut snapshot = sample_snapshot();
         snapshot.entries.insert(
@@ -485,11 +496,14 @@ mod tests {
         let stale = boosted("performance");
         // power-profiles-daemon kept `performance` across the reboot; the
         // governor reset itself with the kernel.
-        let read = |k: &Knob| match k {
-            Knob::PowerProfile => Some("performance".to_owned()),
-            _ => Some("powersave".to_owned()),
+        // One somebody set to the same value since is not Booster's either.
+        let machine = Bench::holding(&[
+            (Knob::PowerProfile, "performance"),
+            (Knob::CpuGovernor, "performance"),
+        ]);
+        let Carried::Record(carried) = carried_over(&stale, "this-boot", &machine) else {
+            panic!("carried over");
         };
-        let carried = carried_over(&stale, "this-boot", read).expect("carried over");
         assert_eq!(carried.boot_id, "this-boot");
         assert_eq!(carried.applied, [Knob::PowerProfile.id()]);
         assert_eq!(
@@ -504,11 +518,29 @@ mod tests {
     #[test]
     fn a_power_profile_changed_since_is_left_to_whoever_changed_it() {
         let stale = boosted("performance");
-        let read = |_: &Knob| Some("power-saver".to_owned());
-        assert!(carried_over(&stale, "this-boot", read).is_none());
-        // Nothing readable or no boot id: nothing to carry either.
-        assert!(carried_over(&stale, "this-boot", |_: &Knob| None).is_none());
-        assert!(carried_over(&stale, "", |_: &Knob| Some("performance".into())).is_none());
+        let theirs = Bench::holding(&[(Knob::PowerProfile, "power-saver")]);
+        assert!(matches!(
+            carried_over(&stale, "this-boot", &theirs),
+            Carried::Nothing
+        ));
+        let still = Bench::holding(&[(Knob::PowerProfile, "performance")]);
+        assert!(matches!(carried_over(&stale, "", &still), Carried::Nothing));
+    }
+
+    #[test]
+    fn an_unread_power_profile_is_not_a_changed_one() {
+        let stale = boosted("performance");
+        let mut machine = Bench::holding(&[]);
+        assert!(matches!(
+            carried_over(&stale, "this-boot", &machine),
+            Carried::Unreadable
+        ));
+        // power-profiles-daemon was uninstalled: nothing holds it any more.
+        machine.gone = true;
+        assert!(matches!(
+            carried_over(&stale, "this-boot", &machine),
+            Carried::Nothing
+        ));
     }
 
     #[test]
