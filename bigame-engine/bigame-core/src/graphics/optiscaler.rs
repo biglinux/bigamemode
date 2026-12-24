@@ -278,20 +278,38 @@ fn hash_tree(dir: &Path) -> Result<std::collections::BTreeMap<String, String>> {
 /// dropped: two fetches of a release at once (two pages, a page and a
 /// profile) would share its download and its unpacked folder.
 fn lock(dir: &Path) -> Result<std::fs::File> {
-    use std::os::fd::AsRawFd;
-    let f = std::fs::OpenOptions::new()
+    let f = lock_file(dir).with_context(|| format!("lock {}", dir.display()))?;
+    manifest::flock(&f, libc::LOCK_EX).with_context(|| format!("lock {}", dir.display()))?;
+    Ok(f)
+}
+
+fn lock_file(dir: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join(".lock"))
-        .with_context(|| format!("lock {}", dir.display()))?;
-    // SAFETY: flock on a descriptor this function owns, kept open by the
-    // file returned.
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("lock {}", dir.display()));
-    }
+}
+
+/// Keep every release in `cache` until the file returned is dropped: a change
+/// takes one from it and records it in the game's manifest only at the end.
+///
+/// # Errors
+/// Returns an error if the cache folder cannot be made or locked.
+pub fn hold(cache: &Path) -> Result<std::fs::File> {
+    std::fs::create_dir_all(cache).with_context(|| format!("create {}", cache.display()))?;
+    let f = std::fs::File::open(cache).with_context(|| format!("open {}", cache.display()))?;
+    manifest::flock(&f, libc::LOCK_SH).with_context(|| format!("lock {}", cache.display()))?;
     Ok(f)
+}
+
+/// The cache for [`prune_cache`] alone, until the file returned is dropped;
+/// `None` while a change holds it ([`hold`]).
+#[must_use]
+pub fn hold_alone(cache: &Path) -> Option<std::fs::File> {
+    let f = std::fs::File::open(cache).ok()?;
+    manifest::flock(&f, libc::LOCK_EX | libc::LOCK_NB).ok()?;
+    Some(f)
 }
 
 /// The cached copy of version `version`, whatever release it came from —
@@ -619,16 +637,9 @@ pub fn prune_cache(cache: &Path, keep: &[String], recent: std::time::Duration) -
 
 /// [`lock`] without waiting: `None` while a fetch holds the folder.
 fn try_lock(dir: &Path) -> Option<std::fs::File> {
-    use std::os::fd::AsRawFd;
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(".lock"))
-        .ok()?;
-    // SAFETY: flock on a descriptor this function owns, kept open by the
-    // file returned.
-    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(f)
+    let f = lock_file(dir).ok()?;
+    manifest::flock(&f, libc::LOCK_EX | libc::LOCK_NB).ok()?;
+    Some(f)
 }
 
 fn tree_size(dir: &Path) -> u64 {
