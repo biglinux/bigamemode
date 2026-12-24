@@ -128,8 +128,8 @@ jobs:
           # the binary is linked, nothing rebuilt.
           runuser -u builder -- cargo build --locked --manifest-path bigame-engine/Cargo.toml \
             --workspace --bin bigame-daemon
-          # On a private bus, as an ordinary user, with no Polkit: every
-          # privileged method must be refused before it acts.
+          # On a private bus, as an ordinary user, with no Polkit and then a
+          # stand-in for it: every call must be refused before it acts.
           runuser -u builder -- cargo run --quiet --locked --manifest-path bigame-engine/Cargo.toml \
             -p xtask -- authorization bigame-engine/target/debug/bigame-daemon 2>&1 | tee daemon-authorization.log
 

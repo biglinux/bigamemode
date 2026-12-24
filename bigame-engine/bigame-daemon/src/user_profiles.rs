@@ -92,13 +92,8 @@ fn move_profile(file: &Path, dir: &Path, root_names: &HashSet<String>) -> Result
     if target.symlink_metadata().is_ok() {
         return Err(format!("{} is already there", target.display()));
     }
-    crate::write_atomic(&target, content.as_bytes(), 0o644).map_err(|e| format!("{e:#}"))?;
     // The only copy from here on: it has to be on the disk first.
-    for written in [&target, dir] {
-        std::fs::File::open(written)
-            .and_then(|f| f.sync_all())
-            .map_err(|e| e.to_string())?;
-    }
+    crate::write_durable(&target, content.as_bytes(), 0o644).map_err(|e| format!("{e:#}"))?;
     std::fs::remove_file(file).map_err(|e| e.to_string())
 }
 
