@@ -237,16 +237,7 @@ fn place(src: &Path, target: &Path, there: Option<&str>) -> Result<()> {
     reason = "kept: places a verified copy only over the file expected"
 )]
 fn move_over(tmp: &Path, target: &Path, there: Option<&str>) -> Result<()> {
-    let changed = || {
-        UserError::with(
-            N_("another program changed %s meanwhile; it was left as it is"),
-            [target.display().to_string()],
-        )
-    };
-    let now = hash_if_present(target).map_err(|e| changed().caused_by(e))?;
-    if now.as_deref() != there {
-        bail!(changed());
-    }
+    ensure_still(target, there)?;
     if there.is_none() {
         // Unlike a rename, a link never takes the place of a file that came
         // to be there since. FAT and exFAT have none.
@@ -255,12 +246,31 @@ fn move_over(tmp: &Path, target: &Path, there: Option<&str>) -> Result<()> {
                 return std::fs::remove_file(tmp)
                     .with_context(|| format!("remove {}", tmp.display()));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => bail!(changed()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                bail!(changed_meanwhile(target))
+            }
             Err(_) => {}
         }
     }
     std::fs::rename(tmp, target)
         .with_context(|| format!("rename {} → {}", tmp.display(), target.display()))
+}
+
+fn changed_meanwhile(target: &Path) -> UserError {
+    UserError::with(
+        N_("another program changed %s meanwhile; it was left as it is"),
+        [target.display().to_string()],
+    )
+}
+
+/// Refuse to go on when `target` is not the file whose hash is `there` any
+/// more, or is there at all with `None`.
+fn ensure_still(target: &Path, there: Option<&str>) -> Result<()> {
+    let now = hash_if_present(target).map_err(|e| changed_meanwhile(target).caused_by(e))?;
+    if now.as_deref() != there {
+        bail!(changed_meanwhile(target));
+    }
+    Ok(())
 }
 
 fn hash_if_present(path: &Path) -> Result<Option<String>> {
@@ -1004,11 +1014,13 @@ fn restore_or_remove(target: &Path, original: Option<&Backup>, there: Option<&st
             }
             place(&b.path, target, there)
         }
-        None => match std::fs::remove_file(target) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e.into()),
-        },
+        None => {
+            ensure_still(target, there)?;
+            if there.is_some() {
+                std::fs::remove_file(target)?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -1167,7 +1179,7 @@ pub fn replaceable(m: &Manifest) -> Vec<PathBuf> {
 /// # Errors
 /// Returns an error when `next` cannot take the place of what is installed: a
 /// folder of either is a link now, or the game has one of the names in two
-/// spellings.
+/// spellings, or as something that is not a file that can be read.
 pub fn replaced_by(m: &Manifest, next: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let root = &m.install_root;
     for e in &m.entries {
@@ -1176,7 +1188,20 @@ pub fn replaced_by(m: &Manifest, next: &[PathBuf]) -> Result<Vec<PathBuf>> {
         }
     }
     for path in next {
-        spelling_on_disk(&resolve_inside(root, path)?)?;
+        let target = resolve_inside(root, path)?;
+        let target = match spelling_on_disk(&target)? {
+            Some(name) => target.with_file_name(name),
+            None => continue,
+        };
+        let is_file = std::fs::symlink_metadata(&target).is_ok_and(|md| md.is_file());
+        if !is_file || std::fs::File::open(&target).is_err() {
+            bail!(UserError::with(
+                N_(
+                    "%s cannot be read or is not a file, so it cannot be replaced; nothing was changed"
+                ),
+                [target.display().to_string()]
+            ));
+        }
     }
     let is_next = |path: &PathBuf| {
         let mut next = next.iter();
@@ -1292,23 +1317,40 @@ fn place_again(
             std::fs::create_dir(&dir).with_context(|| format!("create {}", dir.display()))?;
         }
     }
-    let mut original = None;
-    if state == FileState::Changed {
-        let now = hash_if_present(target)?.context("the changed file is gone")?;
-        let taken = back_up(state_dir, target, &path, folder, now)?;
-        original = m.entries[at].replaced.replace(taken).map(|b| b.path);
-        if let Some(copy) = &original {
-            list_kept(state_dir, m, &[(path, copy.clone())]);
-        }
-        // Before the file goes: cut short here, a removal finds it in its
-        // place, as recorded.
-        m.save(state_dir)?;
+    if state != FileState::Changed {
+        let original = m.entries[at].replaced.as_ref();
+        let there = original.filter(|_| state != FileState::Missing);
+        place(source, target, there.map(|b| b.sha256.as_str()))?;
+        return Ok(None);
     }
-    let there = match state {
-        FileState::Missing => None,
-        _ => m.entries[at].replaced.as_ref().map(|b| b.sha256.as_str()),
-    };
-    place(source, target, there)?;
+    let now = hash_if_present(target)?.context("the changed file is gone")?;
+    let taken = back_up(state_dir, target, &path, folder, now.clone())?;
+    let taken_copy = taken.path.clone();
+    let earlier = m.entries[at].replaced.replace(taken);
+    let original = earlier.as_ref().map(|b| b.path.clone());
+    if let Some(copy) = &original {
+        list_kept(state_dir, m, &[(path, copy.clone())]);
+    }
+    // Saved before the file goes: cut short here, a removal finds it in its
+    // place, as recorded.
+    let placed = m
+        .save(state_dir)
+        .and_then(|()| place(source, target, Some(&now)));
+    if let Err(e) = placed {
+        // The changed file is still in the game: what a removal puts back is
+        // the original again.
+        m.entries[at].replaced = earlier;
+        if let Err(unsaved) = m.save(state_dir) {
+            tracing::warn!(target: "graphics", game = %m.game_key,
+                error = %format!("{unsaved:#}"), "the record still names the changed file's copy");
+            let why = crate::error::describe(&e);
+            return Err(with_copies(why, original.iter().map(PathBuf::as_path))
+                .caused_by(e)
+                .into());
+        }
+        let _ = std::fs::remove_file(taken_copy);
+        return Err(e);
+    }
     Ok(original)
 }
 
@@ -1807,6 +1849,62 @@ mod tests {
         assert_eq!(done.placed, [PathBuf::from("dxgi.dll")]);
         assert_eq!(done.failed.len(), 1);
         assert_eq!(done.failed[0].0, Path::new("shut/ffx.dll"));
+    }
+
+    #[test]
+    fn a_failed_repair_still_restores_the_original() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = fixture();
+        let dll = fx.game.join("dxgi.dll");
+        std::fs::write(&dll, b"original").unwrap();
+        let files = [planned(&fx, "dxgi.dll", b"ours", FileKind::Binary)];
+        let m = apply(&fx.state, &g(&fx), src(), &files, &[]).unwrap();
+        std::fs::write(&dll, b"reshade").unwrap();
+        let set = |mode| {
+            std::fs::set_permissions(&fx.game, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set(0o555);
+        let done = repair_files(&fx.state, &m, &files, Changed::Replace).unwrap();
+        set(0o755);
+        assert_eq!(done.failed.len(), 1);
+        assert_eq!(read(&dll), b"reshade");
+        let m = Manifest::load(&fx.state, "g").unwrap().unwrap();
+        assert_eq!(replaceable(&m), [PathBuf::from("dxgi.dll")]);
+        rollback(&fx.state, &m, Changed::Replace).unwrap();
+        assert_eq!(read(&dll), b"original");
+        let [copy] = kept(&fx.state).try_into().unwrap();
+        assert_eq!(read(&copy.copy), b"reshade");
+    }
+
+    #[test]
+    fn a_file_written_during_a_restore_stays() {
+        let fx = fixture();
+        let dll = fx.game.join("dxgi.dll");
+        std::fs::write(&dll, b"the update's").unwrap();
+        for there in [None, Some(manifest::sha256_bytes(b"reshade"))] {
+            let err = restore_or_remove(&dll, None, there.as_deref()).unwrap_err();
+            assert!(err.to_string().contains("meanwhile"), "{err:#}");
+            assert_eq!(read(&dll), b"the update's");
+        }
+        restore_or_remove(&dll, None, Some(&manifest::sha256_bytes(b"the update's"))).unwrap();
+        assert!(!dll.exists());
+        restore_or_remove(&dll, None, None).unwrap();
+    }
+
+    #[test]
+    fn what_cannot_be_replaced_stops_an_update_first() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = fixture();
+        let files = [planned(&fx, "dxgi.dll", b"ours", FileKind::Binary)];
+        let m = apply(&fx.state, &g(&fx), src(), &files, &[]).unwrap();
+        std::fs::create_dir(fx.game.join("Folder.dll")).unwrap();
+        let shut = fx.game.join("shut.dll");
+        std::fs::write(&shut, b"theirs").unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0)).unwrap();
+        for name in ["folder.dll", "shut.dll"] {
+            assert!(replaced_by(&m, &[name.into()]).is_err(), "{name}");
+        }
+        assert!(replaced_by(&m, &["new.dll".into()]).unwrap().is_empty());
     }
 
     #[test]

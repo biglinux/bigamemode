@@ -2342,7 +2342,12 @@ fn show_card_menu(
                     // too, and what was left alone is said, not a success.
                     let restore = move || bigame_core::graphics::restore(&target, changed);
                     let result = gio::spawn_blocking(restore).await;
+                    let is_done = matches!(&result, Ok(Ok(_)));
                     let text = restoration_text(result);
+                    if !is_done {
+                        tracing::warn!(target: "graphics", why = text, "a Restore did not go through");
+                        crate::app::stay_open();
+                    }
                     if let Some(overlay) = toast::overlay_for(&anchor, &text) {
                         overlay.add_toast(toast::result(&overlay, &text));
                     }

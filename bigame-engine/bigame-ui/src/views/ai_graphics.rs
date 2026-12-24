@@ -1141,8 +1141,9 @@ fn render_buttons(page: &Rc<Page>, a: &Analysis) {
     } else {
         i18n("Apply")
     });
-    page.repair
-        .set_visible(matches!(a.status, Status::FilesChanged { .. }));
+    page.repair.set_visible(
+        matches!(a.status, Status::FilesChanged { .. }) && p.standing != Standing::Blocked,
+    );
     page.remove.set_visible(installed || option_set);
     page.remove.set_label(&if !installed && option_set {
         i18n("Remove the launch option")
@@ -2231,7 +2232,9 @@ fn show_busy(page: &Page, text: Option<&str>) {
     let focus = page.overlay.root().and_then(|root| root.focus());
     let taken = focus.filter(|_| on).and_then(|control| {
         let place = place_in(page.extras.upcast_ref(), &control);
-        let goes = place.is_some() || buttons.iter().any(|b| *b == &control);
+        let goes = place.is_some()
+            || control.is_ancestor(&page.plan)
+            || buttons.iter().any(|b| *b == &control);
         goes.then_some(Held { control, place })
     });
     let takes_focus = taken.is_some();
@@ -2257,7 +2260,7 @@ fn show_busy(page: &Page, text: Option<&str>) {
     if takes_focus {
         page.spinner.grab_focus();
     } else if gives_back {
-        give_back_focus(page, &buttons);
+        give_back_focus(page);
     }
     page.spinner.set_visible(on);
     page.busy_label.set_visible(on);
@@ -2290,8 +2293,9 @@ fn same_control(
 }
 
 /// Give the focus back to the control it was taken from, to the one built in
-/// its place, or else to the first of `buttons` there is.
-fn give_back_focus(page: &Page, buttons: &[&gtk4::Button]) {
+/// its place, or else to *Check Again*: a second Enter must not change the
+/// game.
+fn give_back_focus(page: &Page) {
     let held = page.held.take();
     let back = held.as_ref().and_then(|h| match &h.place {
         Some(place) if h.control.root().is_none() => {
@@ -2299,16 +2303,9 @@ fn give_back_focus(page: &Page, buttons: &[&gtk4::Button]) {
         }
         _ => Some(h.control.clone()),
     });
-    if back.is_some_and(|w| w.is_visible() && w.grab_focus()) {
-        return;
+    if !back.is_some_and(|w| w.is_visible() && w.grab_focus()) {
+        page.detect_button.grab_focus();
     }
-    // From a control further down, the next one that reads the game again: a
-    // second Enter must not change the game.
-    let next = buttons.iter().find(|b| b.is_visible());
-    match (held.is_some_and(|h| h.place.is_some()), next) {
-        (false, Some(next)) => next.grab_focus(),
-        _ => page.detect_button.grab_focus(),
-    };
 }
 
 /// Start a change to the game's files, showing `text`. Called in the click
@@ -2606,7 +2603,7 @@ fn copy_text(file: &bigame_core::graphics::transaction::FileOutcome) -> String {
     use bigame_core::graphics::transaction::FileOutcome;
     let (said, copy) = match file {
         FileOutcome::KeptChanged(_, Some(copy)) => {
-            (i18n("the game's earlier file was kept in %s"), copy)
+            (i18n("the file that was there before was kept in %s"), copy)
         }
         FileOutcome::EditedCopyKept(_, copy) => {
             (i18n("your edited settings were kept in %s"), copy)
@@ -2765,8 +2762,9 @@ fn apply_choice(page: &Rc<Page>) {
         }
         let target = page.target.clone();
         let cfg = page.cfg.borrow().clone();
+        let choice = cfg.clone();
         let found = gio::spawn_blocking(move || {
-            let a = graphics::analyze(&target, &cfg);
+            let a = graphics::analyze(&target, &choice);
             let files = if a.pending_changes {
                 graphics::files_to_replace(&target, &a.plan)
             } else {
@@ -2782,9 +2780,11 @@ fn apply_choice(page: &Rc<Page>) {
             end(&page);
             return;
         };
-        save_settings(&page);
+        if let Err(why) = save_choice(&page, &cfg) {
+            finish(&page, Err(why));
+            return;
+        }
         let target = page.target.clone();
-        let cfg = page.cfg.borrow().clone();
         let result = gio::spawn_blocking(move || install(&target, &cfg, &a, changed)).await;
         let said = match result {
             Ok(Ok((done, lsfg_removed))) => Ok(installed_text(&done, lsfg_removed)),
@@ -2812,8 +2812,10 @@ async fn set_launch_option(page: &Rc<Page>, on: bool) {
         finish(page, Err(why));
         return;
     }
-    if on {
-        save_settings(page);
+    let cfg = page.cfg.borrow().clone();
+    if on && let Err(why) = save_choice(page, &cfg) {
+        finish(page, Err(why));
+        return;
     }
     let app = page.target.app_id.clone();
     let process = page.target.process.clone();
@@ -3038,7 +3040,7 @@ async fn ask_to_replace(
         ),
         Over::Restore => (
             i18n(
-                "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update.",
+                "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the files Big Game Mode replaced go back, which can be too old after a game update.",
             ),
             i18n("Take Out"),
         ),
@@ -3079,6 +3081,7 @@ async fn refuse_while_running(page: &Page) -> bool {
         .await
         .unwrap_or(true);
     if running {
+        crate::app::stay_open();
         page.say(&i18n(
             "Close the game first: its files are in use, and a change takes effect at the next start",
         ));
@@ -3087,9 +3090,6 @@ async fn refuse_while_running(page: &Page) -> bool {
     false
 }
 
-/// Save the choice for the game — a file in the user's own configuration,
-/// no game file and no privilege — and remember it as saved. Says so when
-/// it cannot be written.
 /// Save one version decision (Skip, Keep this version) on top of what is
 /// saved, and make it in the pending choice too. The rest of a choice not
 /// saved yet stays pending, as the hint beside the buttons says: these
@@ -3118,26 +3118,29 @@ fn save_version_choice(page: &Page, change: impl Fn(&mut AiGraphicsConfig)) -> b
     }
 }
 
+/// Save the choice for the game, a file in the user's own configuration, and
+/// remember it as saved. Says so when it cannot be written.
 fn save_settings(page: &Page) -> bool {
     let cfg = page.cfg.borrow().clone();
-    let result = bigame_core::game_settings::change(&page.target.process, |s| {
-        s.ai_graphics = cfg.clone();
-    });
-    match result {
-        Ok(()) => {
-            *page.saved.borrow_mut() = cfg;
-            render_saved(page);
-            true
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, "could not save AI Graphics settings");
-            page.say(&labelled(
-                &i18n("The choice was not saved"),
-                &error_text(&e),
-            ));
-            false
-        }
+    let saved = save_choice(page, &cfg);
+    if let Err(why) = &saved {
+        page.say(why);
     }
+    saved.is_ok()
+}
+
+/// [`save_settings`] for the choice `cfg`; the error is what to say.
+fn save_choice(page: &Page, cfg: &AiGraphicsConfig) -> Result<(), String> {
+    bigame_core::game_settings::change(&page.target.process, |s| {
+        s.ai_graphics = cfg.clone();
+    })
+    .map_err(|e| {
+        tracing::warn!(error = %e, "could not save AI Graphics settings");
+        labelled(&i18n("The choice was not saved"), &error_text(&e))
+    })?;
+    page.saved.replace(cfg.clone());
+    render_saved(page);
+    Ok(())
 }
 
 /// Open AI Graphics for `target`. `mode` is the starting choice (from the
