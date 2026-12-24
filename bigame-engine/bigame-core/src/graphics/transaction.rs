@@ -266,6 +266,22 @@ fn sync_dir(dir: &Path) -> Result<()> {
         .with_context(|| format!("sync {}", dir.display()))
 }
 
+/// Sync the copy at `file` and every folder above it up to `top`: each one
+/// can be new, and a new folder's entry is in its parent. For a copy whose
+/// source is deleted next, which a power cut would otherwise lose.
+fn sync_copy(file: &Path, top: &Path) -> Result<()> {
+    std::fs::File::open(file)
+        .and_then(|f| f.sync_all())
+        .with_context(|| format!("sync {}", file.display()))?;
+    for dir in file.ancestors().skip(1) {
+        sync_dir(dir)?;
+        if dir == top {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// The name a file of `target`'s name already has on disk, when it is
 /// there in another letter case. Windows file names ignore case, so to the
 /// game `AMD_FidelityFX_DX12.dll` is the slot `amd_fidelityfx_dx12.dll`
@@ -310,6 +326,7 @@ fn back_up_originals(
     files: &[PlannedFile],
     targets: &[(PathBuf, String)],
     backup_root: &Path,
+    state_dir: &Path,
 ) -> Result<Vec<Entry>> {
     let originals = targets
         .iter()
@@ -327,20 +344,8 @@ fn back_up_originals(
                         .with_context(|| format!("back up {}", target.display()))?;
                     // On disk before the journal and the replacement: after a
                     // power cut the rename can persist while an unsynced
-                    // backup does not, and the original would be gone. The
-                    // folders it is in are new too (`backup/<time>/…`), and
-                    // each one's entry is in its parent.
-                    std::fs::File::open(&copy)?.sync_all()?;
-                    let game_dir = backup_root
-                        .parent()
-                        .and_then(Path::parent)
-                        .context("backup folder has no parent")?;
-                    for dir in copy.ancestors().skip(1) {
-                        sync_dir(dir)?;
-                        if dir == game_dir {
-                            break;
-                        }
-                    }
+                    // backup does not, and the original would be gone.
+                    sync_copy(&copy, state_dir)?;
                     if sha256_file(&copy)? != orig_sha {
                         bail!(UserError::with(
                             N_("the backup of %s does not match the original"),
@@ -450,7 +455,7 @@ pub fn apply(
 
     // 2. Back up originals, verified, before anything changes.
     let (started_at, backup_root) = new_backup_root(state_dir, game_key, crate::unix_now())?;
-    let entries = back_up_originals(files, &targets, &backup_root)?;
+    let entries = back_up_originals(files, &targets, &backup_root, state_dir)?;
     let created_dirs = dirs_to_create(install_root, files);
 
     // Run-time files of the component that are not there yet; one that is
@@ -635,6 +640,7 @@ pub fn rollback(state_dir: &Path, m: &Manifest) -> Result<Vec<FileOutcome>> {
                     let keep = edited_root.join(&e.path);
                     std::fs::create_dir_all(keep.parent().context("no parent")?)?;
                     std::fs::copy(&target, &keep)?;
+                    sync_copy(&keep, state_dir)?;
                     restore_or_remove(&target, original)?;
                     kept_now.push((e.path.clone(), keep.clone()));
                     FileOutcome::EditedCopyKept(e.path.clone(), keep)
