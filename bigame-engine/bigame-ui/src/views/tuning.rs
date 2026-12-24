@@ -86,7 +86,7 @@ fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     left.append(&build_performance(&falcond, m));
     let display = Display::build(&video, m);
     right.append(&display.group);
-    left.append(&build_image_quality(&video, &display));
+    left.append(&build_image_quality(&video, &display, m));
     right.append(&build_frame_generation(&video, m));
     right.append(&build_monitoring(m));
     left.append(&build_advanced(&falcond, m));
@@ -130,18 +130,26 @@ fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     });
 }
 
-/// What a toast says when the launch settings were saved but the running
-/// session could not be brought to them.
-#[must_use]
-pub fn session_not_updated() -> String {
-    i18n(
+/// The launch settings were saved, but `e` kept the running session from
+/// being brought to them.
+pub fn session_not_updated(anchor: &gtk4::Widget, e: &anyhow::Error) {
+    let what = i18n(
         "Saved, but the session environment could not be updated: games started now do not get the change until you log in again",
-    )
+    );
+    crate::widgets::toast::error(
+        anchor,
+        &i18n("Saved, but games get it only after you log in again"),
+        &format!("{what}\n{}", error_text(e)),
+    );
 }
 
-/// falcond's file was written, but falcond does not run with it.
-pub fn falcond_not_running() -> String {
-    i18n("Saved, but falcond does not run with these settings")
+/// falcond's file was written, but `e` keeps falcond from running with it.
+pub fn falcond_not_running(anchor: &gtk4::Widget, e: &anyhow::Error) {
+    crate::widgets::toast::error(
+        anchor,
+        &i18n("Saved, but falcond does not run with these settings"),
+        &error_text(e),
+    );
 }
 
 /// One configuration's writes: at most one in flight, and whatever was
@@ -218,8 +226,8 @@ struct Saver<T> {
     anchor: RefCell<Option<gtk4::Widget>>,
     write: Write<T>,
     failed: &'static str,
-    /// What to say of a write that is in the file and not in force.
-    partly: fn() -> String,
+    /// Say that a write is in the file and not in force.
+    partly: fn(&gtk4::Widget, &anyhow::Error),
     /// Run after every successful write.
     written: Option<fn(&gtk4::Widget)>,
 }
@@ -229,7 +237,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
         value: T,
         write: Write<T>,
         failed: &'static str,
-        partly: fn() -> String,
+        partly: fn(&gtk4::Widget, &anyhow::Error),
         written: Option<fn(&gtk4::Widget)>,
     ) -> Rc<Self> {
         Rc::new(Self {
@@ -325,7 +333,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
                     }
                     if let Some(anchor) = &anchor {
                         if let Some(e) = partly {
-                            crate::widgets::toast::error(anchor, &(me.partly)(), &error_text(&e));
+                            (me.partly)(anchor, &e);
                         }
                         if let Some(written) = me.written {
                             written(anchor);
@@ -892,7 +900,11 @@ fn show_sharpness(row: &NumberRow, filter: GamescopeFilter) {
     clippy::too_many_lines,
     reason = "one group of rows, built top to bottom"
 )]
-fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::PreferencesGroup {
+fn build_image_quality(
+    saver: &VideoSaver,
+    display: &Display,
+    m: &Machine,
+) -> adw::PreferencesGroup {
     let video = saver.shared();
     let group = ui::section(N_("Image quality"));
     group.set_description(Some(&i18n(
@@ -1134,12 +1146,11 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
     if bigame_core::capabilities::vkbasalt_installed() {
         build_vkbasalt(saver, &group);
     } else {
-        group.add(&ui::missing_row(
+        group.add(&ui::missing_package_row(
+            m,
             "vkBasalt",
-            &i18n(
-                "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games.",
-            ),
-            "sudo pacman -S vkbasalt",
+            &i18n("Not installed. Visual filters (sharpening, color) for Vulkan and Proton games."),
+            "vkbasalt",
         ));
     }
 
@@ -1166,7 +1177,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
     let switch = adw::SwitchRow::builder()
         .title("vkBasalt")
         .subtitle(i18n(
-            "Visual filters (sharpening, colour), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off.",
+            "Visual filters (sharpening, color), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off.",
         ))
         .active(cfg.upscaling.vkbasalt_enabled)
         .build();
@@ -1192,10 +1203,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
         &[
             ("own".to_owned(), own_label),
             ("cas".to_owned(), i18n("CAS sharpening")),
-            (
-                "nara".to_owned(),
-                i18n("Nara Linux (ReShade, three full-screen effects: costs frames)"),
-            ),
+            ("nara".to_owned(), i18n("Nara Linux (ReShade)")),
         ],
         match vkb::current_style() {
             StyleState::Style(Style::Cas) => "cas",
@@ -1203,7 +1211,6 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
             _ => "own",
         },
     );
-    look.row.set_subtitle_lines(3);
     look.row.add_suffix(&launch::vkbasalt_looks_button());
     group.add(&look.row);
 
@@ -1383,10 +1390,11 @@ fn build_frame_generation(saver: &VideoSaver, m: &Machine) -> adw::PreferencesGr
     let video = saver.shared();
     let group = ui::section(N_("Frame generation"));
     if !m.lsfg {
-        group.add(&ui::missing_row(
+        group.add(&ui::missing_package_row(
+            m,
             "lsfg-vk",
             &i18n("Not installed. Generates extra frames between rendered ones (Lossless Scaling's method, as a Vulkan layer). It needs your own Lossless.dll."),
-            "sudo pacman -S lsfg-vk",
+            "lsfg-vk",
         ));
         return group;
     }
@@ -1508,7 +1516,6 @@ fn build_monitoring(m: &Machine) -> adw::PreferencesGroup {
             _ => "own",
         },
     );
-    style.row.set_subtitle_lines(3);
     style.row.add_suffix(&launch::mangohud_style_button());
     group.add(&style.row);
     let row = style.row.clone();

@@ -9,6 +9,7 @@ use libadwaita as adw;
 
 use crate::i18n::{N_, error_text, i18n, ni18n, tr};
 use crate::settings;
+use crate::widgets::optimization::whole_choices;
 use crate::widgets::{info, layout};
 
 fn switch(title: &str, subtitle: &str, active: bool, about: &str) -> adw::SwitchRow {
@@ -26,6 +27,7 @@ fn toggles(choices: &[(&str, String)], active: &str) -> adw::ToggleGroup {
     let group = adw::ToggleGroup::builder()
         .valign(gtk4::Align::Center)
         .homogeneous(true)
+        .can_shrink(false)
         .build();
     for (name, label) in choices {
         group.add(adw::Toggle::builder().name(*name).label(label).build());
@@ -68,7 +70,7 @@ fn appearance_group() -> adw::PreferencesGroup {
     group.add(&design_row);
 
     let scheme_row = adw::ActionRow::builder()
-        .title(i18n("Colour scheme"))
+        .title(i18n("Color scheme"))
         .subtitle(i18n("System follows the desktop's light or dark setting"))
         .build();
     let scheme_toggles = toggles(
@@ -278,12 +280,11 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let combo = adw::ComboRow::builder()
         .title(i18n("Ping Target"))
-        .subtitle(i18n(
-            "The resolvers the DNS comparison in Optimization measures",
-        ))
+        .use_subtitle(true)
         .model(&gtk4::StringList::new(&labels))
         .selected(selected)
         .build();
+    whole_choices(&combo);
     combo.add_suffix(&info::button(
         &i18n("Ping Target"),
         &i18n(
@@ -526,8 +527,19 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         .css_classes(["destructive-action"])
         .build();
     clear.connect_clicked(|b| {
-        crate::game_info::clear();
-        crate::widgets::toast::show(b, &i18n("Downloaded game information cleared"));
+        let b = b.clone();
+        glib::spawn_future_local(async move {
+            match crate::game_info::clear().await {
+                Ok(()) => {
+                    crate::widgets::toast::show(&b, &i18n("Downloaded game information cleared"));
+                }
+                Err(e) => crate::widgets::toast::error(
+                    &b,
+                    &i18n("Could not clear the downloaded game information"),
+                    &error_text(&e),
+                ),
+            }
+        });
     });
     let actions = adw::WrapBox::builder()
         .child_spacing(8)
@@ -891,7 +903,7 @@ pub fn build() -> gtk4::Widget {
         &i18n("More pages and settings for people who know their hardware"),
         current.advanced_mode,
         &i18n(
-            "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favour and your games, which is all most people need.",
+            "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favor and your games, which is all most people need.",
         ),
     );
     on_switch(&advanced_row, |on| {

@@ -18,7 +18,7 @@ use bigame_core::game_crash::Crash;
 
 use crate::crash_watch::{self, Event};
 use crate::i18n::i18n;
-use crate::widgets::notice::{Kind, Notice};
+use crate::widgets::notice::{self, Kind, Notice};
 use crate::widgets::toast;
 
 /// The notice, with the crash it is about.
@@ -33,29 +33,7 @@ impl CrashNotice {
     #[must_use]
     pub fn new() -> Rc<Self> {
         let notice = Notice::new(Kind::Error, "", "");
-        notice.widget().add_css_class("top-notice");
-        let clamp = adw::Clamp::builder()
-            .maximum_size(600)
-            .child(notice.widget())
-            .margin_top(6)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
-        let revealer = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideDown)
-            .transition_duration(250)
-            .valign(gtk4::Align::Start)
-            .halign(gtk4::Align::Fill)
-            .child(&clamp)
-            .reveal_child(false)
-            .visible(false)
-            .build();
-        // Hidden once folded away, so it takes no clicks meant for the page.
-        revealer.connect_child_revealed_notify(|r| {
-            if !r.is_child_revealed() {
-                r.set_visible(false);
-            }
-        });
+        let revealer = notice::at_top(&notice);
         let me = Rc::new(Self {
             revealer,
             notice,
@@ -101,7 +79,7 @@ impl CrashNotice {
         me
     }
 
-    /// The widget, for the window to lay over its pages.
+    /// The widget, for the window to put above its pages.
     #[must_use]
     pub fn widget(&self) -> &gtk4::Revealer {
         &self.revealer
@@ -109,14 +87,13 @@ impl CrashNotice {
 
     fn show(self: &Rc<Self>, crash: &Crash, week: usize) {
         *self.crash.borrow_mut() = Some(crash.clone());
-        self.notice.set(
+        self.notice.arrive(
+            &self.revealer,
             Kind::Error,
             &crash_watch::title(crash),
             &crash_watch::body(crash, week),
         );
         self.set_actions(crash);
-        self.revealer.set_visible(true);
-        self.revealer.set_reveal_child(true);
     }
 
     fn set_actions(self: &Rc<Self>, crash: &Crash) {
@@ -146,7 +123,8 @@ impl CrashNotice {
     fn busy(&self) {
         if let Some(crash) = self.crash.borrow().as_ref() {
             self.notice.clear_actions();
-            self.notice.set(
+            self.notice.arrive(
+                &self.revealer,
                 Kind::Info,
                 &crash_watch::title(crash),
                 &i18n("Leaving them out of the game's launch settings…"),
@@ -162,7 +140,8 @@ impl CrashNotice {
         }
         if ok {
             self.notice.clear_actions();
-            self.notice.set(Kind::Success, title, text);
+            self.notice
+                .arrive(&self.revealer, Kind::Success, title, text);
             let weak = Rc::downgrade(self);
             self.notice.add_action(&i18n("Dismiss"), false, move |_| {
                 if let Some(me) = weak.upgrade() {
@@ -170,12 +149,10 @@ impl CrashNotice {
                 }
             });
         } else {
-            self.notice.set(Kind::Error, title, text);
+            self.notice.arrive(&self.revealer, Kind::Error, title, text);
             // The way to try again.
             self.set_actions(crash);
         }
-        self.revealer.set_visible(true);
-        self.revealer.set_reveal_child(true);
     }
 
     fn hide(&self) {

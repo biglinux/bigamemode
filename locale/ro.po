@@ -1376,6 +1376,10 @@ msgstr "Big Game Mode cere de la ProtonDB evaluarea fiecărui joc Steam, descarc
 msgid "Big Game Mode asks it to quit, as closing its window would (SIGTERM). Anything you have not saved in it may be lost. A program that ignores the request keeps running: nothing forces it."
 msgstr "Big Game Mode îi cere să se închidă, așa cum ar face închiderea ferestrei sale (SIGTERM). Orice nu ai salvat în el se poate pierde. Un program care ignoră cererea continuă să ruleze: nimic nu îl forțează."
 
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode nu poate porni acest joc, iar lansatorul său nu primește setări de lansare de la Big Game Mode: primește Wine FSR din Reglaje din mediul sesiunii, și niciun vkBasalt, care ajunge doar la jocurile pe care le pornește Steam sau Big Game Mode."
@@ -1420,7 +1424,7 @@ msgid "Big Game Mode is in the middle of something it has to finish, such as a m
 msgstr "Big Game Mode este în mijlocul unei operații pe care trebuie s-o termine, cum ar fi o măsurătoare sau comutarea Turbo. Dacă ieși acum, o modificare ar putea rămâne aplicată."
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:12
-msgid "Big Game Mode is the gaming centre of BigLinux. Turbo switches falcond on, so every game gets its performance profile, applied when it starts and undone when it closes. Big Game Mode shows what is really in effect, measures whether a change helped, and manages upscaling and frame generation inside games, with full backup and undo."
+msgid "Big Game Mode is the gaming center of BigLinux. Turbo switches falcond on, so every game gets its performance profile, applied when it starts and undone when it closes. Big Game Mode shows what is really in effect, measures whether a change helped, and manages upscaling and frame generation inside games, with full backup and undo."
 msgstr "Big Game Mode este centrul de jocuri al BigLinux. Turbo pornește falcond, astfel încât fiecare joc primește profilul său de performanță, aplicat când pornește și anulat când se închide. Big Game Mode arată ce este cu adevărat în vigoare, măsoară dacă o modificare a ajutat și gestionează upscaling-ul și generarea de cadre în jocuri, cu copie de rezervă completă și anulare."
 
 #: bigame-engine/bigame-core/src/processes.rs:96
@@ -1687,7 +1691,7 @@ msgid "Choose the upscaler named in the steps in the game's graphics menu"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
-msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
+msgid "Choose what games should favor: one of the three presets under the power button, in the same card."
 msgstr "Alege ce să favorizeze jocurile: una dintre cele trei presetări de sub butonul de pornire, în același card."
 
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
@@ -1781,7 +1785,7 @@ msgid "Closing the window leaves Big Game Mode in the tray, still watching for g
 msgstr "Închiderea ferestrei lasă Big Game Mode în zona de notificare, urmărind în continuare jocurile. Istoric păstrează raportul Turbo, jocurile care s-au blocat și ce spun falcond, Gamescope și driverele GPU."
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:71
-msgid "Colour scheme"
+msgid "Color scheme"
 msgstr "Schemă de culori"
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:354
@@ -1965,6 +1969,10 @@ msgstr "Nu s-a putut schimba DNS-ul"
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1226
 msgid "Could not change vkBasalt's file"
 msgstr "Nu s-a putut modifica fișierul vkBasalt"
+
+#: bigame-engine/bigame-ui/src/views/settings.rs
+msgid "Could not clear the downloaded game information"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:343
 msgid "Could not create the profile"
@@ -4474,7 +4482,7 @@ msgstr "Neinstalat. Suprapunerea de performanță; captează și timpii de cadru
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1065
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:952
-msgid "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games."
+msgid "Not installed. Visual filters (sharpening, color) for Vulkan and Proton games."
 msgstr "Neinstalat. Filtre vizuale (accentuare, culoare) pentru jocurile Vulkan și Proton."
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1517
@@ -4533,6 +4541,10 @@ msgstr "Nerecomandat"
 #: bigame-engine/bigame-ui/src/views/telemetry.rs:240
 msgid "Not reported"
 msgstr "Nu este raportat"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Not running"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
@@ -5309,7 +5321,7 @@ msgid "Players report it running, without the maker's support. It can stop worki
 msgstr "Jucătorii raportează că rulează, fără suportul producătorului. Poate înceta să funcționeze după o actualizare și nu garantează că un cont este în siguranță."
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:161
-msgid "Post-processing filters (sharpening, colour) in Vulkan games"
+msgid "Post-processing filters (sharpening, color) in Vulkan games"
 msgstr "Filtre de post-procesare (accentuare, culoare) în jocurile Vulkan"
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:35
@@ -5932,7 +5944,7 @@ msgid "Review your profile settings before saving."
 msgstr "Revizuiește setările profilului înainte de salvare."
 
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:268
-msgid "Richer colour (Colourfulness), more contrast in light and shade (FakeHDR) and a fine film grain (FilmGrain2). Made by Narayan, of the Nara Linux channel on YouTube: %s. It uses three ReShade shaders, downloaded once from GitHub (ReShade and SweetFX, fixed versions, each checked against its SHA-256) into ~/.local/share/reshade."
+msgid "Richer color (Colourfulness), more contrast in light and shade (FakeHDR) and a fine film grain (FilmGrain2). Made by Narayan, of the Nara Linux channel on YouTube: %s. It uses three ReShade shaders, downloaded once from GitHub (ReShade and SweetFX, fixed versions, each checked against its SHA-256) into ~/.local/share/reshade."
 msgstr "Culori mai bogate (Colourfulness), mai mult contrast în lumini și umbre (FakeHDR) și o granulație fină de film (FilmGrain2). Creat de Narayan, de pe canalul Nara Linux de pe YouTube: %s. Folosește trei shadere ReShade, descărcate o singură dată de pe GitHub (ReShade și SweetFX, versiuni fixe, fiecare verificată după SHA-256) în ~/.local/share/reshade."
 
 #: bigame-engine/bigame-ui/src/views/report.rs:161
@@ -6074,6 +6086,10 @@ msgstr "Salvează, apoi pornește jocul cu Lansează (Turbo) sau din propriul s�
 
 #: bigame-ui/src/views/tuning.rs
 msgid "Saved, but falcond does not run with these settings"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/tuning.rs
+msgid "Saved, but games get it only after you log in again"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:107
@@ -6259,7 +6275,7 @@ msgid "Shows a notification, never a window over your game. The profile is built
 msgstr "Afișează o notificare, niciodată o fereastră peste joc. Profilul este construit pentru acest sistem, iar revizuirea sa arată de ce a fost aleasă fiecare valoare. Nu se creează nimic decât dacă alegi tu."
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:746
-msgid "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favour and your games, which is all most people need."
+msgid "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favor and your games, which is all most people need."
 msgstr "Arată filele Reglaje și Detalii din Optimizare, Jurnale din Istoric și setările tehnice din fiecare pagină: falcond, planificatoare CPU, Gamescope, vkBasalt, generare de cadre. Oprit, Big Game Mode arată Turbo, ce să favorizeze jocurile și jocurile tale, adică tot ce le trebuie celor mai mulți."
 
 #: bigame-engine/bigame-ui/src/widgets/scheduler_info.rs:87
@@ -7051,12 +7067,8 @@ msgstr "Versiunea cu care a fost testat Big Game Mode, verificată după SHA-256
 msgid "The render size takes effect once an output size is chosen, here or in Tuning."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/settings.rs:267
-msgid "The resolvers the DNS comparison in Optimization measures"
-msgstr "Resolverele pe care le măsoară comparația DNS din Optimizare"
-
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:183
-msgid "The result is artefacts, added latency and unpredictable behaviour."
+msgid "The result is artifacts, added latency and unpredictable behavior."
 msgstr "Rezultatul este artefacte, latență suplimentară și comportament imprevizibil."
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1161
@@ -7403,7 +7415,7 @@ msgid "Turbo preset"
 msgstr "Presetare Turbo"
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:130
-msgid "Turbo presets chosen before switching it on (More FPS, Locked 60 FPS, Enhanced graphics), a redrawn Home with a power button, live readings and the running game's features as coloured flags; Tuning, game profiles and the profile wizard on one model, with every conflict asked; Gamescope and Wine FSR reach Steam games through their launch options; launchers are no longer taken for the game; Details tells when falcond does not apply a game's profile, and why."
+msgid "Turbo presets chosen before switching it on (More FPS, Locked 60 FPS, Enhanced graphics), a redrawn Home with a power button, live readings and the running game's features as colored flags; Tuning, game profiles and the profile wizard on one model, with every conflict asked; Gamescope and Wine FSR reach Steam games through their launch options; launchers are no longer taken for the game; Details tells when falcond does not apply a game's profile, and why."
 msgstr "Presetări Turbo alese înainte de pornirea lui (Mai multe FPS, 60 FPS fixe, Grafică mai bună), o pagină Acasă redesenată cu un buton de pornire, citiri în timp real și funcțiile jocului în rulare ca etichete colorate; Reglaje, profilurile de joc și asistentul de profil pe un singur model, cu o întrebare pentru fiecare conflict; Gamescope și Wine FSR ajung la jocurile Steam prin opțiunile lor de lansare; lansatoarele nu mai sunt luate drept joc; Detalii spune când falcond nu aplică profilul unui joc, și de ce."
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:115
@@ -7485,7 +7497,7 @@ msgstr "Oprirea Turbo sau schimbarea presetării ajunge la Steam și Heroic dup�
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1765
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1284
-msgid "Two frame generators at once cause artefacts, added latency and unpredictable behaviour. Keep one."
+msgid "Two frame generators at once cause artifacts, added latency and unpredictable behavior. Keep one."
 msgstr "Două generatoare de cadre simultan provoacă artefacte, latență suplimentară și comportament imprevizibil. Păstrează unul."
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:344
@@ -7720,11 +7732,11 @@ msgid "Virtual"
 msgstr "Virtual"
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1061
-msgid "Visual filters (sharpening, colour) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off."
+msgid "Visual filters (sharpening, color) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off."
 msgstr "Filtre vizuale (accentuare, culoare) pentru jocurile Vulkan și Proton. Un stil, nu o accelerare: costă puțin timp de GPU. În joc, tasta Home îl pornește și îl oprește."
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1091
-msgid "Visual filters (sharpening, colour), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off."
+msgid "Visual filters (sharpening, color), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off."
 msgstr "Filtre vizuale (claritate, culoare), doar pentru jocuri. Pornit aici, îl primesc jocurile pe care le pornește Steam sau Big Game Mode, iar niciun alt program nu îl încarcă (nici măcar o IA locală); profilul unui joc îl poate porni sau opri doar pentru acel joc. Costă timp de GPU. În timpul jocului, tasta Home îl pornește și îl oprește."
 
 #: bigame-engine/bigame-core/src/turbo_preset.rs:87
@@ -7818,6 +7830,10 @@ msgstr "Ce a rămas pe „Configurație generală” urmează Reglaje → Afișa
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1558
 msgid "What is left on “General configuration” follows Tuning: Wine FSR from the session environment, vkBasalt in the games Steam or Big Game Mode starts."
 msgstr "Ce a rămas pe „Configurație generală” urmează Reglaje: Wine FSR din mediul sesiunii, vkBasalt în jocurile pe care le pornește Steam sau Big Game Mode."
+
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "What is left on “General configuration” follows Tuning: vkBasalt in the games Steam or Big Game Mode starts."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs
 msgid "What is left on “General configuration” keeps Heroic's own settings for this game."
@@ -7985,7 +8001,7 @@ msgid "While a game runs, Big Game Mode reads nothing behind it, watches only fo
 msgstr "Cât timp rulează un joc, Big Game Mode nu citește nimic în spatele lui, urmărește doar închiderea jocului, iar citirile sale de pe disc așteaptă jocul"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:205
-msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one coloured flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, grey is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
+msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one colored flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, gray is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
 msgstr "Cât timp rulează un joc: coperta, lansatorul, de cât timp rulează, ce spun despre el ProtonDB și lista anti-cheat și câte un indicator colorat pentru fiecare funcție (profil, planificator, alimentare, Gamescope, upscaling, generare de cadre, MangoHud, vkBasalt, limită de cadre). Verde înseamnă în vigoare, galben configurat dar nevăzut în joc, gri oprit sau indisponibil. Creează profil apare când jocul nu are unul; Vezi raportul Turbo îl deschide în Istoric."
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs
@@ -8665,11 +8681,11 @@ msgid "falcond protects a game's VRAM only when the dmem controller is delegated
 msgstr "falcond protejează VRAM-ul unui joc doar când controlerul dmem este delegat sesiunii tale (serviciul dmemcg-booster face asta); fără el, jocurile rulează ca înainte, fără protecție"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:271
-msgid "falcond recognises a game by the name of its process, as the system monitor shows it, not by its title. When a game without a profile starts with Turbo on, Big Game Mode can offer to create one."
+msgid "falcond recognizes a game by the name of its process, as the system monitor shows it, not by its title. When a game without a profile starts with Turbo on, Big Game Mode can offer to create one."
 msgstr "falcond recunoaște un joc după numele procesului său, așa cum îl arată monitorul de sistem, nu după titlu. Când un joc fără profil pornește cu Turbo pornit, Big Game Mode poate oferi să creeze unul."
 
 #: bigame-engine/bigame-ui/src/views/profiles.rs:897
-msgid "falcond recognises the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."
+msgid "falcond recognizes the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."
 msgstr "falcond recunoaște jocul după numele procesului său (așa cum îl arată monitorul de sistem), nu după titlu. Un profil sub alt nume nu se aplică niciodată."
 
 #: bigame-engine/bigame-core/src/health.rs:620
@@ -9459,7 +9475,7 @@ msgid "sched-ext lets a scheduler loaded at runtime replace the kernel's CPU sch
 msgstr "sched-ext permite unui planificator încărcat în timpul execuției să înlocuiască planificatorul CPU al nucleului. falcond îl comută per joc când un profil cere unul, ceea ce necesită serviciul scx_loader."
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:310
-msgid "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favour the interactive task — the game — over background work."
+msgid "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favor the interactive task — the game — over background work."
 msgstr "sched-ext înlocuiește planificatorul CPU al nucleului cu unul încărcat în timpul execuției. Cele orientate spre jocuri (lavd, bpfland) favorizează sarcina interactivă — jocul — în fața activității din fundal."
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:163

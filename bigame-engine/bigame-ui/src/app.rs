@@ -697,9 +697,7 @@ fn install_missing_packages_hint(missing: &[String], runs: Option<String>) -> St
 
     format!(
         "{}\n\n{}\n\n{}: {}",
-        i18n(
-            "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
-        ),
+        i18n(crate::widgets::optimization::NOT_IN_REPOSITORIES),
         i18n("Or switch off, in Optimization → Tuning, the setting that needs it."),
         i18n("Missing packages"),
         missing.join(", ")

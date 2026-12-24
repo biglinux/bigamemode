@@ -1835,7 +1835,7 @@ fn build_choice(cfg: &AiGraphicsConfig) -> Choice {
         Kind::Conflict,
         &i18n("OptiScaler and lsfg-vk both generate frames in this game"),
         &i18n(
-            "Two frame generators at once cause artefacts, added latency and unpredictable behaviour. Keep one.",
+            "Two frame generators at once cause artifacts, added latency and unpredictable behavior. Keep one.",
         ),
     );
     lsfg_conflict.set_visible(false);

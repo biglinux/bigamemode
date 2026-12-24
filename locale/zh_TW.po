@@ -1342,6 +1342,10 @@ msgstr "Big Game Mode 會向 ProtonDB 查詢每款 Steam 遊戲的評級，為�
 msgid "Big Game Mode asks it to quit, as closing its window would (SIGTERM). Anything you have not saved in it may be lost. A program that ignores the request keeps running: nothing forces it."
 msgstr "Big Game Mode 會請求它結束，就像關閉它的視窗一樣（SIGTERM）。其中未儲存的內容可能會丟失。忽略該請求的程式會繼續執行：不會強制結束。"
 
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode 無法啟動此遊戲，其啟動器也不從 Big Game Mode 獲取啟動設定：它從工作階段環境中獲得“調校”的 Wine FSR，但不會獲得 vkBasalt——vkBasalt 只作用於由 Steam 或 Big Game Mode 啟動的遊戲。"
@@ -1386,7 +1390,7 @@ msgid "Big Game Mode is in the middle of something it has to finish, such as a m
 msgstr "Big Game Mode 正在進行必須完成的操作，例如測量或切換 Turbo。現在結束可能會使某項更改保持套用狀態。"
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:12
-msgid "Big Game Mode is the gaming centre of BigLinux. Turbo switches falcond on, so every game gets its performance profile, applied when it starts and undone when it closes. Big Game Mode shows what is really in effect, measures whether a change helped, and manages upscaling and frame generation inside games, with full backup and undo."
+msgid "Big Game Mode is the gaming center of BigLinux. Turbo switches falcond on, so every game gets its performance profile, applied when it starts and undone when it closes. Big Game Mode shows what is really in effect, measures whether a change helped, and manages upscaling and frame generation inside games, with full backup and undo."
 msgstr "Big Game Mode 是 BigLinux 的遊戲中心。Turbo 會開啟 falcond，使每個遊戲都獲得自己的效能設定檔，在遊戲啟動時套用，關閉時復原。Big Game Mode 會顯示真正生效的內容，測量某項更改是否有說明，並管理遊戲內的超解析度和影格生成，提供完整的備份和復原功能。"
 
 #: bigame-engine/bigame-core/src/processes.rs:96
@@ -1651,7 +1655,7 @@ msgid "Choose the upscaler named in the steps in the game's graphics menu"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
-msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
+msgid "Choose what games should favor: one of the three presets under the power button, in the same card."
 msgstr "選擇遊戲應優先什麼：同一卡片中電源按鈕下方的三個預設組合之一。"
 
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
@@ -1745,7 +1749,7 @@ msgid "Closing the window leaves Big Game Mode in the tray, still watching for g
 msgstr "關閉視窗後 Big Game Mode 會留在系統匣中，繼續監視遊戲。“記錄”儲存 Turbo 報告、當機的遊戲，以及 falcond、Gamescope 和 GPU 驅動程式的輸出。"
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:71
-msgid "Colour scheme"
+msgid "Color scheme"
 msgstr "配色方案"
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:354
@@ -1929,6 +1933,10 @@ msgstr "無法更改 DNS"
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1226
 msgid "Could not change vkBasalt's file"
 msgstr "無法更改 vkBasalt 的檔案"
+
+#: bigame-engine/bigame-ui/src/views/settings.rs
+msgid "Could not clear the downloaded game information"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:343
 msgid "Could not create the profile"
@@ -4438,7 +4446,7 @@ msgstr "未安裝。效能疊加層；它還會採集“在此遊戲中測量”
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1065
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:952
-msgid "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games."
+msgid "Not installed. Visual filters (sharpening, color) for Vulkan and Proton games."
 msgstr "未安裝。適用於 Vulkan 和 Proton 遊戲的視覺濾鏡（銳利化、色彩）。"
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1517
@@ -4497,6 +4505,10 @@ msgstr "不推薦"
 #: bigame-engine/bigame-ui/src/views/telemetry.rs:240
 msgid "Not reported"
 msgstr "未報告"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Not running"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
@@ -5273,7 +5285,7 @@ msgid "Players report it running, without the maker's support. It can stop worki
 msgstr "玩家報告可以執行，但沒有開發商的支援。更新後可能無法執行，也不能保證帳號安全。"
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:161
-msgid "Post-processing filters (sharpening, colour) in Vulkan games"
+msgid "Post-processing filters (sharpening, color) in Vulkan games"
 msgstr "Vulkan 遊戲中的後處理濾鏡（銳利化、色彩）"
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:35
@@ -5896,7 +5908,7 @@ msgid "Review your profile settings before saving."
 msgstr "儲存前請檢查你的設定檔設定。"
 
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:268
-msgid "Richer colour (Colourfulness), more contrast in light and shade (FakeHDR) and a fine film grain (FilmGrain2). Made by Narayan, of the Nara Linux channel on YouTube: %s. It uses three ReShade shaders, downloaded once from GitHub (ReShade and SweetFX, fixed versions, each checked against its SHA-256) into ~/.local/share/reshade."
+msgid "Richer color (Colourfulness), more contrast in light and shade (FakeHDR) and a fine film grain (FilmGrain2). Made by Narayan, of the Nara Linux channel on YouTube: %s. It uses three ReShade shaders, downloaded once from GitHub (ReShade and SweetFX, fixed versions, each checked against its SHA-256) into ~/.local/share/reshade."
 msgstr "更豐富的色彩（Colourfulness）、更強的明暗對比（FakeHDR）以及細膩的膠片顆粒（FilmGrain2）。由 YouTube 上 Nara Linux 頻道的 Narayan 製作：%s。它使用三個 ReShade 著色器，從 GitHub 一次性下載到 ~/.local/share/reshade（ReShade 和 SweetFX，固定版本，每個都驗證 SHA-256）。"
 
 #: bigame-engine/bigame-ui/src/views/report.rs:161
@@ -6038,6 +6050,10 @@ msgstr "儲存，然後透過“啟動（Turbo）”或遊戲自己的啟動器�
 
 #: bigame-ui/src/views/tuning.rs
 msgid "Saved, but falcond does not run with these settings"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/tuning.rs
+msgid "Saved, but games get it only after you log in again"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:107
@@ -6223,7 +6239,7 @@ msgid "Shows a notification, never a window over your game. The profile is built
 msgstr "只顯示通知，絕不會在遊戲上方彈出視窗。設定檔是針對本機生成的，其預覽會說明選擇每個值的原因。除非你選擇建立，否則不會建立任何內容。"
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:746
-msgid "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favour and your games, which is all most people need."
+msgid "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favor and your games, which is all most people need."
 msgstr "顯示“最佳化”中的“調校”和“詳情”標籤頁、“記錄”中的“記錄檔”，以及每個頁面中的技術設定：falcond、CPU 排程器、Gamescope、vkBasalt、影格生成。關閉時，Big Game Mode 顯示 Turbo、遊戲應優先什麼以及你的遊戲，這已能滿足大多數人的需要。"
 
 #: bigame-engine/bigame-ui/src/widgets/scheduler_info.rs:87
@@ -7013,12 +7029,8 @@ msgstr "Big Game Mode 測試時使用的版本，會與其記錄的 SHA-256 進�
 msgid "The render size takes effect once an output size is chosen, here or in Tuning."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/settings.rs:267
-msgid "The resolvers the DNS comparison in Optimization measures"
-msgstr "“最佳化”中的 DNS 對比所測量的解析程式"
-
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:183
-msgid "The result is artefacts, added latency and unpredictable behaviour."
+msgid "The result is artifacts, added latency and unpredictable behavior."
 msgstr "結果是畫面瑕疵、延遲增加以及不可預測的行為。"
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1161
@@ -7363,7 +7375,7 @@ msgid "Turbo preset"
 msgstr "Turbo 預設組合"
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:130
-msgid "Turbo presets chosen before switching it on (More FPS, Locked 60 FPS, Enhanced graphics), a redrawn Home with a power button, live readings and the running game's features as coloured flags; Tuning, game profiles and the profile wizard on one model, with every conflict asked; Gamescope and Wine FSR reach Steam games through their launch options; launchers are no longer taken for the game; Details tells when falcond does not apply a game's profile, and why."
+msgid "Turbo presets chosen before switching it on (More FPS, Locked 60 FPS, Enhanced graphics), a redrawn Home with a power button, live readings and the running game's features as colored flags; Tuning, game profiles and the profile wizard on one model, with every conflict asked; Gamescope and Wine FSR reach Steam games through their launch options; launchers are no longer taken for the game; Details tells when falcond does not apply a game's profile, and why."
 msgstr "開啟前即可選擇的 Turbo 預設組合（更高 FPS、鎖定 60 FPS、增強畫質）；重新設計的“首頁”，帶電源按鈕、即時讀數，並以彩色標記顯示正在執行遊戲的特性；“調校”、遊戲設定檔和設定檔向導統一為同一模型，每處衝突都會詢問；Gamescope 和 Wine FSR 透過啟動選項作用於 Steam 遊戲；啟動器不再被誤認為遊戲；“詳情”會說明 falcond 何時不套用某個遊戲的設定檔及其原因。"
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:115
@@ -7445,7 +7457,7 @@ msgstr "關閉 Turbo 或更改預設組合會在 Steam 和 Heroic 關閉後同�
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1765
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1284
-msgid "Two frame generators at once cause artefacts, added latency and unpredictable behaviour. Keep one."
+msgid "Two frame generators at once cause artifacts, added latency and unpredictable behavior. Keep one."
 msgstr "同時使用兩個影格生成器會導致畫面瑕疵、延遲增加以及不可預測的行為。請只保留一個。"
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:344
@@ -7678,11 +7690,11 @@ msgid "Virtual"
 msgstr "虛擬"
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1061
-msgid "Visual filters (sharpening, colour) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off."
+msgid "Visual filters (sharpening, color) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off."
 msgstr "適用於 Vulkan 和 Proton 遊戲的視覺濾鏡（銳利化、色彩）。它改變的是外觀，而不是提速：會佔用少量 GPU 時間。在遊戲中，按 Home 鍵可開啟和關閉它。"
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1091
-msgid "Visual filters (sharpening, colour), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off."
+msgid "Visual filters (sharpening, color), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off."
 msgstr "視覺濾鏡（銳利化、色彩），僅用於遊戲。在此開啟後，由 Steam 或 Big Game Mode 啟動的遊戲會獲得它，其他程式（包括本機 AI）都不會載入它；遊戲自己的設定檔可以只為該遊戲開啟或關閉它。它會佔用 GPU 時間。在遊戲中，按 Home 鍵可開啟和關閉它。"
 
 #: bigame-engine/bigame-core/src/turbo_preset.rs:87
@@ -7776,6 +7788,10 @@ msgstr "保留為“一般設定”的項目遵循“調校 → 顯示”。"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1558
 msgid "What is left on “General configuration” follows Tuning: Wine FSR from the session environment, vkBasalt in the games Steam or Big Game Mode starts."
 msgstr "保留為“一般設定”的項目遵循“調校”：Wine FSR 來自工作階段環境，vkBasalt 作用於由 Steam 或 Big Game Mode 啟動的遊戲。"
+
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "What is left on “General configuration” follows Tuning: vkBasalt in the games Steam or Big Game Mode starts."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs
 msgid "What is left on “General configuration” keeps Heroic's own settings for this game."
@@ -7943,7 +7959,7 @@ msgid "While a game runs, Big Game Mode reads nothing behind it, watches only fo
 msgstr "遊戲執行時，Big Game Mode 不會在背景讀取任何內容，只監視遊戲何時關閉，其磁碟讀取也會讓位於遊戲"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:205
-msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one coloured flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, grey is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
+msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one colored flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, gray is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
 msgstr "遊戲執行時：封面、啟動器、已執行時長、ProtonDB 和反作弊清單對它的評價，以及每項功能一個彩色標誌（設定檔、排程器、功耗、Gamescope、超解析度、影格生成、MangoHud、vkBasalt、影格率上限）。綠色表示已生效，黃色表示已設定但未在遊戲中看到，灰色表示關閉或不可用。遊戲沒有設定檔時會出現“建立設定檔”；“檢視 Turbo 報告”會在“記錄”中開啟報告。"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs
@@ -8621,11 +8637,11 @@ msgid "falcond protects a game's VRAM only when the dmem controller is delegated
 msgstr "只有當 dmem 控制器被委派給你的工作階段時（由 dmemcg-booster 服務完成），falcond 才會保護遊戲的顯示記憶體；否則遊戲照常執行，但沒有這項保護"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:271
-msgid "falcond recognises a game by the name of its process, as the system monitor shows it, not by its title. When a game without a profile starts with Turbo on, Big Game Mode can offer to create one."
+msgid "falcond recognizes a game by the name of its process, as the system monitor shows it, not by its title. When a game without a profile starts with Turbo on, Big Game Mode can offer to create one."
 msgstr "falcond 透過處理程序名識別遊戲（即系統監視器中顯示的名稱），而不是透過標題。當沒有設定檔的遊戲在 Turbo 開啟時啟動，Big Game Mode 可以提示建立一個。"
 
 #: bigame-engine/bigame-ui/src/views/profiles.rs:897
-msgid "falcond recognises the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."
+msgid "falcond recognizes the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."
 msgstr "falcond 透過處理程序名稱（即系統監視器中顯示的名稱）而不是標題來識別遊戲。以其他名稱建立的設定檔永遠不會生效。"
 
 #: bigame-engine/bigame-core/src/health.rs:620
@@ -9413,7 +9429,7 @@ msgid "sched-ext lets a scheduler loaded at runtime replace the kernel's CPU sch
 msgstr "sched-ext 允許用執行時載入的排程器取代核心的 CPU 排程器。當設定檔請求排程器時，falcond 會按遊戲切換，這需要 scx_loader 服務。"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:310
-msgid "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favour the interactive task — the game — over background work."
+msgid "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favor the interactive task — the game — over background work."
 msgstr "sched-ext 用執行時載入的排程器取代核心的 CPU 排程器。面向遊戲的排程器（lavd、bpfland）會優先照顧交互式任務 — 也就是遊戲 — 而非背景工作。"
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:163
