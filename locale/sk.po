@@ -4107,6 +4107,10 @@ msgstr "NetworkManager zmenu neprijal"
 msgid "NetworkManager did not accept the previous settings"
 msgstr "NetworkManager neprijal predchádzajúce nastavenia"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager did not list its connections, so the DNS cannot be changed from here"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:584
 msgid "NetworkManager does not allow this user to change network settings"
 msgstr "NetworkManager tomuto používateľovi nedovoľuje meniť nastavenia siete"
@@ -4795,6 +4799,14 @@ msgstr "Po spustení hry otvorte stránku Optimalizácia a uvidíte, čo skutoč
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:97
 msgid "Open Tuning"
 msgstr "Otvoriť Ladenie"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again to see what it holds now; what you changed here is lost. Or save over it, and what changed in it is lost."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
@@ -5945,6 +5957,18 @@ msgstr "Uložiť a spustiť"
 msgid "Save diagnostics"
 msgstr "Uložiť diagnostiku"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again, and the game has this profile once more."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save over it"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1105
 msgid "Save the profile first?"
 msgstr "Najprv uložiť profil?"
@@ -6634,6 +6658,10 @@ msgstr "Súbor, v ktorom Heroic uchováva nastavenia tejto hry. Pri uložení do
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "Súbor tak, ako ste ho nechali, alebo príklad vkBasalt, keď žiadny nie je. Zvolením po nejakom štýle sa vráti váš súbor."
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:53
 msgid "The first of each is discarded. More runs show smaller differences."
 msgstr "Prvý beh každého druhu sa nepočíta. Viac behov odhalí menšie rozdiely."
@@ -7087,6 +7115,18 @@ msgstr "Meria, ako rýchlo každý resolver odpovie na dotaz. Neovplyvňuje čas
 msgid "This needs an AMD X3D processor (5800X3D, 7800X3D, 9800X3D…). Nothing to do: it is a hardware feature, not a fault."
 msgstr "Vyžaduje procesor AMD X3D (5800X3D, 7800X3D, 9800X3D…). Nie je čo robiť: ide o hardvérovú funkciu, nie o chybu."
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This profile cannot be opened"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was changed after it was opened here"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was deleted after it was opened here"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:75
 msgid "Three presets, Fastest, Quiet and Pretty; only Quiet caps the frame rate, at a rate that fits the screen (half of 160 Hz is 80), and never in a game that generates frames"
 msgstr "Tri predvoľby, Rýchly, Tichý a Pekný; snímkovú frekvenciu obmedzuje iba Tichý, a to na hodnotu, ktorá sedí k obrazovke (polovica zo 160 Hz je 80), a nikdy nie v hre, ktorá generuje snímky"
@@ -7495,10 +7535,6 @@ msgstr "Použije sa, keď je veľkosť vykresľovania menšia ako výstupná ve�
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:207
 msgid "V-Cache"
 msgstr "V-Cache"
-
-#: bigame-engine/bigame-core/src/profiles.rs:253
-msgid "VCache mode set but AMD 3D V-Cache not detected"
-msgstr "Režim VCache je nastavený, ale AMD 3D V-Cache nebola zistená"
 
 #: bigame-engine/bigame-core/src/graphics/report.rs:513
 msgid "VKD3D-Proton's cache (vkd3d-proton.cache) is in the game's folder: it has run with Direct3D 12 here"
@@ -8082,6 +8118,10 @@ msgstr "Váš procesor má 3D V-Cache na jednom zo svojich CCD. Vyberte, ktorý 
 msgid "Your profile %s is applied by falcond"
 msgstr "Váš profil %s používa falcond"
 
+#: bigame-engine/bigame-core/src/health.rs
+msgid "Your profiles"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/backend.rs:260
 msgid "a 64-bit game; this one is 32-bit"
 msgstr "64-bitová hra; táto je 32-bitová"
@@ -8335,6 +8375,10 @@ msgstr "falcond sa pýta scx_loader pri spustení hry; zlyhanie nájdete v sekci
 
 #: bigame-core/src/config.rs
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:440
@@ -8662,10 +8706,6 @@ msgstr "pozdržané, kým hra beží"
 #: bigame-engine/bigame-core/src/graphics/plan.rs:836
 msgid "if the game crashes with it, OptiScaler's wiki suggests %s under [SystemSettings] in the game's Engine.ini"
 msgstr "ak hra s ním padá, wiki OptiScaler odporúča %s v sekcii [SystemSettings] v súbore Engine.ini hry"
-
-#: bigame-engine/bigame-core/src/profiles.rs:835
-msgid "imported profile has no name"
-msgstr "importovaný profil nemá názov"
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:383
 msgid "in the game's environment"

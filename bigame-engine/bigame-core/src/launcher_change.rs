@@ -13,10 +13,17 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::heroic_launch::Written;
 use crate::launchers::Launcher;
 
 /// Held from reading what a change starts from until it is made.
 static CHANGING: Mutex<()> = Mutex::new(());
+
+/// Wait for the change being made, if any, and keep others out until the
+/// guard goes. Not while a [`Turn`] is held.
+pub(crate) fn alone() -> MutexGuard<'static, ()> {
+    CHANGING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// One of Big Game Mode's own TOML files, as it was and as it will be.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +46,12 @@ pub(crate) struct HeroicFile {
     pub before: Option<String>,
     /// The text to write.
     pub after: String,
+    /// The game's name in the file.
+    #[serde(default)]
+    pub app: String,
+    /// What of `after` is Big Game Mode's.
+    #[serde(default)]
+    pub written: Written,
 }
 
 /// Everything one change writes.
@@ -96,22 +109,28 @@ impl OwnFile {
     ///
     /// # Errors
     /// Returns an error when it cannot be read or parsed.
-    pub(crate) fn changed<T: Serialize + serde::de::DeserializeOwned + Default>(
+    pub(crate) fn changed<T: Serialize + serde::de::DeserializeOwned + Default + PartialEq>(
         file: PathBuf,
         change: impl FnOnce(&mut T),
     ) -> Result<Self> {
         let before = read(&file)?;
-        let mut value: T = match &before {
-            Some(text) => {
-                toml::from_str(text).with_context(|| format!("parse {}", file.display()))?
-            }
-            None => T::default(),
+        let parse = || -> Result<T> {
+            before.as_deref().map_or_else(
+                || Ok(T::default()),
+                |text| toml::from_str(text).with_context(|| format!("parse {}", file.display())),
+            )
         };
+        let mut value = parse()?;
         change(&mut value);
+        let after = if value == parse()? {
+            before.clone().unwrap_or_default()
+        } else {
+            toml::to_string_pretty(&value)?
+        };
         Ok(Self {
-            after: toml::to_string_pretty(&value)?,
-            before,
             file,
+            before,
+            after,
         })
     }
 
@@ -166,6 +185,103 @@ fn table(text: Option<&str>) -> Result<toml::Table> {
     Ok(toml::from_str(text.unwrap_or_default())?)
 }
 
+/// For each word of `from`, the word of `to` it is, in the longest run of
+/// words both have in the same order.
+fn aligned(from: &[&str], to: &[&str]) -> Vec<Option<usize>> {
+    let mut common = vec![vec![0_usize; to.len() + 1]; from.len() + 1];
+    for i in (0..from.len()).rev() {
+        for j in (0..to.len()).rev() {
+            common[i][j] = if from[i] == to[j] {
+                common[i + 1][j + 1] + 1
+            } else {
+                common[i + 1][j].max(common[i][j + 1])
+            };
+        }
+    }
+    let mut at = 0;
+    (0..from.len())
+        .map(|i| {
+            while at < to.len() && common[i][at] == common[i][at + 1] {
+                at += 1;
+            }
+            let found = at < to.len() && common[i][at] > common[i + 1][at];
+            let word = found.then_some(at);
+            at += usize::from(found);
+            word
+        })
+        .collect()
+}
+
+/// The launch options `now` with the change from `before` to `after` undone.
+/// Options edited since keep the edit; those the change never reached are
+/// left as they are.
+fn options_without(now: &str, before: &str, after: &str) -> String {
+    use crate::steam::{is_command, option_words};
+    if now == after {
+        return before.to_owned();
+    }
+    let (old, new, words) = (option_words(before), option_words(after), option_words(now));
+    let (from_old, from_new) = (aligned(&old, &words), aligned(&new, &words));
+    let unlike = |from: &[Option<usize>]| {
+        let kept = from.iter().flatten().count();
+        from.len() + words.len() - 2 * kept
+    };
+    if unlike(&from_old) <= unlike(&from_new) {
+        return now.to_owned();
+    }
+    // What the change took out goes back after the word it followed.
+    let stayed = aligned(&old, &new);
+    let mut back: Vec<Vec<&str>> = vec![Vec::new(); words.len() + 1];
+    let mut place = 0;
+    for (word, new_at) in old.iter().zip(&stayed) {
+        match new_at {
+            Some(j) => place = from_new[*j].map_or(place, |at| at + 1),
+            None => back[place].push(word),
+        }
+    }
+    let put_in: Vec<usize> = (0..new.len())
+        .filter(|j| !stayed.contains(&Some(*j)))
+        .filter_map(|j| from_new[j])
+        .collect();
+    let mut out = std::mem::take(&mut back[0]);
+    for (at, word) in words.iter().enumerate() {
+        // The game's own command stays behind a wrapper of the user's.
+        if !put_in.contains(&at) || (is_command(word) && !out.is_empty()) {
+            out.push(word);
+        }
+        out.append(&mut back[at + 1]);
+    }
+    crate::steam_gamescope::joined(&out)
+}
+
+impl HeroicFile {
+    /// The text `now` of the file with this change undone; `None` when there
+    /// was no file. Settings changed since keep the change.
+    fn without(&self, now: &str) -> Option<String> {
+        if now == self.after {
+            return self.before.clone();
+        }
+        if Some(now) == self.before.as_deref() {
+            return self.before.clone();
+        }
+        let undone = crate::heroic_launch::transform(
+            now,
+            &self.app,
+            &self.written,
+            &crate::heroic_launch::Wanted::default(),
+            &crate::heroic_launch::Defaults::default(),
+        );
+        Some(match undone {
+            Ok((text, _)) => text,
+            Err(e) => {
+                tracing::warn!(target: "launch", file = %self.file.display(), error = %format!("{e:#}"),
+                    "a game's settings do not read; an unfinished change to them is left as it is");
+                now.to_owned()
+            }
+        })
+    }
+}
+
 impl LauncherChange {
     fn write(&self, launchers: &Launchers) -> Result<()> {
         for own in &self.own {
@@ -181,43 +297,36 @@ impl LauncherChange {
     }
 
     /// Put back whatever of this change is in force, the launcher's files
-    /// first. One changed again since it was written stays, and so does Big
-    /// Game Mode's record, since its words may still be there. Returns the
-    /// launcher that is open and has to be closed for it.
+    /// first; what else was changed there since stays. Returns the launcher
+    /// that is open and has to be closed for it.
     fn take_back(&self, launchers: &Launchers) -> Result<Option<Launcher>> {
-        let mut changed_since = false;
         for c in &self.steam {
-            match crate::steam::launch_options(&c.config, &c.app) {
-                Some(now) if now == c.after => {
-                    if (launchers.open)(Launcher::Steam) {
-                        return Ok(Some(Launcher::Steam));
-                    }
-                    (launchers.steam)(&c.config, &c.app, &c.before)?;
+            let Some(now) = crate::steam::launch_options(&c.config, &c.app) else {
+                continue;
+            };
+            let back = options_without(&now, &c.before, &c.after);
+            if back != now {
+                if (launchers.open)(Launcher::Steam) {
+                    return Ok(Some(Launcher::Steam));
                 }
-                Some(now) => changed_since |= now != c.before,
-                None => {}
+                (launchers.steam)(&c.config, &c.app, &back)?;
             }
         }
         for h in &self.heroic {
-            match (read(&h.file)?, &h.before) {
-                (Some(now), before) if now == h.after => {
-                    if (launchers.open)(h.launcher) {
-                        return Ok(Some(h.launcher));
-                    }
-                    match before {
-                        Some(text) => (launchers.heroic)(&h.file, text)?,
-                        None => std::fs::remove_file(&h.file)
-                            .with_context(|| format!("remove {}", h.file.display()))?,
-                    }
+            let Some(now) = read(&h.file)? else {
+                continue;
+            };
+            let back = h.without(&now);
+            if back.as_ref() != Some(&now) {
+                if (launchers.open)(h.launcher) {
+                    return Ok(Some(h.launcher));
                 }
-                (Some(now), before) => changed_since |= Some(&now) != before.as_ref(),
-                (None, _) => {}
+                match back {
+                    Some(text) => (launchers.heroic)(&h.file, &text)?,
+                    None => std::fs::remove_file(&h.file)
+                        .with_context(|| format!("remove {}", h.file.display()))?,
+                }
             }
-        }
-        if changed_since {
-            tracing::warn!(target: "launch",
-                "a game's settings changed since a change that did not finish; its record is kept");
-            return Ok(None);
         }
         for own in &self.own {
             own.take_back()?;
@@ -234,7 +343,7 @@ impl Turn {
     /// Returns an error when an unfinished change cannot be read or taken
     /// back; it is then still noted.
     pub(crate) fn begin(launcher: For) -> Result<Begun> {
-        let alone = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+        let alone = alone();
         let note = note(launcher);
         let open = take_back_noted(&note, &LAUNCHERS)?;
         if let Some(open) = open {
@@ -381,6 +490,8 @@ mod tests {
                     file: self.at("game.json"),
                     before: None,
                     after: "{}".into(),
+                    app: "hades".into(),
+                    written: Written::default(),
                 }],
             }
         }
@@ -515,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn options_edited_since_keep_their_record() {
+    fn options_edited_since_keep_the_edit() {
         let games = Games::new();
         let change = games.change();
         change.own[0].write().unwrap();
@@ -523,8 +634,97 @@ mod tests {
         crate::steam::write_launch_options(&games.at("a.vdf"), "10", edited).unwrap();
         games.with(|_, launchers| change.take_back(launchers).unwrap());
         let (there, record) = games.state();
-        assert_eq!(there[0], edited);
-        assert!(record.contains_key("Hades.exe"));
+        assert_eq!(there[0], "-novid");
+        assert!(!record.contains_key("Hades.exe"));
+    }
+
+    #[test]
+    fn an_undone_change_leaves_only_the_edit() {
+        const PUT_IN: (&str, &str) = (
+            "PROTON_LOG=1 mangohud %command%",
+            "PROTON_LOG=1 gamescope -f -- mangohud %command%",
+        );
+        const TAKEN_OUT: (&str, &str) = ("DXVK_HUD=0 mangohud %command%", "");
+        for ((before, after), now, back) in [
+            (PUT_IN, PUT_IN.1, PUT_IN.0),
+            (PUT_IN, PUT_IN.0, PUT_IN.0),
+            (
+                PUT_IN,
+                "PROTON_LOG=1 gamescope -f -- mangohud %command% -novid",
+                "PROTON_LOG=1 mangohud %command% -novid",
+            ),
+            (
+                PUT_IN,
+                "mangohud %command% -novid",
+                "mangohud %command% -novid",
+            ),
+            (PUT_IN, "", ""),
+            (TAKEN_OUT, "", "DXVK_HUD=0 mangohud %command%"),
+            (TAKEN_OUT, "-novid", "DXVK_HUD=0 mangohud %command% -novid"),
+            (
+                TAKEN_OUT,
+                "DXVK_HUD=0 mangohud %command% -novid",
+                "DXVK_HUD=0 mangohud %command% -novid",
+            ),
+            (
+                ("", "mangohud %command%"),
+                "gamemoderun mangohud %command%",
+                "gamemoderun %command%",
+            ),
+            (("", "mangohud %command%"), "-novid", "-novid"),
+            (
+                (
+                    "gamescope -f -- %command%",
+                    "gamescope -W 1280 -- %command%",
+                ),
+                "A=1 gamescope -W 1280 -- %command%",
+                "A=1 gamescope -f -- %command%",
+            ),
+        ] {
+            assert_eq!(options_without(now, before, after), back, "{now:?}");
+        }
+    }
+
+    #[test]
+    fn heroic_settings_changed_since_keep_the_change() {
+        let wanted = crate::heroic_launch::Wanted {
+            show_mangohud: true,
+            env: vec![("ENABLE_VKBASALT".into(), "1".into())],
+            ..crate::heroic_launch::Wanted::default()
+        };
+        let before = "{\n  \"hades\": {\n    \"maxSharpness\": 3\n  }\n}";
+        let (after, written) = crate::heroic_launch::transform(
+            before,
+            "hades",
+            &Written::default(),
+            &wanted,
+            &crate::heroic_launch::Defaults::default(),
+        )
+        .unwrap();
+        let file = HeroicFile {
+            launcher: Launcher::Heroic { flatpak: false },
+            file: "game.json".into(),
+            before: Some(before.into()),
+            after: after.clone(),
+            app: "hades".into(),
+            written,
+        };
+        let sharper = |text: &str| text.replace(": 3", ": 5");
+        assert_eq!(file.without(&after).as_deref(), Some(before));
+        assert_eq!(file.without(&sharper(&after)), Some(sharper(before)));
+        assert_eq!(file.without(&sharper(before)), Some(sharper(before)));
+        assert_eq!(file.without("damaged").as_deref(), Some("damaged"));
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_writes_nothing() {
+        let games = Games::new();
+        let written = std::fs::read_to_string(games.at("record.toml")).unwrap();
+        for (file, text) in [("record.toml", written.as_str()), ("none.toml", "")] {
+            let own = OwnFile::changed(games.at(file), |_: &mut Record| {}).unwrap();
+            assert_eq!(own.after, text);
+            assert!(!own.changes());
+        }
     }
 
     #[test]

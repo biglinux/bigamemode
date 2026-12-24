@@ -25,7 +25,7 @@ use bigame_core::optimization::{
     self as opt, Feature, GameOptimization, SCHEDULER_MODES, VCACHE_MODES,
 };
 use bigame_core::overview::State;
-use bigame_core::profiles::{Agreed, Deleted, LinesLeftOut, ProfileExists, refusal};
+use bigame_core::profiles::{Agreed, ChangedSince, Deleted, LinesLeftOut, ProfileExists, refusal};
 use bigame_core::video_config::VideoConfig;
 
 use crate::i18n::{error_text, i18n};
@@ -750,6 +750,15 @@ pub async fn save_or_ask<T: Send + 'static>(
                 "open" => return Saved::Open(there.stem.clone()),
                 _ => return Saved::Cancelled,
             }
+        } else if let Some(changed) = refusal::<ChangedSince>(&e) {
+            match ask_to_overwrite(parent, &e, changed.is_deleted)
+                .await
+                .as_str()
+            {
+                "save" => agreed.overwrite = true,
+                "open" => return Saved::Open(changed.stem.clone()),
+                _ => return Saved::Cancelled,
+            }
         } else if let Some(LinesLeftOut(lines)) = refusal(&e) {
             if ask_to_leave_out(parent, lines).await != "save" {
                 return Saved::Cancelled;
@@ -806,6 +815,35 @@ async fn ask_to_replace(parent: &impl IsA<gtk4::Widget>, refused: &anyhow::Error
     dialog.choose_future(parent).await
 }
 
+/// Ask whether a profile whose file changed since it was opened is saved
+/// (`save`), or opened as it is now (`open`), which a deleted one cannot be.
+async fn ask_to_overwrite(
+    parent: &impl IsA<gtk4::Widget>,
+    refused: &anyhow::Error,
+    is_deleted: bool,
+) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(crate::i18n::error_text(refused))
+        .body(if is_deleted {
+            i18n("Save it again, and the game has this profile once more.")
+        } else {
+            i18n("Open it again to see what it holds now; what you changed here is lost. Or save over it, and what changed in it is lost.")
+        })
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    if is_deleted {
+        dialog.add_response("save", &i18n("Save it again"));
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+    } else {
+        dialog.add_response("save", &i18n("Save over it"));
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Destructive);
+        dialog.add_response("open", &i18n("Open it again"));
+    }
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
+}
+
 /// Ask whether a profile is saved without `lines` (`save`).
 async fn ask_to_leave_out(parent: &impl IsA<gtk4::Widget>, lines: &[String]) -> glib::GString {
     let dialog = adw::AlertDialog::builder()
@@ -850,7 +888,7 @@ fn not_kept(report: &opt::SaveReport) -> Vec<String> {
             "falcond is not installed, so the game's performance profile was not saved; its other settings were. Install falcond for per-game performance profiles.",
         ));
     }
-    if let Some(e) = &report.old_file {
+    for e in &report.old_files {
         problems.push(
             i18n("The old profile is still there: %s").replace("%s", &crate::i18n::error_text(e)),
         );

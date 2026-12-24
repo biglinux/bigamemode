@@ -34,26 +34,60 @@ use crate::widgets::toast;
 thread_local! {
     /// The library on screen, for [`open`].
     static LIBRARY: RefCell<std::rc::Weak<LibraryView>> = const { RefCell::new(std::rc::Weak::new()) };
+    /// The editors made, some of them gone by now.
+    static EDITORS: RefCell<Vec<std::rc::Weak<Editor>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Show the profile in file `stem` in Games, from anywhere in the window.
+/// Show the profile in file `stem` in Games, from anywhere in the window: in
+/// its editor when it has one open, or in a new one.
 pub fn open(stem: &str) {
     let Some(view) = LIBRARY.with_borrow(std::rc::Weak::upgrade) else {
         return;
     };
+    let is_its = |editor: &Rc<Editor>| editor.saved.borrow().stem() == Some(stem);
+    if let Some(editor) = open_editors().into_iter().find(is_its) {
+        editor.bring_to_front();
+        return;
+    }
     let card = view
         .entries
         .borrow()
         .iter()
         .find(|e| e.profile_stem.as_deref() == Some(stem))
         .cloned();
-    view.nav.push(&build_detail_page(stem, card.as_ref()));
-    if let Err(e) = view
-        .nav
-        .activate_action("win.go", Some(&"games".to_variant()))
-    {
+    view.nav.push(&build_detail_page(stem, card));
+    go_to_games(&view.nav);
+}
+
+fn go_to_games(nav: &adw::NavigationView) {
+    if let Err(e) = nav.activate_action("win.go", Some(&"games".to_variant())) {
         tracing::warn!(error = %e, "could not open Games");
     }
+}
+
+/// The editors whose page is still in Games.
+fn open_editors() -> Vec<Rc<Editor>> {
+    EDITORS.with_borrow_mut(|editors| {
+        editors.retain(|e| e.upgrade().is_some_and(|e| e.nav().is_some()));
+        editors.iter().filter_map(std::rc::Weak::upgrade).collect()
+    })
+}
+
+/// Leave every editor with changes that are not saved, asking about each.
+/// Returns whether the person let all of them go; one that is saving now is
+/// passed over.
+pub async fn leave_editors(app: &adw::Application) -> bool {
+    for editor in open_editors() {
+        if editor.is_saving() || !editor.unsaved() {
+            continue;
+        }
+        crate::profile_offer::show_window(app);
+        editor.bring_to_front();
+        if !editor.leave().await {
+            return false;
+        }
+    }
+    true
 }
 
 /// [`open`], for the profile that applies to `process`.
@@ -829,90 +863,126 @@ fn wizard_button() -> gtk4::Button {
     button
 }
 
-/// The editor for the profile in file `stem`, each part read from its owner
-/// (`GameOptimization::load`). `card` is the game's card, when the editor
-/// was opened from one: its title and install folder.
-fn build_detail_page(stem: &str, card: Option<&game_card::Entry>) -> adw::NavigationPage {
-    build_editor(GameOptimization::load(stem), card, false)
+/// The profile an editor shows.
+enum Source {
+    /// The one in the file of this stem, each part read from its owner.
+    File(String),
+    /// A new one for this process.
+    New(String),
+    /// One just saved, whose parts are not all where they belong yet.
+    Saved(Box<GameOptimization>),
+}
+
+impl Source {
+    fn read(&self) -> anyhow::Result<GameOptimization> {
+        match self {
+            Self::File(stem) => GameOptimization::open(stem),
+            Self::New(process) => Ok(GameOptimization::new(process)),
+            Self::Saved(g) => Ok((**g).clone()),
+        }
+    }
+}
+
+/// The editor for the profile in file `stem`. `card` is the game's card, when
+/// the editor was opened from one: its title and install folder.
+fn build_detail_page(stem: &str, card: Option<game_card::Entry>) -> adw::NavigationPage {
+    editor_page(stem, card, Source::File(stem.to_owned()))
 }
 
 /// The editor for a new profile keyed on `process`.
-fn build_new_page(process: &str, card: Option<&game_card::Entry>) -> adw::NavigationPage {
-    build_editor(GameOptimization::new(process), card, true)
+fn build_new_page(process: &str, card: Option<game_card::Entry>) -> adw::NavigationPage {
+    editor_page(&i18n("New Profile"), card, Source::New(process.to_owned()))
 }
 
-/// A game's profile: the same sections as Tuning, for this game only.
-///
-/// What the editor needs to know about the machine and the game (sched-ext
-/// over the system bus, `/usr/bin`, `OptiScaler` in the game's folder) is read
-/// off the main thread; the page shows a spinner until then.
-fn build_editor(
-    g: GameOptimization,
-    card: Option<&game_card::Entry>,
-    is_new: bool,
-) -> adw::NavigationPage {
+/// A page for a game's profile: the same sections as Tuning, for this game
+/// only. It shows a spinner until [`fill_editor`] has read them.
+fn editor_page(title: &str, card: Option<game_card::Entry>, source: Source) -> adw::NavigationPage {
     let spinner = adw::Spinner::builder()
         .width_request(32)
         .height_request(32)
         .halign(gtk4::Align::Center)
         .valign(gtk4::Align::Center)
         .build();
-    let nav_page = adw::NavigationPage::builder().child(&spinner).build();
-    fill_editor(&nav_page, g, card.cloned(), is_new);
-    nav_page
+    let page = adw::NavigationPage::builder()
+        .title(title)
+        .child(&spinner)
+        .build();
+    fill_editor(&page, card, source);
+    page
 }
 
-/// Name `page` for the profile `g` and put its editor in it once that is
-/// read; what the page holds stays until then.
-fn fill_editor(
-    page: &adw::NavigationPage,
-    g: GameOptimization,
-    card: Option<game_card::Entry>,
-    is_new: bool,
-) {
+/// Put in `page` the editor for `source`, named for its game; what the page
+/// holds stays until then.
+///
+/// The profile and what the editor needs to know about the machine and the
+/// game (sched-ext over the system bus, `/usr/bin`, `OptiScaler` in the game's
+/// folder) are read off the main thread.
+fn fill_editor(page: &adw::NavigationPage, card: Option<game_card::Entry>, source: Source) {
     let title = card
         .as_ref()
         .map(|c| c.title.clone())
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| g.profile.name.clone());
-    if is_new {
-        page.set_title(&i18n("New Profile"));
-    } else {
-        page.set_title(&title);
-    }
+        .filter(|t| !t.is_empty());
     let target = card.as_ref().and_then(|c| c.target.clone());
-    let process = g.profile.name.clone();
+    let is_new = matches!(source, Source::New(_));
+    let file = match &source {
+        Source::File(stem) => Some(stem.clone()),
+        Source::New(_) | Source::Saved(_) => None,
+    };
     let page = page.clone();
     glib::spawn_future_local(async move {
         let read = gio::spawn_blocking(move || {
-            (
-                ui::Machine::detect(),
-                ui::Game::detect(&process, &title, target),
-            )
+            let g = source.read()?;
+            let title = title.unwrap_or_else(|| g.profile.name.clone());
+            let game = ui::Game::detect(&g.profile.name, &title, target);
+            anyhow::Ok((g, ui::Machine::detect(), game))
         })
         .await;
-        match read {
-            Ok((m, game)) => {
-                let content = editor(&page, g, card.as_ref(), is_new, &m, game);
-                page.set_child(Some(&content));
-                // What had the focus, if the page was filled before, is gone.
-                let in_front = page
-                    .ancestor(adw::NavigationView::static_type())
-                    .and_downcast::<adw::NavigationView>()
-                    .and_then(|nav| nav.visible_page())
-                    .is_some_and(|visible| visible == page);
-                if page.is_mapped() && in_front {
-                    content.child_focus(gtk4::DirectionType::TabForward);
+        let content = match read {
+            Ok(Ok((g, m, game))) => {
+                if !is_new {
+                    page.set_title(&game.title);
                 }
+                editor(&page, g, card.as_ref(), is_new, &m, game)
             }
-            Err(_) => page.set_child(Some(
-                &adw::StatusPage::builder()
-                    .icon_name("dialog-error-symbolic")
-                    .title(i18n("the worker thread stopped"))
-                    .build(),
-            )),
+            Ok(Err(e)) => unreadable(&page, file.as_deref(), &error_text(&e)),
+            Err(_) => unreadable(&page, None, &i18n("the worker thread stopped")),
+        };
+        page.set_child(Some(&content));
+        // What had the focus, if the page was filled before, is gone.
+        let in_front = nav_of(&page)
+            .and_then(|nav| nav.visible_page())
+            .is_some_and(|visible| visible == page);
+        if page.is_mapped() && in_front {
+            content.child_focus(gtk4::DirectionType::TabForward);
         }
     });
+}
+
+/// The view `page` is in.
+fn nav_of(page: &adw::NavigationPage) -> Option<adw::NavigationView> {
+    page.ancestor(adw::NavigationView::static_type())
+        .and_downcast()
+}
+
+/// What `page` holds in place of the editor when its profile cannot be shown:
+/// why, and a way to delete it when it is the user's, in `file`.
+fn unreadable(page: &adw::NavigationPage, file: Option<&str>, why: &str) -> adw::ToolbarView {
+    let status = adw::StatusPage::builder()
+        .icon_name("dialog-error-symbolic")
+        .title(i18n("This profile cannot be opened"))
+        .description(glib::markup_escape_text(why))
+        .build();
+    let header = adw::HeaderBar::new();
+    header.set_show_end_title_buttons(false);
+    header.set_show_start_title_buttons(false);
+    if let Some(stem) = file.filter(|stem| bigame_core::profiles::is_users(stem)) {
+        header.pack_end(&delete_button(page, stem, stem, stem));
+    }
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&header);
+    content.set_content(Some(&status));
+    page.set_can_pop(true);
+    content
 }
 
 /// [`fill_editor`]'s content once the machine `m` and the `game` are read.
@@ -1020,18 +1090,19 @@ fn editor(
     // As the rows give it back, so that only what is changed in them differs.
     let opened = shown();
     saved.replace(opened);
-    let editor = Editor {
+    let editor = Rc::new(Editor {
         page: nav_page.downgrade(),
         saved,
         shown,
         card: card.cloned(),
         is_new,
         save_btn: save_btn.downgrade(),
-    };
+    });
+    EDITORS.with_borrow_mut(|editors| editors.push(Rc::downgrade(&editor)));
     {
-        let editor = editor.clone();
+        let editor = Rc::clone(&editor);
         save_btn.connect_clicked(move |_| {
-            let editor = editor.clone();
+            let editor = Rc::clone(&editor);
             glib::spawn_future_local(async move { editor.save_shown().await });
         });
     }
@@ -1048,8 +1119,12 @@ fn editor(
     if let Some(stem) = editor.saved.borrow().stem() {
         detail_header.pack_end(&export_button(stem));
     }
-    if editor.saved.borrow().is_users() {
-        detail_header.pack_end(&delete_button(&editor, &game.title));
+    {
+        let saved = editor.saved.borrow();
+        if let Some(stem) = saved.stem().filter(|_| saved.is_users()) {
+            let process = &saved.profile.name;
+            detail_header.pack_end(&delete_button(nav_page, stem, process, &game.title));
+        }
     }
     toolbar.add_top_bar(&detail_header);
     toolbar.set_content(Some(page.widget()));
@@ -1066,7 +1141,7 @@ fn editor(
     );
     add_ways_back(&toolbar, &leave);
     leave.connect_activate(move |_, _| {
-        let editor = editor.clone();
+        let editor = Rc::clone(&editor);
         glib::spawn_future_local(async move { editor.leave().await });
     });
     toolbar
@@ -1090,8 +1165,7 @@ fn add_ways_back(content: &adw::ToolbarView, leave: &gio::SimpleAction) {
     content.add_controller(mouse);
 }
 
-/// A profile's open editor.
-#[derive(Clone)]
+/// A profile's open editor. Its page's widgets own it.
 struct Editor {
     page: glib::WeakRef<adw::NavigationPage>,
     /// The profile as opened or last saved.
@@ -1109,14 +1183,32 @@ impl Editor {
     /// The view the page is in: what outlives the page's widgets, which a
     /// save replaces, and the page itself, which can be left meanwhile.
     fn nav(&self) -> Option<adw::NavigationView> {
-        self.page
-            .upgrade()?
-            .ancestor(adw::NavigationView::static_type())
-            .and_downcast()
+        nav_of(&self.page.upgrade()?)
+    }
+
+    /// Show its page over any other in the view, which stay open under it.
+    fn bring_to_front(&self) {
+        let (Some(nav), Some(page)) = (self.nav(), self.page.upgrade()) else {
+            return;
+        };
+        let open = nav.navigation_stack();
+        let mut pages: Vec<adw::NavigationPage> =
+            open.iter().filter_map(std::result::Result::ok).collect();
+        if pages.last() != Some(&page) {
+            pages.retain(|p| *p != page);
+            pages.push(page);
+            nav.replace(&pages);
+        }
+        go_to_games(&nav);
     }
 
     fn unsaved(&self) -> bool {
-        (self.shown)().differs_from(&self.saved.borrow())
+        let saved = self.saved.borrow();
+        saved.is_partly_saved() || (self.shown)().differs_from(&saved)
+    }
+
+    fn is_saving(&self) -> bool {
+        self.save_btn.upgrade().is_some_and(|b| !b.is_sensitive())
     }
 
     /// The profile as the page shows it, or why it cannot be saved.
@@ -1131,26 +1223,27 @@ impl Editor {
     }
 
     /// Go back, asking first what becomes of changes that are not saved.
-    /// Does nothing while a save runs: it may yet be refused.
-    async fn leave(&self) {
-        let saving = self.save_btn.upgrade().is_some_and(|b| !b.is_sensitive());
-        let Some(nav) = self.nav().filter(|_| !saving) else {
-            return;
+    /// Returns whether the person let the page go. Does nothing while a save
+    /// runs: it may yet be refused.
+    async fn leave(&self) -> bool {
+        let Some(nav) = self.nav().filter(|_| !self.is_saving()) else {
+            return false;
         };
         if self.unsaved() {
             match ui::ask_unsaved(&nav).await.as_str() {
                 "save" => {
                     if !self.save_shown().await {
-                        return;
+                        return false;
                     }
                 }
                 "discard" => {}
-                _ => return,
+                _ => return false,
             }
         }
         if nav.visible_page() == self.page.upgrade() {
             nav.pop();
         }
+        true
     }
 
     /// [`Self::save`] what the page shows, or say why it cannot be saved.
@@ -1201,16 +1294,24 @@ impl Editor {
             }
         }
         self.set_saving(true);
+        // Quitting waits for it: the helper may already have the profile.
+        let busy = crate::app::Busy::hold();
+        let asked_name = g.profile.name.clone();
         let saved = ui::save_or_ask(&page, move |agreed| {
             let mut g = g.clone();
             g.save(agreed).map(|report| (g, report))
         })
         .await;
+        drop(busy);
         self.set_saving(false);
         let (g, report) = match saved {
             ui::Saved::Done(done) => done,
             ui::Saved::Open(stem) => {
-                open(&stem);
+                if self.saved.borrow().stem() == Some(&stem) {
+                    fill_editor(&page, self.card.clone(), Source::File(stem));
+                } else {
+                    open(&stem);
+                }
                 return false;
             }
             ui::Saved::Cancelled => return false,
@@ -1220,13 +1321,21 @@ impl Editor {
             }
         };
         ui::report_save(&nav, &report, &i18n("Profile saved"));
+        let name = g.profile.name.clone();
         let before = self.saved.replace(g.clone());
-        let renamed = !before.profile.name.eq_ignore_ascii_case(&g.profile.name);
+        let renamed = !before.profile.name.eq_ignore_ascii_case(&name);
         // Under another file or name, everything the page says of it changes.
-        if self.is_new || renamed || before.stem() != g.stem() {
+        if self.is_new
+            || before.profile.name != name
+            || asked_name != name
+            || before.stem() != g.stem()
+        {
             // A profile for another process is not this card's game's.
             let card = self.card.clone().filter(|_| !renamed);
-            fill_editor(&page, g, card, false);
+            // Read again: the game may have parts this save left alone.
+            let file = g.stem().filter(|_| !g.is_partly_saved()).map(str::to_owned);
+            let source = file.map_or_else(|| Source::Saved(Box::new(g)), Source::File);
+            fill_editor(&page, card, source);
         }
         true
     }
@@ -1257,7 +1366,7 @@ async fn ask_rename(parent: &impl IsA<gtk4::Widget>, old: &str, new: &str) -> gl
 /// It checks the profile, offers to save what is not saved yet (a profile
 /// that is not saved does not apply), switches Turbo on through Home's
 /// `app.turbo` when it is off, and starts the game as its card does.
-fn launch_button(entry: game_card::Entry, editor: &Editor) -> gtk4::Button {
+fn launch_button(entry: game_card::Entry, editor: &Rc<Editor>) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .child(
             &adw::ButtonContent::builder()
@@ -1268,7 +1377,7 @@ fn launch_button(entry: game_card::Entry, editor: &Editor) -> gtk4::Button {
         .tooltip_text(i18n("Start this game with Turbo on and this profile"))
         .css_classes(["suggested-action"])
         .build();
-    let editor = editor.clone();
+    let editor = Rc::clone(editor);
     button.connect_clicked(move |btn| {
         let g = match editor.edited() {
             Ok(g) => g,
@@ -1300,14 +1409,14 @@ fn launch_button(entry: game_card::Entry, editor: &Editor) -> gtk4::Button {
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
-        let editor = editor.clone();
+        let editor = Rc::clone(&editor);
         dialog.connect_response(None, move |_, response| match response {
             "launch" => with_turbo(&anchor, entry.clone()),
             "save" => {
                 let Some(nav) = editor.nav() else {
                     return;
                 };
-                let (editor, g) = (editor.clone(), g.clone());
+                let (editor, g) = (Rc::clone(&editor), g.clone());
                 // Started with the settings of the process it was saved for.
                 let entry = game_card::Entry {
                     key: g.profile.name.clone(),
@@ -1540,28 +1649,29 @@ fn export_button(stem: &str) -> gtk4::Button {
     export_btn
 }
 
-/// Delete, for a profile of the user's. No "activate" beside it: falcond
-/// applies a game's profile by itself when the game's process starts.
-fn delete_button(editor: &Editor, title: &str) -> gtk4::Button {
+/// Delete, for the user's profile in file `stem`, for `process`, that `page`
+/// shows. No "activate" beside it: falcond applies a game's profile by itself
+/// when the game's process starts.
+fn delete_button(
+    page: &adw::NavigationPage,
+    stem: &str,
+    process: &str,
+    title: &str,
+) -> gtk4::Button {
     let delete_btn = gtk4::Button::builder()
         .icon_name("user-trash-symbolic")
         .tooltip_text(i18n("Delete Profile"))
         .css_classes(["destructive-action"])
         .build();
     delete_btn.update_property(&[gtk4::accessible::Property::Label(&i18n("Delete Profile"))]);
-    let (editor, title) = (editor.clone(), title.to_owned());
+    let page = page.downgrade();
+    let (stem, process, title) = (stem.to_owned(), process.to_owned(), title.to_owned());
     delete_btn.connect_clicked(move |btn| {
-        let Some(nav) = editor.nav() else {
+        let Some(nav) = page.upgrade().and_then(|page| nav_of(&page)) else {
             return;
         };
-        let (page, title, btn) = (editor.page.clone(), title.clone(), btn.clone());
-        let (stem, process) = {
-            let saved = editor.saved.borrow();
-            (
-                saved.stem().unwrap_or_default().to_owned(),
-                saved.profile.name.clone(),
-            )
-        };
+        let (page, btn) = (page.clone(), btn.clone());
+        let (stem, process, title) = (stem.clone(), process.clone(), title.clone());
         btn.set_sensitive(false);
         glib::spawn_future_local(async move {
             if delete_profile(&nav, stem, process, &title).await {
@@ -2113,8 +2223,8 @@ fn launch_failed(anchor: &gtk4::Widget, title: &str, why: &str) {
 /// keyed on the game's real process name, so falcond can match it.
 fn open_profile(entry: &game_card::Entry, nav: &adw::NavigationView) {
     match &entry.profile_stem {
-        Some(stem) => nav.push(&build_detail_page(stem, Some(entry))),
-        None => nav.push(&build_new_page(&entry.key, Some(entry))),
+        Some(stem) => nav.push(&build_detail_page(stem, Some(entry.clone()))),
+        None => nav.push(&build_new_page(&entry.key, Some(entry.clone()))),
     }
 }
 

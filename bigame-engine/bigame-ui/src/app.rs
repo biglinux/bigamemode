@@ -62,6 +62,8 @@ thread_local! {
     /// how many are running, and whether Quit waits for them.
     static BUSY: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static QUIT_WHEN_DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Quit is asking the person something.
+    static IS_ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Held while work runs that quitting would leave half done; Quit then asks
@@ -83,33 +85,46 @@ impl Drop for Busy {
             b.set(b.get().saturating_sub(1));
             b.get()
         });
-        if left == 0 && QUIT_WHEN_DONE.with(std::cell::Cell::get) {
+        if left == 0 && QUIT_WHEN_DONE.with(std::cell::Cell::take) {
             // Out of the drop: quitting tears down what may be dropping us.
+            // Asked again: the work may be a save that was refused.
             glib::idle_add_local_once(|| {
-                if let Some(app) = gtk4::gio::Application::default() {
-                    app.quit();
+                if let Some(app) = gtk4::gio::Application::default().and_downcast() {
+                    request_quit(&app);
                 }
             });
         }
     }
 }
 
-/// Quit, unless work is running that quitting would cut short: then ask,
-/// and quit once it has finished.
+/// Quit, once the person said what becomes of a profile's changes that are not
+/// saved and the work that quitting would cut short has finished.
 fn request_quit(app: &adw::Application) {
-    if BUSY.with(std::cell::Cell::get) == 0 {
-        app.quit();
+    if IS_ASKING.with(|asking| asking.replace(true)) {
+        crate::profile_offer::show_window(app);
         return;
     }
-    let Some(win) = app
-        .active_window()
-        .or_else(|| app.windows().into_iter().next())
-    else {
+    let app = app.clone();
+    glib::spawn_future_local(async move {
+        let may_quit =
+            crate::views::profiles::leave_editors(&app).await && may_leave_work(&app).await;
+        IS_ASKING.with(|asking| asking.set(false));
+        if may_quit {
+            app.quit();
+        }
+    });
+}
+
+/// Whether no work is running that quitting would cut short; otherwise ask
+/// whether to quit once it has finished.
+async fn may_leave_work(app: &adw::Application) -> bool {
+    if BUSY.with(std::cell::Cell::get) == 0 {
+        return true;
+    }
+    let Some(win) = crate::profile_offer::show_window(app) else {
         QUIT_WHEN_DONE.with(|q| q.set(true));
-        return;
+        return false;
     };
-    win.set_visible(true);
-    win.present();
     let dialog = adw::AlertDialog::new(
         Some(&i18n("Quit when finished?")),
         Some(&i18n(
@@ -120,19 +135,12 @@ fn request_quit(app: &adw::Application) {
     dialog.add_response("quit", &i18n("Quit When Finished"));
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
-    dialog.connect_response(None, |_, response| {
-        if response != "quit" {
-            return;
-        }
-        if BUSY.with(std::cell::Cell::get) == 0 {
-            if let Some(app) = gtk4::gio::Application::default() {
-                app.quit();
-            }
-        } else {
-            QUIT_WHEN_DONE.with(|q| q.set(true));
-        }
-    });
-    dialog.present(Some(&win));
+    if dialog.choose_future(&win).await != "quit" {
+        return false;
+    }
+    let is_done = BUSY.with(std::cell::Cell::get) == 0;
+    QUIT_WHEN_DONE.with(|q| q.set(!is_done));
+    is_done
 }
 
 /// Reverse-domain application identifier.

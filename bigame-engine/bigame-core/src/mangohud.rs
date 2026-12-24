@@ -297,12 +297,25 @@ pub enum Applied {
 /// Returns an error if the setting cannot be saved, Steam's configuration
 /// cannot be written or verified, or the Flatpak Steam has no `MangoHud`.
 pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
+    apply_over(process, crate::game_settings::load(process)?.mangohud, mode)
+}
+
+/// Take `MangoHud` out of the game whose process is `process`, whose saved
+/// choice was `saved` and is Off already.
+///
+/// # Errors
+/// As [`apply`].
+pub(crate) fn take_out(process: &str, saved: Mode) -> Result<Applied> {
+    apply_over(process, saved, Mode::Off)
+}
+
+fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
     let games: Vec<crate::games::DetectedGame> = crate::games::detect_all()
         .into_iter()
         .filter(|g| g.profile_key() == process)
         .collect();
     if let Some(launcher) = games.iter().find_map(|g| g.launcher.clone()) {
-        return apply_to_launcher(process, &launcher, mode);
+        return apply_to_launcher(process, &launcher, saved, mode);
     }
     let apps: Vec<String> = games
         .into_iter()
@@ -328,15 +341,12 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
         ));
     }
     if apps.is_empty() {
-        let mut settings = crate::game_settings::load(process)?;
-        settings.mangohud = mode;
-        crate::game_settings::save(process, &settings)?;
+        crate::game_settings::change(process, |s| s.mangohud = mode)?;
         return Ok(Applied::LaunchPlan);
     }
     let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
         return Ok(Applied::SteamRunning);
     };
-    let settings = crate::game_settings::load(process)?;
     let records: SteamRecords = read_record(&added_path())?;
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
     let (steam, added, last) = steam_plan(
@@ -344,7 +354,7 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
         &apps,
         &|config, app| crate::steam::launch_options(config, app),
         records.get(process),
-        settings.mangohud,
+        saved,
         mode,
     );
     turn.make(LauncherChange {
@@ -367,43 +377,32 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
 fn apply_to_launcher(
     process: &str,
     launcher: &crate::games::LauncherRef,
+    saved: Mode,
     mode: Mode,
 ) -> Result<Applied> {
     use crate::games::LauncherRef;
     match launcher {
         LauncherRef::Heroic { .. } => {
-            // Written with the game's other launch settings in Heroic, from
-            // the saved choice; the choice goes back if it is not written.
-            let mut settings = crate::game_settings::load(process)?;
-            let before = settings.mangohud;
-            settings.mangohud = mode;
-            crate::game_settings::save(process, &settings)?;
-            let applied = crate::optimization::apply_heroic(process);
-            if !matches!(
-                applied,
-                Ok(crate::heroic_launch::Applied::Written
-                    | crate::heroic_launch::Applied::Unchanged
-                    | crate::heroic_launch::Applied::NotHeroic)
-            ) {
-                let mut settings = crate::game_settings::load(process)?;
-                settings.mangohud = before;
-                crate::game_settings::save(process, &settings)?;
-            }
-            if let crate::heroic_launch::Applied::HeroicRunning { .. } = applied? {
-                return Ok(Applied::LauncherRunning("Heroic"));
+            match crate::optimization::set_heroic_mangohud(process, mode)? {
+                crate::heroic_launch::Applied::HeroicRunning { .. } => {
+                    return Ok(Applied::LauncherRunning("Heroic"));
+                }
+                crate::heroic_launch::Applied::NotHeroic => {
+                    crate::game_settings::change(process, |s| s.mangohud = mode)?;
+                }
+                crate::heroic_launch::Applied::Written
+                | crate::heroic_launch::Applied::Unchanged => {}
             }
         }
         LauncherRef::Lutris { config_file } => {
-            let mut settings = crate::game_settings::load(process)?;
             lutris_apply(
                 config_file,
                 &lutris_record_path(),
-                settings.mangohud,
+                saved,
                 mode,
                 &write_keeping_backup,
             )?;
-            settings.mangohud = mode;
-            crate::game_settings::save(process, &settings)?;
+            crate::game_settings::change(process, |s| s.mangohud = mode)?;
         }
     }
     Ok(Applied::Launcher {

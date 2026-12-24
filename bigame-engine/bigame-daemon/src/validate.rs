@@ -9,17 +9,11 @@
 //! an encoding that was not thought of; permitting only a known-good character
 //! set does not.
 
+use bigame_core::assignments::{kept_lines, strict};
 use bigame_core::{config, optimization};
 
 /// Longest accepted profile name. Well under `NAME_MAX` once `.conf` is added.
 const MAX_PROFILE_NAME: usize = 128;
-
-/// Largest accepted configuration or profile payload (64 KiB).
-///
-/// Real profiles are a few hundred bytes. An unauthenticated peer never gets
-/// this far — authorization comes first — so this bounds what an authorized
-/// caller can make the helper write into a file falcond then parses as root.
-const MAX_PAYLOAD: usize = 64 * 1024;
 
 /// Validate a per-game profile name.
 ///
@@ -59,20 +53,6 @@ pub fn profile_name(name: &str) -> Result<(), String> {
 
 fn is_allowed_name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-' | '+')
-}
-
-/// Validate a configuration or profile payload.
-///
-/// # Errors
-/// Returns an error if the payload is too large or contains NUL bytes.
-pub fn payload(content: &str) -> Result<(), String> {
-    if content.len() > MAX_PAYLOAD {
-        return Err(format!("payload exceeds {MAX_PAYLOAD} bytes"));
-    }
-    if content.contains('\0') {
-        return Err("payload contains NUL bytes".into());
-    }
-    Ok(())
 }
 
 /// Keys whose value falcond executes.
@@ -364,109 +344,6 @@ pub fn not_a_root_process(
     }
 }
 
-/// One `key = value` assignment of falcond's configuration format, read
-/// strictly: the key, then the value as written.
-///
-/// falcond's parser (`otter_conf`) does not need a line break after a value:
-/// it reads the next identifier on the same line. A reader that looks only
-/// at the first `=` of a line would then see one key where falcond sees
-/// two — `idle_inhibit = true start_script = "…"` hides a script hook. So
-/// every line must be exactly one assignment, and a value is either a bare
-/// word or a quoted string with no quote, backslash or `#` inside, after
-/// which nothing may follow.
-fn assignment(line: &str) -> Result<Option<(&str, &str)>, String> {
-    // No other white space: falcond's parser stops at a no-break space.
-    let blank = [' ', '\t'];
-    let line = line.trim_matches(blank);
-    if line.is_empty() || line.starts_with('#') {
-        return Ok(None);
-    }
-    let bad = || format!("not one plain `key = value` assignment: {line:?}");
-    let (key, rest) = line.split_once('=').ok_or_else(bad)?;
-    let key = key.trim_end_matches(blank);
-    let first = key.chars().next().ok_or_else(bad)?;
-    if !(first.is_ascii_lowercase() || first == '_')
-        || !key
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-    {
-        return Err(bad());
-    }
-    let value = rest.trim_start_matches(blank);
-    let plain = |s: &str| !s.contains(['"', '\\', '#']);
-    let ok = if let Some(inner) = value.strip_prefix('"') {
-        inner.strip_suffix('"').is_some_and(plain)
-    } else {
-        !value.is_empty()
-            && value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '+' | '-'))
-    };
-    if !ok {
-        return Err(bad());
-    }
-    Ok(Some((key, value)))
-}
-
-/// Settings falcond reads as a boolean.
-const BOOL_KEYS: &[&str] = &[
-    "enable_performance_mode",
-    "performance_mode",
-    "idle_inhibit",
-    "dmem_protect",
-    "disable_split_lock",
-    "fg_perf_mode",
-    "fg_hdr",
-];
-
-/// How often falcond may rescan the process list, in milliseconds: never a
-/// busy loop, never effectively off.
-const POLL_INTERVAL_MS: std::ops::RangeInclusive<u32> = 100..=600_000;
-
-/// Whether `value` is one `key` can take, where that is known for certain:
-/// booleans and falcond's scan interval. The rest keep the general grammar.
-fn value_fits(key: &str, value: &str) -> Result<(), String> {
-    if BOOL_KEYS.contains(&key) && !matches!(value, "true" | "false") {
-        return Err(format!("{key} must be true or false"));
-    }
-    if key == "poll_interval_ms"
-        && !value
-            .parse::<u32>()
-            .is_ok_and(|ms| POLL_INTERVAL_MS.contains(&ms))
-    {
-        return Err(format!(
-            "poll_interval_ms must be between {} and {}",
-            POLL_INTERVAL_MS.start(),
-            POLL_INTERVAL_MS.end()
-        ));
-    }
-    Ok(())
-}
-
-/// Every assignment of `content`, each key once, its value as written.
-fn assignments(content: &str) -> Result<Vec<(&str, &str)>, String> {
-    payload(content)?;
-    if content
-        .chars()
-        .any(|c| c.is_control() && c != '\n' && c != '\t')
-    {
-        return Err("content contains control characters".into());
-    }
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for line in content.lines() {
-        let Some((key, value)) = assignment(line)? else {
-            continue;
-        };
-        if !seen.insert(key) {
-            return Err(format!("{key} is given more than once"));
-        }
-        value_fits(key, value.trim_matches('"'))?;
-        out.push((key, value));
-    }
-    Ok(out)
-}
-
 /// The settings of a payload, their values without quotes: each one of
 /// `allowed`, or one of `kept` with the very value it has there.
 fn accepted<'a>(
@@ -474,7 +351,7 @@ fn accepted<'a>(
     allowed: &[&str],
     kept: &[(&str, &str)],
 ) -> Result<Vec<(&'a str, &'a str)>, String> {
-    assignments(content)?
+    strict(content)?
         .into_iter()
         .map(|(key, written)| {
             if !allowed.contains(&key) && !kept.contains(&(key, written)) {
@@ -498,12 +375,12 @@ fn accepted<'a>(
 ///
 /// # Errors
 /// Returns an error for a key that is not one of [`config::KEYS`], a value it
-/// cannot take, or anything [`assignments`] refuses.
+/// cannot take, or anything [`strict`] refuses.
 pub fn config_settings<'a>(
     content: &'a str,
     schedulers: &[String],
 ) -> Result<Vec<(&'a str, &'a str)>, String> {
-    let settings = assignments(content)?;
+    let settings = strict(content)?;
     for (key, value) in &settings {
         let names = match *key {
             "scx_sched_props" => optimization::SCHEDULER_MODES,
@@ -530,7 +407,7 @@ pub fn config_settings<'a>(
 
 /// Validate a per-game profile payload.
 ///
-/// Beyond the generic [`payload`] checks this rejects `start_script` and
+/// Beyond what [`strict`] refuses this rejects `start_script` and
 /// `stop_script`. falcond runs as `User=root` and spawns those values through
 /// `/bin/sh` (2.0.14: as the user that owns the matched process, which a
 /// profile naming a root process makes root), so accepting them would mean
@@ -544,7 +421,7 @@ pub fn config_settings<'a>(
 /// ([`profile_over`]).
 ///
 /// falcond has its own parser, so anything the two could read differently is
-/// refused outright ([`assignment`]): more than one assignment on a line,
+/// refused outright ([`strict`]): more than one assignment on a line,
 /// quoted keys, control characters (a bare `\r` is a line break to some
 /// parsers and not to others), a key given twice (one parser keeps the first
 /// value, another the last) and any key outside [`PROFILE_KEYS`].
@@ -637,20 +514,13 @@ pub fn profile_name_matches(name: &str, payload: &str) -> Result<(), String> {
 /// Validate a profile to be saved as `name` over a file that holds
 /// `replaced`: as [`profile_payload`] and [`profile_name_matches`] do, except
 /// that it may repeat the script hooks and unknown keys of `replaced`, which
-/// an administrator wrote there, with the very values they have.
-///
-/// `replaced` is read as strictly. One that falcond could read otherwise, or
-/// match another process by, lends nothing: a script it runs for another
-/// game, or not at all, would run for `name` after the save.
+/// an administrator wrote there, with the very values they have
+/// ([`kept_lines`]).
 ///
 /// # Errors
 /// Returns an error for anything those two refuse and `replaced` does not hold.
 pub fn profile_over(name: &str, payload: &str, replaced: &str) -> Result<(), String> {
-    let quoted = format!("\"{name}\"");
-    let kept = assignments(replaced)
-        .ok()
-        .filter(|settings| settings.contains(&("name", &quoted)))
-        .unwrap_or_default();
+    let kept = kept_lines(name, replaced);
     // Each key is given once, so there is at most one `name`.
     let field = accepted(payload, PROFILE_KEYS, &kept)?
         .into_iter()
@@ -1063,14 +933,6 @@ mod tests {
         // word, are both harmless — only a real assignment is refused.
         assert!(profile_payload("# start_script is not supported\nname = \"x\"\n").is_ok());
         assert!(profile_payload("name = \"my start_script game\"\n").is_ok());
-    }
-
-    #[test]
-    fn payload_limits() {
-        assert!(payload("name = \"x\"\n").is_ok());
-        assert!(payload(&"a".repeat(MAX_PAYLOAD)).is_ok());
-        assert!(payload(&"a".repeat(MAX_PAYLOAD + 1)).is_err());
-        assert!(payload("has\0nul").is_err());
     }
 
     #[test]
