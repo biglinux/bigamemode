@@ -120,7 +120,7 @@ pub fn background_group() -> adw::PreferencesGroup {
                     )
                 })
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|_| (Vec::new(), Ok(Vec::new())));
 
                 for row in rows.borrow_mut().drain(..) {
                     group.remove(&row);
@@ -135,12 +135,9 @@ pub fn background_group() -> adw::PreferencesGroup {
                     }
                 };
                 let after: Rc<dyn Fn()> = Rc::new(after);
-                let mut new_rows = Vec::new();
                 // Paused programs use no CPU, so they are never "busy": listed
                 // on their own, first, so the way back is never out of sight.
-                for target in paused {
-                    new_rows.push(paused_row(target, &anchor, &after));
-                }
+                let mut new_rows = paused_rows(paused, &anchor, &after);
                 for process in busy {
                     new_rows.push(busy_row(&process, &anchor, &after));
                 }
@@ -279,6 +276,33 @@ fn busy_row(
     }
     row.add_suffix(&close);
     row
+}
+
+/// The paused programs, or why they are not known.
+fn paused_rows(
+    paused: anyhow::Result<Vec<processes::Target>>,
+    anchor: &gtk4::Widget,
+    after: &Rc<dyn Fn()>,
+) -> Vec<adw::ActionRow> {
+    let error = match paused {
+        Ok(paused) => {
+            return paused
+                .into_iter()
+                .map(|target| paused_row(target, anchor, after))
+                .collect();
+        }
+        Err(e) => e,
+    };
+    let row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title(i18n("Paused programs are not known"))
+        .subtitle(error_text(&error))
+        .subtitle_selectable(true)
+        .build();
+    let icon = gtk4::Image::from_icon_name("dialog-warning-symbolic");
+    icon.add_css_class("warning");
+    row.add_prefix(&icon);
+    vec![row]
 }
 
 /// A program Big Game Mode paused, with the way back.
