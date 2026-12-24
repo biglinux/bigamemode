@@ -37,8 +37,8 @@ enum Cli {
     Run,
     /// Print this and exit successfully.
     Print(String),
-    /// An option this program does not take: say so and exit.
-    Unknown(String),
+    /// Wrong arguments: say what is wrong and exit.
+    Refused(String),
 }
 
 /// Read the command line. A question (`--version`, `--help`) or an option
@@ -61,11 +61,15 @@ fn cli(args: &[String]) -> Cli {
             _ => {}
         }
     }
+    let has = |option: &str| args.iter().any(|a| a == option);
     // GApplication's own options pass through to it.
     match args.iter().find(|a| {
         a.starts_with('-') && !KNOWN.contains(&a.as_str()) && !a.starts_with("--gapplication-")
     }) {
-        Some(other) => Cli::Unknown(other.clone()),
+        Some(other) => Cli::Refused(format!("unknown option {other}")),
+        None if has("--network") && !has("--diagnostics") => {
+            Cli::Refused("--network needs --diagnostics".to_owned())
+        }
         None => Cli::Run,
     }
 }
@@ -78,8 +82,8 @@ fn main() -> libadwaita::glib::ExitCode {
             print!("{text}");
             return libadwaita::glib::ExitCode::SUCCESS;
         }
-        Cli::Unknown(option) => {
-            eprint!("bigame-ui: unknown option {option}\n\n{USAGE}");
+        Cli::Refused(why) => {
+            eprint!("bigame-ui: {why}\n\n{USAGE}");
             return libadwaita::glib::ExitCode::from(2);
         }
     }
@@ -384,7 +388,12 @@ mod tests {
 
     #[test]
     fn an_unknown_option_is_refused_and_the_known_ones_run() {
-        assert_eq!(cli(&args(&["--versoin"])), Cli::Unknown("--versoin".into()));
+        for wrong in ["--versoin", "--network"] {
+            assert!(
+                matches!(cli(&args(&[wrong])), Cli::Refused(why) if why.contains(wrong)),
+                "{wrong}"
+            );
+        }
         assert_eq!(cli(&args(&[])), Cli::Run);
         assert_eq!(cli(&args(&["--background"])), Cli::Run);
         assert_eq!(cli(&args(&["--diagnostics", "--network"])), Cli::Run);
