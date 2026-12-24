@@ -2962,6 +2962,8 @@ mod tests {
                 icon: None,
                 flatpak: None,
                 program_path: Some(path.to_owned()),
+                working_dir: None,
+                in_terminal: false,
             })
         };
         let dir = tempfile::tempdir().unwrap();
