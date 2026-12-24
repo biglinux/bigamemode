@@ -44,9 +44,13 @@ a path the caller assembled.
 | `com.biglinux.bigamemode.write-config` | ApplyFalcondConfig | admin (kept) | admin |
 | `com.biglinux.bigamemode.manage-profiles` | SaveProfile, DeleteProfile | admin (kept) | admin |
 
-Performance knobs and Turbo are bounded, reversible and validated against
-fixed value sets — no more than power-profiles-daemon already grants an active
-user. The falcond configuration and profiles feed a root daemon, so they take
+Performance knobs and Turbo are bounded and validated against fixed value sets
+— no more than power-profiles-daemon already grants an active user. Turbo keeps
+what it changed and puts it back; the helper keeps no record, so a program of
+the active session that calls a method itself can leave another governor,
+energy preference or V-Cache mode, or put a card an administrator pinned back
+to `auto`. No screen calls SetCpuEpp or SetGpuDpmLevel, only `cargo xtask bench`, which
+therefore needs no root. The falcond configuration and profiles feed a root daemon, so they take
 an administrator's password.
 
 ## Validation (inside the root process)
@@ -54,8 +58,8 @@ an administrator's password.
 | Input | Rule |
 |---|---|
 | Profile name | `[A-Za-z0-9 ._+-]`, 1–128 bytes, no leading `.`, no `..`, no leading or trailing space — a separator cannot be expressed |
-| Profile `name` field | must equal the name it is saved under, so a profile is always found, and removed, by the name it matches. It may not name a system process, which falcond would otherwise treat as a game: an exact-name deny-list (service manager and its daemons, bus and Polkit, login and privilege programs, display managers, compositors, sound, network, hardware and power daemons, shells, Big Game Mode and falcond), compared without case and also in its 15-byte `comm` form, as falcond matches; and, when saving, no name falcond would match against a process running as root at that moment (its `comm`, or the name falcond takes from its command line). Under `ProtectProc=invisible` the helper sees root processes whose ids are all 0 and that are dumpable, and kernel threads; the deny-list is the guarantee, the `/proc` check widens it. Deleting is never restricted |
-| Profile content | ≤ 64 KiB; no NUL or other control characters (a bare `\r` is a line break to some parsers); **exactly one plain `key = value` per line**: falcond's parser (`otter_conf`) reads the next key on the same line after a value, so `idle_inhibit = true start_script = "…"` would hide a second assignment from a line-based check. Keys are `[a-z_][a-z0-9_]*`; a value is a bare word (`[A-Za-z0-9_.+-]`) or a quoted string with no quote, backslash or `#` inside, and nothing may follow it. Boolean settings take only `true` or `false`, and `poll_interval_ms` only 100–600000. Keys come from an allow-list — falcond's fields and Big Game Mode's own — and none is repeated (one parser keeps the first value, another the last); **no `start_script` / `stop_script`**: falcond runs them through `/bin/sh` (2.0.14: as the user that owns the matched process, which is root for a root process) |
+| Profile `name` field | must equal the name it is saved under, so a profile is always found, and removed, by the name it matches. It may not name a system process, which falcond would otherwise treat as a game: an exact-name deny-list (service manager and its daemons, bus and Polkit, login and privilege programs, display managers, compositors, sound, network, hardware and power daemons, shells, Big Game Mode and falcond), compared without case and also in its 15-byte `comm` form, as falcond matches; and, when saving, no name falcond would match against a process running as root at that moment (its `comm`, or the name falcond takes from its command line). The deny-list is the guarantee; the `/proc` check widens it to what runs at that moment (`ProtectProc=invisible` hides nothing from a service whose group is root). Deleting is never restricted |
+| Profile content | ≤ 64 KiB; no NUL or other control characters (a bare `\r` is a line break to some parsers); **exactly one plain `key = value` per line**: falcond's parser (`otter_conf`) reads the next key on the same line after a value, so `idle_inhibit = true start_script = "…"` would hide a second assignment from a line-based check. Keys are `[a-z_][a-z0-9_]*`; a value is a bare word (`[A-Za-z0-9_.+-]`) or a quoted string with no quote, backslash or `#` inside, and nothing may follow it. Boolean settings take only `true` or `false`, and `poll_interval_ms` only 100–600000. Keys come from an allow-list — falcond's fields and Big Game Mode's own — and none is repeated (one parser keeps the first value, another the last); **no `start_script` / `stop_script`**: falcond runs them through `/bin/sh` (2.0.14: as the user that owns the matched process, which is root for a root process). A save may repeat a script hook or an unknown key of the file it replaces, with the very value it has there, so an administrator's own lines do not make a profile impossible to save: only where every line of that file passes this grammar, none repeats a key, and its `name` is the one saved |
 | falcond configuration | ≤ 64 KiB, the same one-assignment-per-line grammar (with one-line lists for `system_processes`) and only falcond's configuration keys; the settings that decide between a reload and a restart are read the same strict way |
 | Governor / EPP | `[a-z0-9_-]`, and one of the values the kernel lists in `scaling_available_governors` / `energy_performance_available_preferences` — an arbitrary governor name would make cpufreq load a `cpufreq_<name>` module |
 | DRM card | `card` followed by 1–3 digits |
@@ -306,11 +310,11 @@ paths exists here.
 ## Residual risk
 
 - An active-session user can change CPU and GPU knobs and Turbo without a
-  password: bounded, reversible, validated — the same class of access as
+  password: bounded and validated — the same class of access as
   power-profiles-daemon.
 - A user who passes the administrator prompt can write falcond profiles and
-  its configuration, but cannot make falcond run code (script hooks are
-  refused). The helper's code writes only falcond's directories, the listed
+  its configuration, but cannot make falcond run code (a script hook is
+  refused unless the replaced file already gives it to that game). The helper's code writes only falcond's directories, the listed
   sysfs attributes and `/var/lib/bigame-mode`. Its sandbox confines its own
   file writes, but not what it can ask of other services: it is uid 0 on the
   system bus, which systemd authorises without Polkit, so code execution

@@ -46,17 +46,7 @@ fn read_plain(path: &Path) -> std::io::Result<String> {
 /// to gigabytes, and a report needs its end.
 fn read_plain_tail(path: &Path, max: u64) -> std::io::Result<String> {
     use std::io::{Read as _, Seek as _};
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    if !f.metadata()?.is_file() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("{} is not a plain file", path.display()),
-        ));
-    }
+    let mut f = crate::paths::open_plain(path)?;
     let len = f.metadata()?.len();
     if len > max {
         f.seek(std::io::SeekFrom::Start(len - max))?;
@@ -242,13 +232,18 @@ fn contents(target: &Target, a: &Analysis, masks: &Masks) -> Result<Vec<(String,
     if !kept.is_empty() {
         files.push(("kept-copies.txt".into(), kept));
     }
-    if let Ok((entries, _)) = crate::logs::read(600, None) {
-        let mut journal = String::new();
-        for e in entries {
-            let _ = writeln!(journal, "{:?} {:?} {}", e.source, e.level, e.message);
+    let mut journal = String::new();
+    match crate::logs::read(600) {
+        Ok(entries) => {
+            for e in entries {
+                let _ = writeln!(journal, "{:?} {:?} {}", e.source, e.level, e.message);
+            }
         }
-        files.push(("bigame-mode-journal.txt".into(), journal));
+        Err(e) => {
+            let _ = writeln!(journal, "Could not read the journal: {e:#}");
+        }
     }
+    files.push(("bigame-mode-journal.txt".into(), journal));
     Ok(files
         .into_iter()
         .map(|(name, text)| (name, masks.apply(&text)))

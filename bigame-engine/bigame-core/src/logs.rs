@@ -26,10 +26,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read as _, Seek as _};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use serde::Serialize;
+
+use crate::graphics::manifest::resolve_inside;
+use crate::paths::open_plain;
 
 /// Where an entry came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -222,6 +225,9 @@ pub fn journal_args(lines: u32, after_cursor: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--no-pager".into(),
         "--output=json".into(),
+        // Without it a field of over 4,096 bytes, such as a crash's stack
+        // trace, comes as null.
+        "--all".into(),
         format!("--output-fields={JOURNAL_FIELDS}"),
         format!("--lines={lines}"),
         // journalctl refuses the two together.
@@ -346,17 +352,31 @@ fn scheduler_chatter(source: Source, message: &str) -> bool {
     }
 }
 
-/// Whether `text` holds one of `words` whole, and not counted as none ("0
-/// errors", "no warnings").
+/// Whether `before` ends by counting none of `word`: "no warnings", "0 errors",
+/// "3 passed, 0 failed". "GPU 0 failed" names a device.
+fn counted_none(before: &str, word: &str, after: &str) -> bool {
+    let Some(before) = before.strip_suffix(' ') else {
+        return false;
+    };
+    let count = before.rfind([' ', ',', '(']).map_or(0, |at| at + 1);
+    let (clause, count) = before.split_at(count);
+    match count {
+        "no" => true,
+        "0" if word.ends_with('s') => true,
+        "0" => !clause.trim_end().ends_with(char::is_alphanumeric) && !after.starts_with(' '),
+        _ => false,
+    }
+}
+
+/// Whether `text` holds one of `words` whole, and not counted as none.
 fn says(text: &str, words: &[&str]) -> bool {
     let in_word = |c: char| c.is_alphanumeric() || c == '_';
     words.iter().any(|word| {
         text.match_indices(word).any(|(at, _)| {
-            let before = &text[..at];
-            let none = before.strip_suffix(' ').is_some_and(|counted| {
-                matches!(counted.rsplit(|c| !in_word(c)).next(), Some("0" | "no"))
-            });
-            !none && !before.ends_with(in_word) && !text[at + word.len()..].starts_with(in_word)
+            let (before, after) = (&text[..at], &text[at + word.len()..]);
+            !before.ends_with(in_word)
+                && !after.starts_with(in_word)
+                && !counted_none(before, word, after)
         })
     })
 }
@@ -553,7 +573,7 @@ pub fn parse_journal(output: &str) -> (Vec<Entry>, Option<String>) {
             .into_owned(),
             _ => continue,
         };
-        let message = strip_ansi(&message);
+        let message = strip_ansi(cut(&message));
         let Some(source) = keep(source_of(&record), &message) else {
             continue;
         };
@@ -592,16 +612,17 @@ pub fn parse_journal(output: &str) -> (Vec<Entry>, Option<String>) {
     (entries, cursor)
 }
 
-/// Read what the journal has, after `cursor` if given.
-///
-/// One `journalctl` process per call.
+/// The entries among the journal's last `lines` records.
 ///
 /// # Errors
 /// Returns an error if `journalctl` cannot be run or reports a failure.
-pub fn read(lines: u32, cursor: Option<&str>) -> anyhow::Result<(Vec<Entry>, Option<String>)> {
-    let output =
-        journal_output(std::process::Command::new("journalctl").args(journal_args(lines, cursor)))?;
-    Ok(parse_journal(&output))
+pub fn read(lines: u32) -> anyhow::Result<Vec<Entry>> {
+    Ok(parse_journal(&journal(lines, None)?).0)
+}
+
+/// What the journal has, after `cursor` if given, one record per line.
+fn journal(lines: u32, cursor: Option<&str>) -> anyhow::Result<String> {
+    journal_output(std::process::Command::new("journalctl").args(journal_args(lines, cursor)))
 }
 
 /// What `journalctl` printed, or why it failed.
@@ -637,10 +658,19 @@ enum FileFormat {
     OptiScaler(String),
 }
 
+/// A log file to read.
+struct LogFile {
+    path: PathBuf,
+    /// The log it is: the same for the one in a game's folder and the copy AI
+    /// Graphics keeps of it.
+    id: PathBuf,
+    format: FileFormat,
+}
+
 /// The log files to read now: Steam's console log in every Steam root, and
 /// the `OptiScaler.log` of every game AI Graphics installed `OptiScaler` in —
 /// in the game's folder, or the copy AI Graphics kept when it removed it.
-fn log_files() -> Vec<(PathBuf, FileFormat)> {
+fn log_files() -> Vec<LogFile> {
     let home = crate::paths::home_dir();
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -653,7 +683,11 @@ fn log_files() -> Vec<(PathBuf, FileFormat)> {
         if let Ok(path) = root.join("logs/console_log.txt").canonicalize()
             && seen.insert(path.clone())
         {
-            out.push((path, FileFormat::SteamConsole));
+            out.push(LogFile {
+                id: path.clone(),
+                path,
+                format: FileFormat::SteamConsole,
+            });
         }
     }
     let state = crate::graphics::state_dir();
@@ -667,22 +701,24 @@ fn log_files() -> Vec<(PathBuf, FileFormat)> {
         };
         let title = m.title.clone().or(m.process.clone()).unwrap_or(key.clone());
         for generated in &m.generated {
-            // Only a log, only inside the game's folder.
-            let safe = generated
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)));
             let is_log = generated
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("log"));
-            if !safe || !is_log {
+            if !is_log {
                 continue;
             }
             let kept = state.join(&key).join("last-run");
-            if let Some(path) =
-                log_inside(&m.install_root, generated).or_else(|| log_inside(&kept, generated))
+            if let Some(path) = [&m.install_root, &kept]
+                .into_iter()
+                .filter_map(|root| resolve_inside(root, generated).ok())
+                .find(|path| path.is_file())
                 && seen.insert(path.clone())
             {
-                out.push((path, FileFormat::OptiScaler(title.clone())));
+                out.push(LogFile {
+                    path,
+                    id: state.join(&key).join(generated),
+                    format: FileFormat::OptiScaler(title.clone()),
+                });
             }
         }
     }
@@ -694,21 +730,11 @@ fn log_files() -> Vec<(PathBuf, FileFormat)> {
 const HEAD: u64 = 64;
 
 /// Where the last read of a log file stopped.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Place {
     offset: u64,
     /// The file's first bytes, at most [`HEAD`].
     head: Vec<u8>,
-}
-
-/// The file `relative` names in `root`, unless a link leads there or out of
-/// `root`: it must not bring another of the user's files into the view and
-/// its export.
-fn log_inside(root: &Path, relative: &Path) -> Option<PathBuf> {
-    let path = root.join(relative);
-    let plain = std::fs::symlink_metadata(&path).ok()?.is_file();
-    let real = path.canonicalize().ok()?;
-    (plain && real.starts_with(root.canonicalize().ok()?)).then_some(real)
 }
 
 /// What is new in `path` since `place`: whole lines only, at most
@@ -718,7 +744,7 @@ fn log_inside(root: &Path, relative: &Path) -> Option<PathBuf> {
 /// rotated, and is read from its end again. A line still being written waits
 /// for the next read.
 fn read_new(path: &Path, place: Option<&Place>) -> Option<(String, Place)> {
-    let mut file = std::fs::File::open(path).ok()?;
+    let mut file = open_plain(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut head = Vec::new();
     file.by_ref().take(HEAD).read_to_end(&mut head).ok()?;
@@ -944,32 +970,56 @@ fn parse_optiscaler(text: &str, title: &str, modified: i64) -> Vec<Entry> {
 
 /// Reads the journal and the log files, each from where it last stopped.
 ///
-/// Kept by the caller between reads, and `Send`, so it can go to a worker
-/// thread and come back.
-#[derive(Debug, Default)]
+/// Kept by the caller between reads; a clone of it can go to a worker thread
+/// and come back in its place.
+#[derive(Debug, Clone, Default)]
 pub struct Reader {
     cursor: Option<String>,
+    /// By [`LogFile::id`].
     places: HashMap<PathBuf, Place>,
+    behind: bool,
 }
 
 impl Reader {
-    /// Everything new since the last read — the last `lines` journal records
-    /// on the first — oldest first.
+    /// Whether the last read left records in the journal for the next.
+    #[must_use]
+    pub const fn behind(&self) -> bool {
+        self.behind
+    }
+
+    /// Everything new since the last read, oldest first, and why the journal
+    /// is not in it, if it could not be read.
     ///
-    /// # Errors
-    /// Returns an error if `journalctl` cannot be run or reports a failure. A
-    /// log file that cannot be read is skipped.
-    pub fn read(&mut self, lines: u32) -> anyhow::Result<Vec<Entry>> {
-        let (mut entries, cursor) = read(lines, self.cursor.as_deref())?;
-        if cursor.is_some() {
-            self.cursor = cursor;
-        }
-        for (path, format) in log_files() {
+    /// Of the journal, the last `lines` records on the first read and the next
+    /// `lines` after. A log file that cannot be read is skipped.
+    pub fn read(&mut self, lines: u32) -> (Vec<Entry>, anyhow::Result<()>) {
+        let journal = journal(lines, self.cursor.as_deref());
+        self.take(lines, journal, log_files())
+    }
+
+    fn take(
+        &mut self,
+        lines: u32,
+        journal: anyhow::Result<String>,
+        files: Vec<LogFile>,
+    ) -> (Vec<Entry>, anyhow::Result<()>) {
+        let mut entries = Vec::new();
+        self.behind = false;
+        let read = journal.map(|output| {
+            let (parsed, cursor) = parse_journal(&output);
+            entries = parsed;
+            self.behind = self.cursor.is_some()
+                && u32::try_from(output.lines().count()).is_ok_and(|n| n >= lines);
+            if cursor.is_some() {
+                self.cursor = cursor;
+            }
+        });
+        for LogFile { path, id, format } in files {
             let Ok(meta) = std::fs::metadata(&path) else {
                 continue;
             };
             let modified = meta.modified().ok();
-            let place = self.places.get(&path);
+            let place = self.places.get(&id);
             let recent = modified
                 .and_then(|m| m.elapsed().ok())
                 .is_some_and(|age| age < FILE_MAX_AGE);
@@ -979,7 +1029,7 @@ impl Reader {
             let Some((text, next)) = read_new(&path, place) else {
                 continue;
             };
-            self.places.insert(path, next);
+            self.places.insert(id, next);
             if text.is_empty() {
                 continue;
             }
@@ -996,7 +1046,7 @@ impl Reader {
         }
         // The files' lines interleave with the journal's.
         entries.sort_by_key(|e| e.time_us);
-        Ok(entries)
+        (entries, read)
     }
 }
 
@@ -1005,9 +1055,18 @@ impl Reader {
 /// journald's socket for its native protocol.
 const JOURNAL_SOCKET: &str = "/run/systemd/journal/socket";
 
-/// The most of one message sent; journald takes a datagram of a few hundred
-/// kilobytes at most, and no log line of ours comes near this.
+/// The most of one message sent, or shown; journald takes a datagram of a few
+/// hundred kilobytes at most, and no log line of ours comes near this.
 const MESSAGE_MAX: usize = 48 * 1024;
+
+/// The first [`MESSAGE_MAX`] bytes of `message`.
+fn cut(message: &str) -> &str {
+    let mut end = message.len().min(MESSAGE_MAX);
+    while !message.is_char_boundary(end) {
+        end -= 1;
+    }
+    &message[..end]
+}
 
 /// One record in journald's native protocol: `KEY=value` per line, or — for a
 /// value with a newline in it — `KEY`, a newline, the value's length as a
@@ -1075,13 +1134,9 @@ impl JournalSink {
         message: &str,
         fields: &[(String, String)],
     ) -> std::io::Result<()> {
-        let mut end = message.len().min(MESSAGE_MAX);
-        while !message.is_char_boundary(end) {
-            end -= 1;
-        }
         let priority = priority.to_string();
         let mut all: Vec<(&str, &str)> = vec![
-            ("MESSAGE", &message[..end]),
+            ("MESSAGE", cut(message)),
             ("PRIORITY", &priority),
             ("SYSLOG_IDENTIFIER", identifier),
         ];
@@ -1188,15 +1243,21 @@ fn connected_to_journal(fd: libc::c_int) -> bool {
 /// Mask personal data in text meant to leave the machine.
 ///
 /// The home directory becomes `~`, the user name `<user>`, and the host name
-/// `<host>`. A name of one or two letters, which ordinary words hold, is
-/// masked only where it is a whole folder of a path. Applied to exports, not
-/// to what is shown on screen.
+/// `<host>`. The home folder's own name counts as the user's. A name of one or
+/// two letters, which ordinary words hold, is masked only where it is a whole
+/// folder of a path. Applied to exports, not to what is shown on screen.
 #[must_use]
 pub fn redact(text: &str, home: &str, user: &str, host: &str) -> String {
     let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
     // The root folder, a service's home, is in every path.
     let home = home.trim_end_matches('/');
-    let mut masks = [(home, "~"), (user, "<user>"), (host, "<host>")];
+    let folder = home.rsplit('/').next().unwrap_or_default();
+    let mut masks = [
+        (home, "~"),
+        (user, "<user>"),
+        (folder, "<user>"),
+        (host, "<host>"),
+    ];
     // One name can hold another.
     masks.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
     let mut out = String::with_capacity(text.len());
@@ -1206,11 +1267,11 @@ pub fn redact(text: &str, home: &str, user: &str, host: &str) -> String {
             let Some(after) = text[at..].strip_prefix(value) else {
                 return false;
             };
-            let ends = !after.starts_with(in_name);
             match value.len() {
                 0 => false,
-                _ if *value == home => ends,
-                1 | 2 => ends && text[..at].ends_with('/'),
+                // A copy beside it (`/home/ana-old`) starts with its name.
+                _ if *value == home => !after.starts_with(char::is_alphanumeric),
+                1 | 2 => !after.starts_with(in_name) && text[..at].ends_with(['/', '\\']),
                 _ => true,
             }
         });
@@ -1696,20 +1757,69 @@ mod tests {
     }
 
     #[test]
-    fn a_log_behind_a_link_out_of_the_games_folder_is_not_read() {
+    fn a_log_swapped_for_a_link_is_not_read() {
         let dir = tempfile::tempdir().unwrap();
-        let game = dir.path().join("game");
-        let other = dir.path().join("other");
-        for folder in [&game.join("bin"), &other] {
-            std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(folder.join("a.log"), "x\n").unwrap();
+        let (other, log) = (dir.path().join("other"), dir.path().join("a.log"));
+        std::fs::write(&other, "private\n").unwrap();
+        std::os::unix::fs::symlink(&other, &log).unwrap();
+        assert!(read_new(&log, None).is_none());
+    }
+
+    fn steam_log(path: &Path, id: &str) -> LogFile {
+        LogFile {
+            path: path.to_owned(),
+            id: id.into(),
+            format: FileFormat::SteamConsole,
         }
-        std::os::unix::fs::symlink(&other, game.join("linked")).unwrap();
-        std::os::unix::fs::symlink(other.join("a.log"), game.join("b.log")).unwrap();
-        assert!(log_inside(&game, Path::new("bin/a.log")).is_some());
-        for outside in ["linked/a.log", "b.log", "missing.log"] {
-            assert_eq!(log_inside(&game, Path::new(outside)), None, "{outside}");
+    }
+
+    #[test]
+    fn log_files_are_read_without_the_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("console_log.txt");
+        std::fs::write(&path, "[2026-09-27 10:00:00] Game process added : 1\n").unwrap();
+        let failed = Err(anyhow::anyhow!("no journal"));
+        let (entries, read) = Reader::default().take(9, failed, vec![steam_log(&path, "steam")]);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(read.unwrap_err().to_string(), "no journal");
+    }
+
+    #[test]
+    fn a_kept_copy_continues_the_log_it_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, copy) = (dir.path().join("a.log"), dir.path().join("kept.log"));
+        std::fs::write(&first, "[2026-09-27 10:00:00] Game process added : 1\n").unwrap();
+        std::fs::copy(&first, &copy).unwrap();
+        let mut reader = Reader::default();
+        let mut read = |path| {
+            reader
+                .take(9, Ok(String::new()), vec![steam_log(path, "a")])
+                .0
+        };
+        assert_eq!(read(&first).len(), 1);
+        assert_eq!(read(&copy).len(), 0);
+    }
+
+    #[test]
+    fn a_later_read_that_comes_full_leaves_more_to_read() {
+        let record = |n: u32| {
+            format!(r#"{{"__CURSOR":"{n}","MESSAGE":"x","_SYSTEMD_UNIT":"falcond.service"}}"#)
+        };
+        let mut reader = Reader::default();
+        // The first read takes the end of the journal, not its beginning.
+        for (records, behind) in [(2, false), (2, true), (1, false), (0, false)] {
+            let output: String = (0..records).map(|n| record(n) + "\n").collect();
+            let _ = reader.take(2, Ok(output), Vec::new());
+            assert_eq!(reader.behind(), behind, "{records}");
         }
+    }
+
+    #[test]
+    fn a_long_message_is_cut_between_letters() {
+        let message = "é".repeat(MESSAGE_MAX);
+        assert_eq!(cut(&message).len(), MESSAGE_MAX);
+        assert_eq!(cut(&message[..2]), "é");
+        assert_eq!(cut(&format!("a{message}")).len(), MESSAGE_MAX - 1);
     }
 
     #[test]
@@ -1816,6 +1926,15 @@ mod tests {
             ("0 errors, 0 failed", Level::Info),
             ("10 errors, 0 failed", Level::Error),
             ("no warnings", Level::Info),
+            ("done (0 errors, 0 warnings)", Level::Info),
+            ("5 passed; 0 failed; 1 ignored", Level::Info),
+            ("no error was found", Level::Info),
+            // A device and a version, not a count.
+            ("GPU 0 error: hang", Level::Error),
+            ("GPU 0 failed", Level::Error),
+            ("vkBasalt 0.3.2.0 failed", Level::Error),
+            ("layer 1.1.0 failed to attach", Level::Error),
+            ("0 failed to attach", Level::Error),
             ("2 warnings", Level::Warning),
         ] {
             assert_eq!(classify(Some(6), message), level, "{message}");
@@ -1855,6 +1974,21 @@ mod tests {
         assert_eq!(
             redact("/mnt/jo/x /jo", "/home/jo", "jo", ""),
             "/mnt/<user>/x /<user>"
+        );
+        // A copy of the home folder beside it.
+        assert_eq!(
+            redact("/home/jo-old /home/jo_bak/x", "/home/jo", "", ""),
+            "~-old ~_bak/x"
+        );
+        // The folder's name is the person's when USER is unset or another.
+        assert_eq!(
+            redact("/srv/maria.souza2/x", "/home/maria.souza", "maria", ""),
+            "/srv/<user>2/x"
+        );
+        // As Wine writes it.
+        assert_eq!(
+            redact(r"Z:\\home\\jo\\x Z:\home\jo\x", "/home/jo", "jo", ""),
+            r"Z:\\home\\<user>\\x Z:\home\<user>\x"
         );
         // A home that is the root folder is in every path.
         assert_eq!(redact("/usr/bin", "/", "", ""), "/usr/bin");
