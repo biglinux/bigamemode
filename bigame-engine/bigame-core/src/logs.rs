@@ -677,13 +677,11 @@ fn log_files() -> Vec<(PathBuf, FileFormat)> {
             if !safe || !is_log {
                 continue;
             }
-            let live = m.install_root.join(generated);
-            let kept = state.join(&key).join("last-run").join(generated);
-            // A link in the game's folder must not bring another of the
-            // user's files into the view and its export.
-            let plain = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
-            let path = if plain(&live) { live } else { kept };
-            if plain(&path) && seen.insert(path.clone()) {
+            let kept = state.join(&key).join("last-run");
+            if let Some(path) =
+                log_inside(&m.install_root, generated).or_else(|| log_inside(&kept, generated))
+                && seen.insert(path.clone())
+            {
                 out.push((path, FileFormat::OptiScaler(title.clone())));
             }
         }
@@ -701,6 +699,16 @@ struct Place {
     offset: u64,
     /// The file's first bytes, at most [`HEAD`].
     head: Vec<u8>,
+}
+
+/// The file `relative` names in `root`, unless a link leads there or out of
+/// `root`: it must not bring another of the user's files into the view and
+/// its export.
+fn log_inside(root: &Path, relative: &Path) -> Option<PathBuf> {
+    let path = root.join(relative);
+    let plain = std::fs::symlink_metadata(&path).ok()?.is_file();
+    let real = path.canonicalize().ok()?;
+    (plain && real.starts_with(root.canonicalize().ok()?)).then_some(real)
 }
 
 /// What is new in `path` since `place`: whole lines only, at most
@@ -1662,6 +1670,23 @@ mod tests {
         let second = "[11:00:00.000001] [I] second run\n[11:00:01.000001] [E] it failed\n";
         std::fs::write(&path, second).unwrap();
         assert_eq!(read_new(&path, Some(&place)).unwrap().0, second);
+    }
+
+    #[test]
+    fn a_log_behind_a_link_out_of_the_games_folder_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        let other = dir.path().join("other");
+        for folder in [&game.join("bin"), &other] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("a.log"), "x\n").unwrap();
+        }
+        std::os::unix::fs::symlink(&other, game.join("linked")).unwrap();
+        std::os::unix::fs::symlink(other.join("a.log"), game.join("b.log")).unwrap();
+        assert!(log_inside(&game, Path::new("bin/a.log")).is_some());
+        for outside in ["linked/a.log", "b.log", "missing.log"] {
+            assert_eq!(log_inside(&game, Path::new(outside)), None, "{outside}");
+        }
     }
 
     #[test]
