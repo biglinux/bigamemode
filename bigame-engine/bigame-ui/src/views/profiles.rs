@@ -2320,11 +2320,16 @@ fn show_card_menu(
 
     if !entry.has_profile {
         let wizard = gio::SimpleAction::new("wizard", None);
-        let key = entry.key.clone();
+        let (key, native) = (entry.key.clone(), entry.game.linux_build);
         let anchor = anchor.clone();
         let rescan = rescan.clone();
         wizard.connect_activate(move |_, _| {
-            crate::views::profile_wizard::open_with_suggested_name(&anchor, &key, rescan.clone());
+            crate::views::profile_wizard::open_with_suggested_name(
+                &anchor,
+                &key,
+                native,
+                rescan.clone(),
+            );
         });
         group.add_action(&wizard);
     }

@@ -92,14 +92,23 @@ fn tri_of(id: &str) -> Option<bool> {
     }
 }
 
+/// A Linux build started by its own launcher, which Wine FSR in the session
+/// environment does not reach either.
+const NOTHING_REACHES: &str = crate::i18n::N_(
+    "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode.",
+);
+
 /// The row that says a game's launch settings cannot reach it.
-fn no_reach_row() -> adw::ActionRow {
+fn no_reach_row(native: bool) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(i18n("Not for this game"))
-        .subtitle(i18n(
-            "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts.",
-        ))
-        .subtitle_lines(4)
+        .subtitle(if native {
+            i18n(NOTHING_REACHES)
+        } else {
+            i18n(
+                "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts.",
+            )
+        })
         .use_markup(false)
         .build();
     row.add_prefix(&gtk4::Image::from_icon_name("dialog-information-symbolic"));
@@ -548,7 +557,7 @@ impl GamescopeFields {
             };
         }
         if game.reach == Reach::Nothing {
-            group.add(&no_reach_row());
+            group.add(&no_reach_row(game.native));
             return Self {
                 group,
                 available: false,
@@ -883,7 +892,7 @@ impl ImageQualityFields {
         let heroic_flatpak = game.reach.heroic_flatpak();
 
         if game.reach == Reach::Nothing {
-            group.add(&no_reach_row());
+            group.add(&no_reach_row(game.native));
         } else {
             // Both on for this game — as a profile from before the question
             // could leave it — is named with the two ways out.
@@ -1646,6 +1655,7 @@ impl GameFields {
             Reach::Unknown => i18n(
                 "For this game when Big Game Mode starts it, and in its Steam launch options or its settings in Heroic when one of them starts it (written when you save, with that launcher closed).",
             ),
+            Reach::Nothing if game.native => i18n(NOTHING_REACHES),
             Reach::Nothing => i18n(
                 "Started through its own launcher, this game gets Tuning's Wine FSR from the session environment; Tuning's vkBasalt reaches only the games Steam or Big Game Mode starts.",
             ),
@@ -1664,6 +1674,10 @@ impl GameFields {
                 if matches!(game.reach, Reach::Heroic { .. }) {
                     i18n(
                         "What is left on “General configuration” keeps Heroic's own settings for this game.",
+                    )
+                } else if game.native {
+                    i18n(
+                        "What is left on “General configuration” follows Tuning: vkBasalt in the games Steam or Big Game Mode starts.",
                     )
                 } else {
                     i18n(

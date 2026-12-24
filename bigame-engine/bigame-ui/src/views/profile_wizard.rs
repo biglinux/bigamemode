@@ -23,16 +23,18 @@ use crate::widgets::optimization::{self as ui, Machine};
 
 /// Open the wizard dialog attached to `parent`.
 pub fn open(parent: &impl IsA<gtk4::Widget>, on_saved: impl Fn() + 'static) {
-    open_internal(parent, None, on_saved);
+    open_internal(parent, None, false, on_saved);
 }
 
-/// Open the wizard with a pre-filled suggested program name.
+/// Open the wizard with a pre-filled suggested program name; `native`: its
+/// game is a Linux build.
 pub fn open_with_suggested_name(
     parent: &impl IsA<gtk4::Widget>,
     suggested_name: &str,
+    native: bool,
     on_saved: impl Fn() + 'static,
 ) {
-    open_internal(parent, Some(suggested_name.to_owned()), on_saved);
+    open_internal(parent, Some(suggested_name.to_owned()), native, on_saved);
 }
 
 /// One step: its page's name in the stack.
@@ -46,6 +48,7 @@ struct Step {
 fn open_internal(
     parent: &impl IsA<gtk4::Widget>,
     suggested_name: Option<String>,
+    native: bool,
     on_saved: impl Fn() + 'static,
 ) {
     // The machine is read off the main thread (the helper's file, sched-ext
@@ -54,7 +57,8 @@ fn open_internal(
     glib::spawn_future_local(async move {
         let process = suggested_name.clone().unwrap_or_default();
         let read = gio::spawn_blocking(move || {
-            let game = ui::Game::detect(&process, "", None);
+            let mut game = ui::Game::detect(&process, "", None);
+            game.native = native;
             (Machine::detect(), game)
         })
         .await;
@@ -201,16 +205,20 @@ fn open_detected(
             i18n("Leave the game's graphics as they are."),
         ),
     ]);
-    ai_checks[0].set_active(true);
-    ai_group.add_css_class("wizard-input-card");
-    add(
-        "ai",
-        &i18n("AI Graphics"),
-        &i18n(
-            "Improve image quality and performance using technologies such as DLSS, FSR, XeSS, OptiScaler and compatible neural-rendering features.\nEnable AI Graphics for this game?",
-        ),
-        ai_group.upcast_ref(),
-    );
+    let native = game.native;
+    // It works on Windows games.
+    ai_checks[if native { 2 } else { 0 }].set_active(true);
+    if !native {
+        ai_group.add_css_class("wizard-input-card");
+        add(
+            "ai",
+            &i18n("AI Graphics"),
+            &i18n(
+                "Improve image quality and performance using technologies such as DLSS, FSR, XeSS, OptiScaler and compatible neural-rendering features.\nEnable AI Graphics for this game?",
+            ),
+            ai_group.upcast_ref(),
+        );
+    }
 
     // The review is filled just before it is shown.
     let summary_box = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
@@ -295,7 +303,7 @@ fn open_detected(
         let ai_checks = ai_checks.clone();
         Rc::new(move |step: usize, forward: bool| {
             if step + 1 == count {
-                populate_summary(&summary_box, &shown(), &m, ai_choice(&ai_checks));
+                populate_summary(&summary_box, &shown(), &m, native, ai_choice(&ai_checks));
             }
             stack.set_transition_type(if forward {
                 gtk4::StackTransitionType::SlideLeft
@@ -565,18 +573,25 @@ fn radio_group(choices: &[(String, String)]) -> (adw::PreferencesGroup, Vec<gtk4
 
 /// What the profile will be, line by line, including what this machine
 /// cannot do.
-fn populate_summary(container: &gtk4::Box, g: &GameOptimization, m: &Machine, ai: Mode) {
+fn populate_summary(
+    container: &gtk4::Box,
+    g: &GameOptimization,
+    m: &Machine,
+    native: bool,
+    ai: Mode,
+) {
     while let Some(child) = container.first_child() {
         container.remove(&child);
     }
     let group = adw::PreferencesGroup::new();
     group.add_css_class("wizard-input-card");
-    let mut rows = ui::summary(g, m);
+    let mut rows = ui::summary(g, m, native);
     rows.push((
         i18n("AI Graphics"),
         match ai {
             Mode::Recommended => i18n("Recommended — opens after the profile is created"),
             Mode::Advanced => i18n("Advanced — opens after the profile is created"),
+            Mode::Off if native => i18n("For Windows games: this one is a Linux build"),
             Mode::Off => i18n("Not now"),
         },
     ));

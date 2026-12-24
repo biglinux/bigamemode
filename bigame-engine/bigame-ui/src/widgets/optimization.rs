@@ -714,7 +714,7 @@ pub fn vcache_items(scope: Scope<'_>) -> Vec<(String, String)> {
 /// rather than disappearing.
 #[expect(clippy::too_many_lines, reason = "one summary row per setting")]
 #[must_use]
-pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
+pub fn summary(g: &GameOptimization, m: &Machine, native: bool) -> Vec<(String, String)> {
     use bigame_core::gamescope::Mode;
     let yes_no = |b: bool| if b { i18n("On") } else { i18n("Off") };
     let mut rows = vec![(i18n("Program"), g.profile.name.clone())];
@@ -802,12 +802,14 @@ pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
         Some(v) => yes_no(v),
         None => inherit_label(&yes_no(general)),
     };
-    rows.push((
-        "Wine FSR".to_owned(),
-        own_or_general(g.launch.wine_fsr, m.video.upscaling.wine_fsr_enabled),
-    ));
-    if let Some(mode) = g.launch.wine_fsr_mode {
-        rows.push((i18n("Wine FSR quality"), launch::wine_fsr_mode_name(mode)));
+    if !native {
+        rows.push((
+            "Wine FSR".to_owned(),
+            own_or_general(g.launch.wine_fsr, m.video.upscaling.wine_fsr_enabled),
+        ));
+        if let Some(mode) = g.launch.wine_fsr_mode {
+            rows.push((i18n("Wine FSR quality"), launch::wine_fsr_mode_name(mode)));
+        }
     }
     if g.launch.fsr4_upgrade_off {
         rows.push((i18n("FSR 4 in place of the game's FSR 3.1"), i18n("Off")));
