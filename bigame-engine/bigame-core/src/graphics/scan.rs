@@ -710,7 +710,8 @@ fn walk(root: &Path, max_entries: usize) -> Walked {
 /// Pick the game's executable among the `.exe` files found.
 ///
 /// `hint` is the process name the game runs as, when known (from the running
-/// process, or the launcher's candidates) — that settles it. Otherwise the
+/// process, or the launcher's candidates) — that settles it; of several of
+/// that name, a 64-bit one, then the one nearest the top. Otherwise the
 /// Unreal shipping binary, then the largest executable that is not an
 /// installer, crash handler, launcher or anti-cheat.
 fn choose_executable(
@@ -740,13 +741,20 @@ fn choose_executable(
         "webhelper",
         "profilefixer",
     ];
-    let exes: Vec<&PathBuf> = files
+    let mut exes: Vec<&PathBuf> = files
         .iter()
         .filter(|(p, dir)| !dir && has_ext(&lower_name(p), "exe"))
         .map(|(p, _)| p)
         .collect();
+    // The same choice every time, whatever order the folders are listed in.
+    exes.sort();
+    let is_64_bit =
+        |e: &Path| pe::parse_file(&root.join(e)).is_ok_and(|p| p.machine == Some(pe::Machine::X64));
     if let Some(hint) = hint.map(str::to_ascii_lowercase)
-        && let Some(e) = exes.iter().find(|e| lower_name(e) == hint)
+        && let Some(e) = exes
+            .iter()
+            .filter(|e| lower_name(e) == hint)
+            .min_by_key(|e| (!is_64_bit(e), e.components().count()))
     {
         return Some((*e).clone());
     }
@@ -1093,7 +1101,7 @@ fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> Game
     }
     let executable_pe = executable
         .as_ref()
-        .and_then(|e| pe::parse_file(&root.join(e), 64 << 20).ok());
+        .and_then(|e| pe::parse_file(&root.join(e)).ok());
     let exe_dir = executable
         .as_ref()
         .map(|e| e.parent().unwrap_or_else(|| Path::new("")).to_path_buf());
@@ -1293,6 +1301,21 @@ mod tests {
         put(dir.path(), "bin/real.exe", &exe(&[], 10));
         let s = scan(dir.path(), Some("REAL.exe"));
         assert_eq!(s.executable.as_deref(), Some(Path::new("bin/real.exe")));
+    }
+
+    #[test]
+    fn of_two_executables_of_one_name_the_same_is_always_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = || scan(dir.path(), Some("game.exe")).executable.unwrap();
+        for (rel, machine, expected) in [
+            ("z/bin/Game.exe", 0x8664, "z/bin/Game.exe"),
+            ("y/bin/Game.exe", 0x8664, "y/bin/Game.exe"),
+            ("x/Game.exe", 0x8664, "x/Game.exe"),
+            ("Game.exe", 0x014c, "x/Game.exe"),
+        ] {
+            put(dir.path(), rel, &fixture::pe(machine, true, &[], &[], b""));
+            assert_eq!(chosen(), Path::new(expected), "{rel}");
+        }
     }
 
     #[test]

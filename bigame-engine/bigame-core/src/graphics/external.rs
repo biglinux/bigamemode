@@ -105,7 +105,11 @@ pub fn installed(r: &Report) -> Installed {
         .proxies
         .iter()
         .find(|p| p.owner == ProxyOwner::DlssNrOnAmd);
-    let has = |k: ComponentKind| r.components.iter().any(|c| c.kind == k);
+    let exe_dir = r.executable.as_deref().map(Path::parent);
+    let has = |k: ComponentKind| {
+        let mut files = r.components.iter();
+        files.any(|c| c.kind == k && Some(c.path.parent()) == exe_dir)
+    };
     Installed {
         proxy: proxy.map(|p| p.slot.clone()),
         version: proxy.and_then(|p| p.version.clone()),
@@ -355,7 +359,13 @@ mod tests {
             path: "dlssnr_on_amd.ini".into(),
             version: None,
         });
+        r.components.push(Component {
+            kind: ComponentKind::DlssNrOnAmdWeights,
+            path: "old/dlssnr_on_amd_weights.bin".into(),
+            version: None,
+        });
         let found = installed(&r);
+        assert!(!found.weights, "not beside the game");
         assert_eq!(found.proxy.as_deref(), Some("version.dll"));
         assert!(found.config && found.model.is_some());
         assert_eq!(
