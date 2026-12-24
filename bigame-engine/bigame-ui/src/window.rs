@@ -670,13 +670,24 @@ fn report_restore(overlay: &adw::ToastOverlay, done: Option<Restored>, done_text
         return;
     };
     let mut ok = true;
-    if let Err(e) = &done.falcond {
-        ok = false;
-        widgets::toast::error(
-            overlay,
-            &i18n("Could not restore falcond's settings"),
-            &error_text(e),
-        );
+    match &done.falcond {
+        Err(e) => {
+            ok = false;
+            widgets::toast::error(
+                overlay,
+                &i18n("Could not restore falcond's settings"),
+                &error_text(e),
+            );
+        }
+        Ok(Some(e)) => {
+            ok = false;
+            widgets::toast::error(
+                overlay,
+                &views::tuning::falcond_not_running(),
+                &error_text(e),
+            );
+        }
+        Ok(None) => {}
     }
     match &done.launch {
         Err(e) => {

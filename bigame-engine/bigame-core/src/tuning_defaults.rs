@@ -13,8 +13,9 @@ use crate::video_config::{self, VideoConfig};
 
 /// What [`restore`] wrote, part by part.
 pub struct Restored {
-    /// falcond's configuration.
-    pub falcond: Result<()>,
+    /// falcond's configuration. `Ok(Some(_))`: saved, but falcond does not run
+    /// with it.
+    pub falcond: Result<Option<anyhow::Error>>,
     /// `Ok(Some(_))`: saved, but the running session was not updated.
     pub launch: Result<Option<anyhow::Error>>,
     /// lsfg-vk's entries, which follow its general switch.
@@ -39,7 +40,7 @@ pub fn restore() -> Restored {
     }
 }
 
-fn restore_falcond() -> Result<()> {
+fn restore_falcond() -> Result<Option<anyhow::Error>> {
     config::restore_blocking(|| copy_into(&copies_dir(), Path::new(config::CONFIG_PATH)))
 }
 
