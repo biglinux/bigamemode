@@ -138,6 +138,26 @@ impl Notice {
             .update_property(&[gtk4::accessible::Property::Label(title)]);
     }
 
+    /// Say this in `revealer`, made by [`at_top`], to a screen reader too
+    /// unless it already stands there.
+    pub fn arrive(&self, revealer: &gtk4::Revealer, kind: Kind, title: &str, body: &str) {
+        let news =
+            !revealer.reveals_child() || self.title.label() != title || self.body.label() != body;
+        self.set(kind, title, body);
+        revealer.set_visible(true);
+        revealer.set_reveal_child(true);
+        if news {
+            // Orca reads out only what the focused widget announces.
+            let focus = self.root.root().and_then(|root| root.focus());
+            focus
+                .unwrap_or_else(|| self.root.clone().upcast())
+                .announce(
+                    &format!("{title}\n{body}"),
+                    gtk4::AccessibleAnnouncementPriority::Medium,
+                );
+        }
+    }
+
     /// Add an action button; the first `suggested` one is the main action.
     pub fn add_action(&self, label: &str, suggested: bool, f: impl Fn(&gtk4::Button) + 'static) {
         let button = gtk4::Button::with_label(label);
@@ -170,6 +190,34 @@ impl Notice {
     pub fn set_visible(&self, visible: bool) {
         self.root.set_visible(visible);
     }
+}
+
+/// `notice` for the top of the window, folded away until [`Notice::arrive`].
+#[must_use]
+pub fn at_top(notice: &Notice) -> gtk4::Revealer {
+    notice.widget().add_css_class("top-notice");
+    let clamp = adw::Clamp::builder()
+        .maximum_size(600)
+        .child(notice.widget())
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    let revealer = gtk4::Revealer::builder()
+        .transition_type(gtk4::RevealerTransitionType::SlideDown)
+        .transition_duration(250)
+        .child(&clamp)
+        .reveal_child(false)
+        .visible(false)
+        .build();
+    // Hidden once folded away, so the focus never lands in it.
+    revealer.connect_child_revealed_notify(|r| {
+        if !r.is_child_revealed() {
+            r.set_visible(false);
+        }
+    });
+    revealer
 }
 
 /// The name people read for a feature.
