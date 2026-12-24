@@ -658,7 +658,7 @@ fn killed(how: crate::processes::Ended) -> bool {
 }
 
 /// Whether the kernel's out-of-memory killer stopped process `pid` since
-/// `since`, by its "Out of memory: Killed process <pid> (…)" in the kernel's
+/// `since`, by its `Out of memory: Killed process PID (…)` in the kernel's
 /// log, "Memory cgroup out of memory: …" for a game under a memory limit
 /// (the journal keeps that log, readable by the user's own groups on most
 /// systems; unreadable, it is not).
