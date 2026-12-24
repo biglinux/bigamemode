@@ -778,6 +778,8 @@ pub struct LeftOut {
     pub steam: Option<Result<crate::steam_gamescope::Applied>>,
     /// The game's settings in Heroic, when Heroic starts it.
     pub heroic: Option<Result<crate::heroic_launch::Applied>>,
+    /// The launchers closed for the write that could not be opened again.
+    pub left_closed: Vec<crate::launchers::Launcher>,
 }
 
 /// Keep `extras` out of the game `process` from its next start: off in its
@@ -809,21 +811,33 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
             off,
             steam: None,
             heroic: None,
+            left_closed: Vec::new(),
         });
     }
     tracing::info!(game = %process, ?off, "extras left out of the game's next start");
+    let mut left_closed = Vec::new();
+    let mut opened = |launcher: crate::launchers::Launcher, again: Result<()>| {
+        if let Err(e) = again {
+            tracing::warn!(launcher = launcher.name(), error = %format!("{e:#}"), "not opened again");
+            left_closed.push(launcher);
+        }
+    };
     let steam = match crate::steam_gamescope::apply(
         process,
         crate::optimization::steam_wanted(process, None),
     ) {
         Ok(crate::steam_gamescope::Applied::SteamRunning) => {
-            crate::launchers::while_closed(crate::launchers::Launcher::Steam, || {
+            let steam = crate::launchers::Launcher::Steam;
+            crate::launchers::while_closed(steam, || {
                 crate::steam_gamescope::apply(
                     process,
                     crate::optimization::steam_wanted(process, None),
                 )
             })
-            .and_then(|r| r)
+            .and_then(|(done, again)| {
+                opened(steam, again);
+                done
+            })
         }
         other => other,
     };
@@ -845,7 +859,10 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
             game_running: false,
         }) => {
             crate::launchers::while_closed(launcher, || crate::optimization::apply_heroic(process))
-                .and_then(|r| r)
+                .and_then(|(done, again)| {
+                    opened(launcher, again);
+                    done
+                })
         }
         other => other,
     };
@@ -857,7 +874,12 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
     }
     let heroic =
         (!matches!(heroic, Ok(crate::heroic_launch::Applied::NotHeroic))).then_some(heroic);
-    Ok(LeftOut { off, steam, heroic })
+    Ok(LeftOut {
+        off,
+        steam,
+        heroic,
+        left_closed,
+    })
 }
 
 #[cfg(test)]
