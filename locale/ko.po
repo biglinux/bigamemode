@@ -4370,10 +4370,6 @@ msgstr "권장하지 않음"
 msgid "Not reported"
 msgstr "보고되지 않음"
 
-#: bigame-engine/bigame-ui/src/views/settings.rs:537
-msgid "Not restored (close them and try again): %s"
-msgstr "복원되지 않음(게임을 닫고 다시 시도하세요): %s"
-
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
 msgstr "설정되지 않음"
@@ -6066,6 +6062,10 @@ msgstr "이 창을 닫아 두어도 Steam에서 시작한 게임을 감지하도
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:211
 msgid "Softer, with more frames."
 msgstr "더 부드럽고 프레임이 더 많습니다."
+
+#: bigame-ui/src/views/settings.rs
+msgid "Some games were not restored"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/home.rs:698
 #: bigame-engine/bigame-ui/src/views/home.rs:703
@@ -9486,6 +9486,14 @@ msgstr "작업자 스레드가 중지되었습니다"
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1325
 msgid "there is no earlier version to go back to"
 msgstr "되돌아갈 이전 버전이 없습니다"
+
+#: bigame-core/src/graphics/transaction.rs
+msgid "these files could not be put back, and Restore tries them again: %s"
+msgstr ""
+
+#: bigame-core/src/graphics/mod.rs
+msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:484
 #: bigame-engine/bigame-core/src/recommend.rs:173

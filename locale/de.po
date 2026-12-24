@@ -4388,10 +4388,6 @@ msgstr "Nicht empfohlen"
 msgid "Not reported"
 msgstr "Nicht gemeldet"
 
-#: bigame-engine/bigame-ui/src/views/settings.rs:537
-msgid "Not restored (close them and try again): %s"
-msgstr "Nicht wiederhergestellt (schließen Sie sie und versuchen Sie es erneut): %s"
-
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
 msgstr "Nicht eingerichtet"
@@ -6084,6 +6080,10 @@ msgstr "Damit aus Steam gestartete Spiele auch bei geschlossenem Fenster bemerkt
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:211
 msgid "Softer, with more frames."
 msgstr "Weicher, mit mehr Frames."
+
+#: bigame-ui/src/views/settings.rs
+msgid "Some games were not restored"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/home.rs:698
 #: bigame-engine/bigame-ui/src/views/home.rs:703
@@ -9509,6 +9509,14 @@ msgstr "der Worker-Thread wurde beendet"
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1325
 msgid "there is no earlier version to go back to"
 msgstr "es gibt keine frühere Version, zu der zurückgegangen werden kann"
+
+#: bigame-core/src/graphics/transaction.rs
+msgid "these files could not be put back, and Restore tries them again: %s"
+msgstr ""
+
+#: bigame-core/src/graphics/mod.rs
+msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:484
 #: bigame-engine/bigame-core/src/recommend.rs:173
