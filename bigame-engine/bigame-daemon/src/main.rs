@@ -333,6 +333,10 @@ fn write_durable(path: &Path, content: &[u8], mode: u32) -> Result<()> {
 /// Write a temporary file beside `path`, `finish` it and rename it over `path`.
 /// It is new and unique (`O_EXCL`, never through a symlink), so nothing that
 /// already exists under its name is written into.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "kept: the helper's own files, which refuse links"
+)]
 fn replace(
     path: &Path,
     content: &[u8],

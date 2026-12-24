@@ -390,6 +390,10 @@ fn normalize(p: &Path) -> PathBuf {
 }
 
 /// Replace `file` atomically, keeping its permissions; never through a link.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "kept: the prefix's registry, which refuses links"
+)]
 fn write_atomic(file: &Path, text: &str) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;

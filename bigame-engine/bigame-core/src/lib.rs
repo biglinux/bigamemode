@@ -63,6 +63,7 @@ pub mod video_config;
 pub mod vkbasalt;
 pub mod vkbasalt_layer;
 pub mod watch;
+pub mod whole_file;
 
 /// Seconds since the Unix epoch, as recorded in journals, manifests and
 /// reports (0 if the clock is before 1970).

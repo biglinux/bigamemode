@@ -393,6 +393,7 @@ pub fn extract_safely(archive: &Path, dest: &Path) -> Result<()> {
 
 /// [`extract_safely`] with its size limit, and what reads the size an archive
 /// says it unpacks to: an archive can say less than it holds.
+#[expect(clippy::disallowed_methods, reason = "kept: an unpacked folder")]
 fn extract_up_to(
     archive: &Path,
     dest: &Path,
@@ -518,16 +519,17 @@ fn fetch_with(
             .map_or(0, |d| d.as_secs()),
         license: "GPL-3.0".into(),
     };
-    let record = record_path(cache, release);
-    let tmp = record.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&c)?)?;
-    std::fs::rename(&tmp, &record)?;
+    crate::whole_file::save(
+        &record_path(cache, release),
+        serde_json::to_string_pretty(&c)?,
+    )?;
     tracing::info!(target: "graphics", version = %release.version, "OptiScaler downloaded and verified");
     Ok(c)
 }
 
 /// Download `release` from `url` to `archive`, checked by its hash before
 /// it is given that name.
+#[expect(clippy::disallowed_methods, reason = "kept: a download, checked first")]
 fn download(
     release: &Release,
     url: &str,

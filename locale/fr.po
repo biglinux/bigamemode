@@ -211,6 +211,10 @@ msgstr "%s peut être modifié sans le mot de passe administrateur, alors que fa
 msgid "%s cannot be changed now: this machine or its service does not answer"
 msgstr "%s ne peut pas être modifié pour l’instant : cette machine ou son service ne répond pas"
 
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "%s cannot be read or is not a file, so it cannot be replaced; nothing was changed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/profile_offer.rs:177
 msgid "%s closed"
 msgstr "%s fermé"
@@ -682,7 +686,7 @@ msgid "A game update or another program changed these files since they were inst
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update."
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the files Big Game Mode replaced go back, which can be too old after a game update."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
@@ -9469,6 +9473,10 @@ msgstr "l’exécutable est en 32 bits, et les jeux Direct3D 12 sont en 64 bits�
 msgid "the executable links %s"
 msgstr "l’exécutable est lié à %s"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "the file that was there before was kept in %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/plan.rs
 msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
 msgstr ""
@@ -9562,10 +9570,6 @@ msgstr "le préfixe Wine du jeu est encore utilisé ; fermez complètement le j
 #: bigame-engine/bigame-core/src/graphics/rules.rs:71
 msgid "the game's XeSS"
 msgstr "le XeSS du jeu"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "the game's earlier file was kept in %s"
-msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:873
 msgid "the game's executable was not found"

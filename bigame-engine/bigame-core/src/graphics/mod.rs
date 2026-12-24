@@ -1473,12 +1473,13 @@ fn update_in(
                         tracing::warn!(target: "graphics", game = %target.process,
                             error = %format!("{e:#}"), "the earlier version to go back to was not recorded");
                     }
-                    Err(UserError::with(
+                    let why = text::Text::with(
                         N_("the update failed; OptiScaler %s was put back"),
                         [&old.source.version],
-                    )
-                    .caused_by(e)
-                    .into())
+                    );
+                    Err(transaction::with_copies(why, kept_copies(&removed))
+                        .caused_by(e)
+                        .into())
                 }
                 Err(e2) => {
                     let why = text::Text::with(
@@ -1930,6 +1931,7 @@ fn repair_in(env: &Env, target: &Target, changed: Changed) -> anyhow::Result<Rep
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "moves what the tests move")]
 mod tests {
     use super::*;
 

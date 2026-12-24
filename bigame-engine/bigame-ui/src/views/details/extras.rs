@@ -660,12 +660,14 @@ pub fn network_group() -> adw::PreferencesGroup {
     let link_row = adw::ActionRow::builder()
         .title(i18n("Connection"))
         .subtitle(i18n("Checking…"))
+        .use_markup(false)
         .build();
     group.add(&link_row);
 
     let qdisc_row = adw::ActionRow::builder()
         .title(i18n("Queue discipline"))
         .subtitle(i18n("Checking…"))
+        .use_markup(false)
         .build();
     group.add(&qdisc_row);
 
@@ -767,6 +769,7 @@ pub fn network_group() -> adw::PreferencesGroup {
                             "{} · {}",
                             result.resolver.name, result.resolver.address
                         ))
+                        .use_markup(false)
                         .build();
                     match &result.stats {
                         Some(stats) => {

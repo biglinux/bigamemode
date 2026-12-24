@@ -114,7 +114,7 @@ impl Fake {
                 if o4.load(Ordering::SeqCst) {
                     return Err(Failure::Offline);
                 }
-                write_bytes(file, text.lock().unwrap().as_bytes()).unwrap();
+                crate::whole_file::save(file, text.lock().unwrap().as_bytes()).unwrap();
                 Ok(anticheat::Fetched::Updated)
             }),
             linux: Box::new(|ids| ids.iter().copied().filter(|id| *id == 105_600).collect()),

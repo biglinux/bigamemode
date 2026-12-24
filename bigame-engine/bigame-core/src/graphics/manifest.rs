@@ -273,6 +273,10 @@ impl Manifest {
     ///
     /// # Errors
     /// Returns an error if the state folder cannot be created or written.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "kept: fails when the folder cannot be synced"
+    )]
     pub fn save(&self, state_dir: &Path) -> Result<()> {
         let path = Self::path(state_dir, &self.game_key);
         let dir = path.parent().context("manifest path has no parent")?;

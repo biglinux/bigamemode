@@ -364,7 +364,7 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         ),
     );
     on_switch(&online, |on| {
-        settings::set_game_info(|s| s.game_info_online = on).map_err(|e| e.to_string())
+        settings::set_game_info(|s| s.game_info_online = on).map_err(|e| error_text(&e))
     });
     group.add(&online);
     let shows: [ShowSwitch; 3] = [
@@ -394,7 +394,7 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
             .active(active)
             .build();
         on_switch(&row, move |on| {
-            settings::set_game_info(|s| set(s, on)).map_err(|e| e.to_string())
+            settings::set_game_info(|s| set(s, on)).map_err(|e| error_text(&e))
         });
         group.add(&row);
     }
@@ -655,7 +655,7 @@ fn save_ping_target(row: &impl IsA<gtk4::Widget>, target: &str) {
     if let Err(e) = settings::try_save(&s) {
         crate::widgets::toast::show(
             row,
-            &crate::i18n::labelled(&i18n("Could not change it"), &e.to_string()),
+            &crate::i18n::labelled(&i18n("Could not change it"), &error_text(&e)),
         );
     }
 }
@@ -690,7 +690,7 @@ pub fn build() -> gtk4::Widget {
         ),
     );
     on_switch(&login, |on| {
-        settings::set_starts_at_login(on).map_err(|e| e.to_string())
+        settings::set_starts_at_login(on).map_err(|e| error_text(&e))
     });
     turbo.add(&login);
 
@@ -712,7 +712,7 @@ pub fn build() -> gtk4::Widget {
     on_switch(&offer, |on| {
         let mut s = settings::load();
         s.offer_profiles = on;
-        settings::try_save(&s).map_err(|e| e.to_string())
+        settings::try_save(&s).map_err(|e| error_text(&e))
     });
     profiles.add(&offer);
 
@@ -838,7 +838,7 @@ pub fn build() -> gtk4::Widget {
     on_switch(&notif_row, |on| {
         let mut s = settings::load();
         s.notifications_enabled = on;
-        settings::try_save(&s).map_err(|e| e.to_string())
+        settings::try_save(&s).map_err(|e| error_text(&e))
     });
     notif.add(&notif_row);
     left.append(&notif);
@@ -865,7 +865,7 @@ pub fn build() -> gtk4::Widget {
         ),
     );
     on_switch(&advanced_row, |on| {
-        settings::set_advanced(on).map_err(|e| e.to_string())
+        settings::set_advanced(on).map_err(|e| error_text(&e))
     });
     advanced.add(&advanced_row);
     advanced.add(&restore_all_graphics_row());

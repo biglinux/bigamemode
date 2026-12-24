@@ -192,6 +192,7 @@ fn records(mut rest: &[u8]) -> impl Iterator<Item = Event<'_>> {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "moves what the tests move")]
 mod tests {
     use super::*;
     use std::sync::mpsc;

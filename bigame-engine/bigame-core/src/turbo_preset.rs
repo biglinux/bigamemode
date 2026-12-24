@@ -385,40 +385,7 @@ fn write_cas_config(path: &Path) -> Result<()> {
     if std::fs::read_to_string(path).is_ok_and(|t| t == text) {
         return Ok(());
     }
-    write_atomic(path, &text)
-}
-
-/// Replace `path` with `text` in one rename: a reader sees the old file or
-/// the new one, never half of one. Not synced: these are settings and
-/// records written on the way to a game, where a sync can wait seconds for a
-/// disk busy with a download.
-pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<()> {
-    static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    // A dotfile manager's symlink stays a symlink: the file it points to is
-    // the one replaced.
-    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let dir = path.parent().context("path has no parent directory")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // A name of its own per write, so two writers never share a temporary.
-    let tmp = dir.join(format!(
-        ".{name}.{}-{}",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let written = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
-    if let Err(e) = written {
-        if let Err(cleanup) = std::fs::remove_file(&tmp)
-            && cleanup.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(file = %tmp.display(), error = %cleanup, "could not remove a temporary file");
-        }
-        return Err(e).with_context(|| format!("write {}", path.display()));
-    }
-    Ok(())
+    crate::whole_file::save(path, &text)
 }
 
 // ── Frame generation under a cap ────────────────────────────────────────────
@@ -574,7 +541,7 @@ fn read_stored(path: &Path) -> Option<Stored> {
 
 fn write(path: &Path, stored: &Stored) -> Result<()> {
     let text = toml::to_string(stored).context("serialize the preset")?;
-    write_atomic(path, &text)
+    crate::whole_file::save(path, &text)
 }
 
 /// The preset chosen for the next time Turbo is switched on.
@@ -733,7 +700,7 @@ fn follow_in_launchers() {
 /// Note that the launchers still owe a change, to be tried again
 /// ([`follow_owed`]) once the one that was open is closed.
 pub fn mark_launchers_owed() {
-    if let Err(e) = write_atomic(&launchers_owed_path(), "") {
+    if let Err(e) = crate::whole_file::save(&launchers_owed_path(), "") {
         tracing::warn!(error = %format!("{e:#}"), "could not record that the launchers owe a change");
     }
 }
@@ -776,7 +743,7 @@ fn follow_in_launchers_at(
     let marked = if done {
         remove_if_any(owed)
     } else {
-        write_atomic(owed, "")
+        crate::whole_file::save(owed, "")
     };
     if let Err(e) = marked {
         tracing::warn!(error = %format!("{e:#}"), "could not record whether the launchers follow the Turbo preset");

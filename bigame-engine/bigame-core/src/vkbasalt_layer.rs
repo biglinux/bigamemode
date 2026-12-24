@@ -90,7 +90,7 @@ fn sync_in(dir: &Path, system_dirs: &[PathBuf], on: bool) -> Result<()> {
         if std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
             continue;
         }
-        crate::turbo_preset::write_atomic(&path, &text)?;
+        crate::whole_file::save(&path, &text)?;
     }
     Ok(())
 }

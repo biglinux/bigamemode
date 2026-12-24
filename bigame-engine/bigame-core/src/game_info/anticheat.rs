@@ -341,7 +341,7 @@ pub fn fetch(file: &Path, etag: &Path) -> Result<Fetched, Failure> {
     Ok(match r.status {
         304 => Fetched::Unchanged,
         200 => match parse(&r.body) {
-            Ok(_) => match super::write_bytes(file, &r.body) {
+            Ok(_) => match crate::whole_file::save(file, &r.body) {
                 Ok(()) => Fetched::Updated,
                 Err(e) => Fetched::Failed(format!("{e:#}")),
             },

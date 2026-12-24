@@ -1,5 +1,6 @@
 allow-unwrap-in-tests = true
 disallowed-methods = [
+    { path = "std::fs::rename", reason = "bigame_core::whole_file saves and replaces files" },
     { path = "libadwaita::Toast::new", reason = "widgets::toast::plain: a toast's title is markup by default", allow-invalid = true },
     { path = "libadwaita::Toast::builder", reason = "widgets::toast::plain: a toast's title is markup by default", allow-invalid = true },
 ]

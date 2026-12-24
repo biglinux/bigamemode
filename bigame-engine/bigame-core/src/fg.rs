@@ -250,40 +250,7 @@ fn read_table(path: &Path) -> Result<Table> {
 }
 
 fn write_table(path: &Path, table: &Table) -> Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-    static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    // A dotfile manager's symlink stays a symlink: the file it points to is
-    // the one replaced.
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
-    }
-    let text = toml::to_string_pretty(table).context("serialize")?;
-    // Written whole and renamed, so lsfg-vk's reload never sees half a file;
-    // a name of its own per write, so two writers never share a temporary.
-    let tmp = path.with_extension(format!(
-        "toml.{}-{}.tmp",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .mode(0o644)
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(text.as_bytes()));
-    if let Err(e) = written {
-        // Nothing to undo when the temporary was never created.
-        if let Err(cleanup) = std::fs::remove_file(&tmp)
-            && cleanup.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(target: "fg", path = %tmp.display(), error = %cleanup, "could not remove a temporary file");
-        }
-        return Err(e).with_context(|| format!("write {}", tmp.display()));
-    }
-    std::fs::rename(&tmp, &path).with_context(|| format!("replace {}", path.display()))
+    crate::whole_file::save(path, toml::to_string_pretty(table).context("serialize")?)
 }
 
 /// lsfg-vk's file in `format`, with anything in another layout converted.

@@ -145,7 +145,7 @@ pub fn follow_game_info(f: impl Fn(&Settings) + 'static) {
 /// # Errors
 /// Returns an error when the settings cannot be written; nothing is told
 /// then.
-pub fn set_game_info(edit: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
+pub fn set_game_info(edit: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
     let mut s = load();
     edit(&mut s);
     try_save(&s)?;
@@ -162,7 +162,7 @@ pub fn set_game_info(edit: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
 /// # Errors
 /// Returns an error when the settings cannot be written; nothing is told
 /// then.
-pub fn set_advanced(on: bool) -> std::io::Result<()> {
+pub fn set_advanced(on: bool) -> anyhow::Result<()> {
     let mut s = load();
     s.advanced_mode = on;
     try_save(&s)?;
@@ -193,7 +193,7 @@ pub fn load() -> Settings {
 /// and must hear about when it is not kept, [`try_save`].
 pub fn save(settings: &Settings) {
     if let Err(e) = try_save(settings) {
-        tracing::warn!(error = %e, "could not save the settings");
+        tracing::warn!(error = %format!("{e:#}"), "could not save the settings");
     }
 }
 
@@ -202,30 +202,9 @@ pub fn save(settings: &Settings) {
 /// # Errors
 /// Returns an error when the file cannot be written; the previous file is
 /// then left as it was.
-pub fn try_save(settings: &Settings) -> std::io::Result<()> {
-    let content = toml::to_string_pretty(settings).map_err(std::io::Error::other)?;
-    write_atomic(&settings_path(), content.as_bytes())
-}
-
-/// Write `path` whole or not at all: into a file beside it, then renamed
-/// over it. A write cut short (a full disk) leaves the old file, never an
-/// empty one, which would read as a file with every key missing and bring
-/// back choices the user had turned off.
-pub(crate) fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    let written = std::fs::write(&tmp, content);
-    match written.and_then(|()| std::fs::rename(&tmp, path)) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(e)
-        }
-    }
+pub fn try_save(settings: &Settings) -> anyhow::Result<()> {
+    let content = toml::to_string_pretty(settings)?;
+    bigame_core::whole_file::save(&settings_path(), content.as_bytes())
 }
 
 /// The XDG autostart entry that starts Big Game Mode hidden at login.
@@ -268,17 +247,17 @@ fn entry_starts(entry: &str) -> bool {
 ///
 /// # Errors
 /// Returns an error if the entry could not be written or removed.
-pub fn set_starts_at_login(enabled: bool) -> std::io::Result<()> {
+pub fn set_starts_at_login(enabled: bool) -> anyhow::Result<()> {
     let Some(path) = autostart_path() else {
         return Ok(());
     };
     if !enabled {
         return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         };
     }
-    write_atomic(&path, AUTOSTART_ENTRY.as_bytes())
+    bigame_core::whole_file::save(&path, AUTOSTART_ENTRY.as_bytes())
 }
 
 /// The autostart entry. `TryExec`: once the package is removed, the desktop
@@ -303,16 +282,16 @@ pub fn refresh_autostart_entry() {
         return;
     };
     if let Err(e) = refresh_entry(&path) {
-        tracing::warn!(error = %e, "could not update the autostart entry");
+        tracing::warn!(error = %format!("{e:#}"), "could not update the autostart entry");
     }
 }
 
-fn refresh_entry(path: &Path) -> std::io::Result<()> {
+fn refresh_entry(path: &Path) -> anyhow::Result<()> {
     match std::fs::read_to_string(path) {
         Ok(text) if OLDER_ENTRIES.contains(&text.as_str()) => {
-            write_atomic(path, AUTOSTART_ENTRY.as_bytes())
+            bigame_core::whole_file::save(path, AUTOSTART_ENTRY.as_bytes())
         }
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }
 }
@@ -378,32 +357,6 @@ mod tests {
             std::env::temp_dir().join(format!("bigame-ui-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
-    }
-
-    #[test]
-    fn a_save_replaces_the_file_whole_and_leaves_nothing_beside_it() {
-        let dir = temp_dir("atomic");
-        let path = dir.join("bigame-mode").join("settings.toml");
-        write_atomic(&path, b"theme = \"gamer\"\n").unwrap();
-        write_atomic(&path, b"maximized = true\n").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "maximized = true\n"
-        );
-        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        assert_eq!(names, ["settings.toml"]);
-        // A write that cannot happen leaves the old file and reports it.
-        let blocked = dir.join("bigame-mode").join("settings.toml.tmp");
-        std::fs::create_dir(&blocked).unwrap();
-        assert!(write_atomic(&path, b"theme = \"default\"\n").is_err());
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "maximized = true\n"
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

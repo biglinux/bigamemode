@@ -83,6 +83,7 @@ pub fn is_pending() -> bool {
 ///
 /// # Errors
 /// Returns an error when there is a record that cannot be read or set aside.
+#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
 async fn pending(connection: &zbus::Connection) -> anyhow::Result<Option<BeforeTurbo>> {
     let read = match BeforeTurbo::load() {
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {

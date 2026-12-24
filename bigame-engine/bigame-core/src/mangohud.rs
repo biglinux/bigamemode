@@ -225,7 +225,7 @@ pub(crate) fn write_record<T: Serialize>(path: &std::path::Path, record: &T) -> 
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     }
-    replace_file(path, toml::to_string(record)?.as_bytes())
+    crate::whole_file::replace_synced(path, toml::to_string(record)?.as_bytes())
 }
 
 /// Every account's new options for `mode` in the game's apps, worked out
@@ -458,66 +458,7 @@ pub(crate) fn write_keeping_backup_in(
     } else if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    replace_file(file, text.as_bytes())
-}
-
-/// Replace `path` with `content`: written whole to a temporary of its own
-/// beside it, flushed, renamed over it and the folder flushed, so a crash
-/// leaves the old file or the new one, never half of either, and two
-/// writers never share a temporary. The file keeps its permissions, and a
-/// dotfile manager's symlink (stow, chezmoi) stays a symlink: the file it
-/// points to is the one replaced.
-pub(crate) fn replace_file(path: &std::path::Path, content: &[u8]) -> Result<()> {
-    use anyhow::Context;
-    use std::io::Write as _;
-    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-    static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let dir = path.parent().context("path has no parent")?;
-    let name = path
-        .file_name()
-        .context("path has no file name")?
-        .to_string_lossy();
-    let tmp = dir.join(format!(
-        ".{name}.bigame-{}-{}.tmp",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let mode = std::fs::metadata(&path)
-        .ok()
-        .map(|m| m.permissions().mode() & 0o777);
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .mode(mode.unwrap_or(0o644))
-        .open(&tmp)
-        .and_then(|mut f| {
-            // The umask narrowed the mode it was created with.
-            if let Some(mode) = mode {
-                f.set_permissions(std::fs::Permissions::from_mode(mode))?;
-            }
-            f.write_all(content)?;
-            f.sync_all()
-        });
-    let renamed = written
-        .with_context(|| format!("write {}", tmp.display()))
-        .and_then(|()| {
-            std::fs::rename(&tmp, &path).with_context(|| format!("replace {}", path.display()))
-        });
-    if let Err(e) = renamed {
-        if let Err(cleanup) = std::fs::remove_file(&tmp)
-            && cleanup.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(path = %tmp.display(), error = %cleanup, "could not remove a temporary file");
-        }
-        return Err(e);
-    }
-    // The file is in place; only the rename's durability is at stake.
-    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
-        tracing::warn!(path = %dir.display(), error = %e, "could not flush a folder");
-    }
-    Ok(())
+    crate::whole_file::replace_synced(file, text.as_bytes())
 }
 
 /// Where the `mangohud` line each Lutris game had before Big Game Mode first
@@ -917,7 +858,7 @@ fn set_style_at(style: Style, path: &std::path::Path, backup: &std::path::Path) 
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            replace_file(path, text.as_bytes())?;
+            crate::whole_file::replace_synced(path, text.as_bytes())?;
         }
     }
     Ok(())
@@ -978,6 +919,7 @@ pub(crate) fn keep_aside(path: &std::path::Path, backup: &std::path::Path) -> Re
 /// # Errors
 /// Returns an error when the kept file cannot be put back; it is then still
 /// in `backup`.
+#[expect(clippy::disallowed_methods, reason = "kept: puts a symlink back")]
 pub(crate) fn put_back(backup: &std::path::Path, path: &std::path::Path) -> Result<bool> {
     use anyhow::Context;
     let Ok(kept) = std::fs::symlink_metadata(backup) else {
@@ -997,7 +939,7 @@ pub(crate) fn put_back(backup: &std::path::Path, path: &std::path::Path) -> Resu
     }
     // Not a rename: the two may be on different file systems.
     let kept = std::fs::read(backup).with_context(|| format!("read {}", backup.display()))?;
-    replace_file(path, &kept)?;
+    crate::whole_file::replace_synced(path, &kept)?;
     std::fs::remove_file(backup).with_context(|| format!("remove {}", backup.display()))?;
     Ok(true)
 }
@@ -1467,59 +1409,6 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_file_keeps_its_mode_its_symlink_and_leaves_no_temporary() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("dotfiles/game.yml");
-        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
-        std::fs::write(&real, "old\n").unwrap();
-        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let link = dir.path().join("game.yml");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-
-        replace_file(&link, b"new\n").unwrap();
-        assert!(
-            std::fs::symlink_metadata(&link)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new\n");
-        assert_eq!(
-            std::fs::metadata(&real).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        // A file that was not there gets an ordinary one.
-        replace_file(&dir.path().join("fresh.yml"), b"x").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("fresh.yml")).unwrap(),
-            "x"
-        );
-
-        // Writers at once each use a temporary of their own.
-        std::thread::scope(|s| {
-            for i in 0..8 {
-                let real = &real;
-                s.spawn(move || replace_file(real, format!("{i}\n").as_bytes()).unwrap());
-            }
-        });
-        let last: u32 = std::fs::read_to_string(&real)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        assert!(last < 8);
-        for d in [dir.path(), real.parent().unwrap()] {
-            let names: Vec<String> = std::fs::read_dir(d)
-                .unwrap()
-                .flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect();
-            assert!(!names.iter().any(|n| n.starts_with('.')), "{names:?}");
-        }
-    }
-
-    #[test]
     fn the_launchers_file_is_kept_once_and_then_replaced() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("lutris/games/game.yml");
@@ -1545,7 +1434,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("game.yml");
         let record = dir.path().join("state/lutris-before.toml");
-        let write = |f: &std::path::Path, t: &str| replace_file(f, t.as_bytes());
+        let write =
+            |f: &std::path::Path, t: &str| crate::whole_file::replace_synced(f, t.as_bytes());
         let game = "game:\n  exe: /g/x\nsystem:\n  env:\n    LANG: C\n";
         let run = |before: &str, saved, mode| {
             std::fs::write(&file, before).unwrap();
@@ -1599,7 +1489,7 @@ mod tests {
         let [link, real, backup] = ["link", "real", "backup"].map(|n| dir.path().join(n));
         std::os::unix::fs::symlink(&real, &link).unwrap();
         keep_aside(&link, &backup).unwrap();
-        replace_file(&link, b"the program's").unwrap();
+        crate::whole_file::replace_synced(&link, b"the program's").unwrap();
         // What it points to is there again by then.
         std::fs::write(&real, "mine").unwrap();
         assert!(put_back(&backup, &link).unwrap());
@@ -1615,7 +1505,7 @@ mod tests {
         std::fs::write(&real, "mine").unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
         keep_aside(&link, &backup).unwrap();
-        replace_file(&link, b"the program's").unwrap();
+        crate::whole_file::replace_synced(&link, b"the program's").unwrap();
         assert!(put_back(&backup, &link).unwrap());
         assert_eq!(std::fs::read(&real).unwrap(), b"mine");
         assert!(std::fs::read_link(&link).is_ok());

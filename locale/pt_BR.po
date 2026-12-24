@@ -216,6 +216,10 @@ msgstr "%s pode ser alterado sem a senha de administrador, mas o falcond aplica 
 msgid "%s cannot be changed now: this machine or its service does not answer"
 msgstr "%s não pode ser alterado agora: esta máquina ou o serviço dele não responde"
 
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "%s cannot be read or is not a file, so it cannot be replaced; nothing was changed"
+msgstr "%s não pode ser lido ou não é um arquivo, por isso não pode ser substituído; nada foi alterado"
+
 #: bigame-engine/bigame-ui/src/profile_offer.rs:177
 msgid "%s closed"
 msgstr "%s foi fechado"
@@ -687,8 +691,8 @@ msgid "A game update or another program changed these files since they were inst
 msgstr "Uma atualização do jogo ou outro programa mudou estes arquivos desde a instalação: %s. Se você continuar, os do OptiScaler entram no lugar deles: Restaurar os gráficos do jogo passa então a devolver estes, e não os anteriores do jogo, que ficam guardados como cópias."
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update."
-msgstr "Uma atualização do jogo ou outro programa mudou estes arquivos desde a instalação: %s. Deixados no jogo, eles continuam sendo carregados. Se forem retirados, uma cópia de cada um é guardada e o arquivo anterior do jogo volta, que pode ser antigo demais depois de uma atualização do jogo."
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the files Big Game Mode replaced go back, which can be too old after a game update."
+msgstr "Uma atualização do jogo ou outro programa mudou estes arquivos desde a instalação: %s. Deixados no jogo, eles continuam sendo carregados. Se forem retirados, uma cópia de cada um é guardada e os arquivos que o Big Game Mode substituiu voltam; eles podem ser antigos demais depois de uma atualização do jogo."
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
 msgid "A game without a profile of its own gets exactly these settings: this page is the Global profile, used by every game marked “Without a profile”. A game's profile replaces only what it sets; everything else still follows this page."
@@ -9474,6 +9478,10 @@ msgstr "o executável é de 32 bits, e jogos Direct3D 12 são de 64 bits: presum
 msgid "the executable links %s"
 msgstr "o executável usa %s"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "the file that was there before was kept in %s"
+msgstr "o arquivo que estava lá antes foi guardado em %s"
+
 #: bigame-engine/bigame-core/src/graphics/plan.rs
 msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
 msgstr "a pasta %s não pode ser lida, então não foi verificada em busca de anti-cheat e nada é injetado neste jogo"
@@ -9567,10 +9575,6 @@ msgstr "o prefixo Wine do jogo ainda está em uso; feche o jogo por completo e t
 #: bigame-engine/bigame-core/src/graphics/rules.rs:71
 msgid "the game's XeSS"
 msgstr "o XeSS do jogo"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "the game's earlier file was kept in %s"
-msgstr "o arquivo anterior do jogo foi guardado em %s"
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:873
 msgid "the game's executable was not found"
