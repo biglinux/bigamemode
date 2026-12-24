@@ -51,31 +51,22 @@ thread_local! {
 }
 
 /// Games the user asked never to be asked about again.
-fn never_path() -> Option<PathBuf> {
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-    Some(
-        state
-            .join("bigame-mode")
-            .join("profile-offers-declined.json"),
-    )
+fn never_path() -> PathBuf {
+    bigame_core::paths::state_home()
+        .join("bigame-mode")
+        .join("profile-offers-declined.json")
 }
 
 fn declined() -> HashSet<String> {
-    never_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str(&t).ok())
+    bigame_core::whole_file::read(&never_path(), |text| serde_json::from_str(text))
         .unwrap_or_default()
 }
 
 fn decline_forever(process: &str) -> anyhow::Result<()> {
     let mut set = declined();
     set.insert(process.to_owned());
-    let path = never_path()
-        .ok_or_else(|| anyhow::anyhow!(i18n("no home folder is set (HOME or XDG_STATE_HOME)")))?;
     let json = serde_json::to_vec_pretty(&set)?;
-    bigame_core::whole_file::save(&path, json)?;
+    bigame_core::whole_file::save(&never_path(), json)?;
     tracing::info!(process, "will not offer a profile for this game again");
     Ok(())
 }
