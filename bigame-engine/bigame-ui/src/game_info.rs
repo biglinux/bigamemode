@@ -76,27 +76,44 @@ pub fn wants() -> Wants {
     }
 }
 
+/// Whether `settings` let a pass ask for anything.
+#[must_use]
+pub const fn wants_any(settings: &crate::settings::Settings) -> bool {
+    settings.game_info_online
+        && (settings.show_linux_rating || settings.show_anticheat || settings.show_players)
+}
+
 /// The library's games, as the library page last listed them.
 pub fn set_library(games: Vec<GameRef>) {
     LIBRARY.with(|l| *l.borrow_mut() = games);
 }
 
 /// Ask about every game of the library again, whatever the age of what is
-/// kept ("Update").
-pub fn update_library() {
-    let games = LIBRARY.with(|l| l.borrow().clone());
-    request(games, true);
+/// kept ("Update"). Returns whether the sources are being asked.
+pub async fn update_library() -> bool {
+    let mut games = LIBRARY.with(|l| l.borrow().clone());
+    if games.is_empty() {
+        // The library page was not opened yet.
+        games = gio::spawn_blocking(|| {
+            let found = bigame_core::games::detect_all();
+            found.iter().map(GameRef::of).collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        set_library(games.clone());
+    }
+    request(games, true)
 }
 
 /// Ask the sources about `games`, if a pass may run now and none is;
-/// `now`: whatever the age of what is kept.
-pub fn request(games: Vec<GameRef>, now: bool) {
+/// `now`: whatever the age of what is kept. Returns whether one runs.
+pub fn request(games: Vec<GameRef>, now: bool) -> bool {
     let wants = Wants { now, ..wants() };
     if games.is_empty() || crate::game_watch::current().is_some() {
-        return;
+        return false;
     }
     if RUNNING.with(|r| r.borrow().is_some()) {
-        return;
+        return true;
     }
     let stop = Arc::new(AtomicBool::new(false));
     RUNNING.with(|r| *r.borrow_mut() = Some(Arc::clone(&stop)));
@@ -115,6 +132,7 @@ pub fn request(games: Vec<GameRef>, now: bool) {
         // A pass stopped for a game still keeps what it learnt.
         publish(snap, &done.changes);
     });
+    true
 }
 
 /// Stop the pass running, between two requests.
