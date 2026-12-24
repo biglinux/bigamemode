@@ -39,6 +39,7 @@ pub mod network;
 pub mod optimization;
 pub mod overview;
 pub mod paths;
+mod proc_stat;
 pub mod processes;
 pub mod profiles;
 pub mod recommend;

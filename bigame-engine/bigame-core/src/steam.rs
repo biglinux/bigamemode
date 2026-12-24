@@ -670,12 +670,32 @@ pub struct BrokenLaunchOption {
 }
 
 impl BrokenLaunchOption {
-    /// The options as they should be, when that is clear: the wrapper in
-    /// front of `%command%`. A missing program is the user's to install or
-    /// remove, so there is none for it.
+    /// The options as they should be, when that is clear: `%command%` right
+    /// after the wrappers, and the game's own options after it. A missing
+    /// program is the user's to install or remove, and words after a wrapper
+    /// that takes its own may belong to either, so there is none for them.
     #[must_use]
     pub fn fixed(&self) -> Option<String> {
-        (self.why == Broken::NoCommand).then(|| format!("{} {COMMAND}", self.options.trim()))
+        if self.why != Broken::NoCommand {
+            return None;
+        }
+        let mut words = option_words(&self.options);
+        let is_wrapper = |word: &&str| WRAPPERS.iter().any(|w| mentions_wrapper(word, w));
+        let first = words.iter().position(is_wrapper)?;
+        if !words[..first]
+            .iter()
+            .all(|word| *word == "env" || (word.contains('=') && !word.starts_with('-')))
+        {
+            return None;
+        }
+        let after = first + words[first..].iter().take_while(|w| is_wrapper(w)).count();
+        let own_options =
+            |w: &str| mentions_wrapper(w, "gamescope") || mentions_wrapper(w, "strangle");
+        if words.len() > after && own_options(words[after - 1]) {
+            return None;
+        }
+        words.insert(after, COMMAND);
+        Some(words.join(" "))
     }
 }
 
@@ -1187,6 +1207,24 @@ mod tests {
             why: Broken::NoCommand,
         };
         assert_eq!(found.fixed().as_deref(), Some("mangohud %command%"));
+        for (options, fixed) in [
+            ("mangohud -novid", Some("mangohud %command% -novid")),
+            (
+                "A=1 gamemoderun /usr/bin/mangohud -x \"a b\"",
+                Some("A=1 gamemoderun /usr/bin/mangohud %command% -x \"a b\""),
+            ),
+            ("gamescope", Some("gamescope %command%")),
+            // Whose words these are is not known.
+            ("gamescope -f", None),
+            ("strangle 60", None),
+            ("-novid mangohud", None),
+        ] {
+            let broken = BrokenLaunchOption {
+                options: options.into(),
+                ..found.clone()
+            };
+            assert_eq!(broken.fixed().as_deref(), fixed, "{options}");
+        }
         // With its command, nothing is wrong; a missing program is, and is
         // the user's to install or remove.
         assert!(broken_in("mangohud %command%", installed).is_empty());

@@ -34,13 +34,14 @@
 use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
+use crate::proc_stat::Stat;
 use crate::running::GameIdentity;
 use crate::text::N_;
 
@@ -101,6 +102,10 @@ impl Kind {
     }
 }
 
+/// The [`SIGNATURES`] that other names hold too (Obsidian, `makemkv`, an
+/// `operator`): these are matched as whole words.
+const WHOLE_WORDS: &[&str] = &["obs", "make", "opera"];
+
 /// Process-name fragments that identify a category.
 const SIGNATURES: &[(&str, Kind)] = &[
     ("baloo", Kind::Indexer),
@@ -113,6 +118,7 @@ const SIGNATURES: &[(&str, Kind)] = &[
     ("gcc", Kind::Compiler),
     ("clang", Kind::Compiler),
     ("make", Kind::Compiler),
+    ("cmake", Kind::Compiler),
     ("ninja", Kind::Compiler),
     ("javac", Kind::Compiler),
     ("gradle", Kind::Compiler),
@@ -340,7 +346,15 @@ pub fn classify(comm: &str) -> Kind {
     }
     SIGNATURES
         .iter()
-        .find(|(needle, _)| lower.contains(needle))
+        .find(|(needle, _)| {
+            if WHOLE_WORDS.contains(needle) {
+                lower
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|word| word == *needle)
+            } else {
+                lower.contains(needle)
+            }
+        })
         .map_or(Kind::Other, |(_, kind)| *kind)
 }
 
@@ -635,15 +649,16 @@ pub const BUSY_THRESHOLD_PERCENT: f64 = 5.0;
 #[must_use]
 pub fn busy_processes(window: Duration, game: Option<&GameIdentity>) -> Vec<BusyProcess> {
     let uid = current_uid();
+    let started = Instant::now();
     let first = sample_cpu_times(uid);
     if first.is_empty() {
         return Vec::new();
     }
     std::thread::sleep(window);
+    let elapsed = started.elapsed().as_secs_f64();
     let second = sample_cpu_times(uid);
 
     let ticks_per_second = clock_ticks();
-    let elapsed = window.as_secs_f64();
     if elapsed <= 0.0 || ticks_per_second <= 0.0 {
         return Vec::new();
     }
@@ -723,38 +738,13 @@ fn process_uids(proc_dir: &Path) -> Option<Vec<u32>> {
     })
 }
 
-/// The fields of `/proc/<pid>/stat` after the command name.
-///
-/// The comm field is parenthesised and may itself contain spaces and
-/// parentheses, so fields are counted from after the final ')'. Indices count
-/// from the state field (proc(5) field 3): ppid (4) is 1, flags (9) is 6,
-/// utime (14) is 11, stime (15) is 12, starttime (22) is 19, rss (24) is 21.
-fn stat_fields(stat: &str) -> Option<Vec<&str>> {
-    let close = stat.rfind(')')?;
-    Some(stat[close + 1..].split_whitespace().collect())
-}
-
 fn read_sample(proc_dir: &Path) -> Option<Sample> {
-    let stat = std::fs::read_to_string(proc_dir.join("stat")).ok()?;
-    let fields = stat_fields(&stat)?;
-    let utime: u64 = fields.get(11)?.parse().ok()?;
-    let stime: u64 = fields.get(12)?.parse().ok()?;
-    let start_ticks: u64 = fields.get(19)?.parse().ok()?;
-    let rss_pages: u64 = fields.get(21)?.parse().ok()?;
-
-    let name = std::fs::read_to_string(proc_dir.join("comm"))
-        .ok()?
-        .trim()
-        .to_owned();
-    if name.is_empty() {
-        return None;
-    }
-
-    Some(Sample {
-        name,
-        ticks: utime + stime,
-        rss_bytes: rss_pages.saturating_mul(page_size()),
-        start_ticks,
+    let stat = Stat::read(proc_dir)?;
+    (!stat.comm.is_empty()).then(|| Sample {
+        name: stat.comm,
+        ticks: stat.cpu_ticks,
+        rss_bytes: stat.rss_pages.saturating_mul(page_size()),
+        start_ticks: stat.start_ticks,
     })
 }
 
@@ -762,23 +752,11 @@ fn read_sample(proc_dir: &Path) -> Option<Sample> {
 const PF_KTHREAD: u64 = 0x0020_0000;
 
 /// Everything [`protection`] needs about `pid`, or `None` if it is gone.
-#[expect(
-    clippy::similar_names,
-    reason = "pid and ppid are what /proc calls them"
-)]
 #[must_use]
 pub fn read_facts(pid: u32) -> Option<Facts> {
     let dir = PathBuf::from(format!("/proc/{pid}"));
-    let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
-    let fields = stat_fields(&stat)?;
-    let state = fields.first()?.chars().next()?;
-    let ppid: u32 = fields.get(1)?.parse().ok()?;
-    let flags: u64 = fields.get(6)?.parse().ok()?;
-    let start_ticks: u64 = fields.get(19)?.parse().ok()?;
+    let stat = Stat::read(&dir)?;
     let uids = process_uids(&dir)?;
-    let name = std::fs::read_to_string(dir.join("comm"))
-        .map(|s| s.trim().to_owned())
-        .unwrap_or_default();
     let cmdline = std::fs::read(dir.join("cmdline")).unwrap_or_default();
     let argv0 = cmdline
         .split(|b| *b == 0)
@@ -795,24 +773,20 @@ pub fn read_facts(pid: u32) -> Option<Facts> {
         .unwrap_or_default();
     Some(Facts {
         pid,
-        ppid,
+        ppid: stat.parent,
         uids,
-        name,
+        name: stat.comm,
         argv0,
-        state,
-        kernel_thread: flags & PF_KTHREAD != 0,
+        state: stat.state,
+        kernel_thread: stat.flags & PF_KTHREAD != 0,
         cgroup,
-        start_ticks,
+        start_ticks: stat.start_ticks,
     })
 }
 
 /// `pid → ppid` for every process on the machine, whoever owns it: a
 /// lineage runs through other users' processes (a display manager, the
 /// user manager's root parent).
-#[expect(
-    clippy::similar_names,
-    reason = "pid and ppid are what /proc calls them"
-)]
 fn parent_table() -> HashMap<u32, u32> {
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return HashMap::new();
@@ -821,9 +795,7 @@ fn parent_table() -> HashMap<u32, u32> {
         .flatten()
         .filter_map(|entry| {
             let pid: u32 = entry.file_name().to_string_lossy().parse().ok()?;
-            let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
-            let ppid: u32 = stat_fields(&stat)?.get(1)?.parse().ok()?;
-            Some((pid, ppid))
+            Some((pid, Stat::read(&entry.path())?.parent))
         })
         .collect()
 }
@@ -888,19 +860,20 @@ pub fn close(target: &Target, guard: &Guard) -> Result<()> {
     Ok(())
 }
 
-/// Pause `target` with `SIGSTOP`, if [`protection`] still allows it, and
-/// remember it so it can be resumed.
+/// Pause `target` with `SIGSTOP`, if [`protection`] still allows it, once
+/// it is remembered so it can be resumed.
 ///
 /// # Errors
 /// Returns a [`UserError`] if the process has exited, is protected now, or
-/// the system refuses the signal.
+/// the system refuses the signal; nothing is paused either when that cannot
+/// be saved.
 pub fn pause(target: &Target, guard: &Guard) -> Result<()> {
-    signal(target, libc::SIGSTOP, |facts| allowed(target, facts, guard))?;
-    with_paused(|list| {
-        if !list.contains(target) {
-            list.push(target.clone());
+    let added = lock_paused().add(target)?;
+    signal(target, libc::SIGSTOP, |facts| allowed(target, facts, guard)).inspect_err(|_| {
+        if added {
+            forget_paused(target);
         }
-    });
+    })?;
     tracing::info!(target: "processes", pid = target.pid, name = %target.name, "paused (SIGSTOP)");
     Ok(())
 }
@@ -925,19 +898,15 @@ pub fn resume(target: &Target) -> Result<()> {
 /// or were resumed from elsewhere are forgotten.
 #[must_use]
 pub fn paused() -> Vec<Target> {
-    with_paused(|list| {
-        list.retain(|t| {
-            read_facts(t.pid)
-                .is_some_and(|f| f.start_ticks == t.start_ticks && matches!(f.state, 'T' | 't'))
-        });
-        list.clone()
-    })
+    let mut paused = lock_paused();
+    paused.drop_resumed();
+    paused.targets()
 }
 
 /// Resume everything Big Game Mode paused — when it quits, and at its next
 /// start if it was killed before it could. Returns how many were resumed.
 pub fn resume_all() -> usize {
-    let list = with_paused(std::mem::take);
+    let list = lock_paused().targets();
     let mut resumed = 0;
     for target in &list {
         match signal(target, libc::SIGCONT, |facts| owned(target, facts)) {
@@ -949,6 +918,7 @@ pub fn resume_all() -> usize {
                 tracing::debug!(target: "processes", pid = target.pid, error = %e, "not resumed");
             }
         }
+        forget_paused(target);
     }
     resumed
 }
@@ -1034,14 +1004,20 @@ pub fn yield_disk_to_games() {
 /// `/proc` costs a walk of every process each time.
 #[must_use]
 pub fn exit_watch(pid: u32) -> Option<OwnedFd> {
-    let pid = libc::pid_t::try_from(pid).ok()?;
+    pidfd_open(libc::pid_t::try_from(pid).ok()?).ok()
+}
+
+fn pidfd_open(pid: libc::pid_t) -> std::io::Result<OwnedFd> {
     // SAFETY: pidfd_open takes a pid and flags and returns a new descriptor or
     // -1; nothing is passed by pointer.
     let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-    let fd = i32::try_from(raw).ok().filter(|fd| *fd >= 0)?;
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let fd = i32::try_from(raw).map_err(std::io::Error::other)?;
     // SAFETY: `fd` was just returned by pidfd_open and is owned by nobody
     // else; OwnedFd closes it.
-    Some(unsafe { OwnedFd::from_raw_fd(fd) })
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 /// How a process ended, as the kernel recorded it.
@@ -1114,21 +1090,13 @@ fn decode_wait_status(status: i32) -> Ended {
 /// without pidfds (before 5.3), with the start time still compared.
 fn signal(target: &Target, sig: i32, check: impl Fn(&Facts) -> Result<()>) -> Result<bool> {
     let pid = libc::pid_t::try_from(target.pid).context("pid out of range")?;
-    // SAFETY: pidfd_open takes a pid and flags and returns a new descriptor or
-    // -1; nothing is passed by pointer.
-    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-    let pidfd = if raw >= 0 {
-        let fd = i32::try_from(raw).context("pidfd out of range")?;
-        // SAFETY: `fd` was just returned by pidfd_open and is owned by nobody
-        // else; OwnedFd closes it.
-        Some(unsafe { OwnedFd::from_raw_fd(fd) })
-    } else {
-        let e = std::io::Error::last_os_error();
-        match e.raw_os_error() {
+    let pidfd = match pidfd_open(pid) {
+        Ok(fd) => Some(fd),
+        Err(e) => match e.raw_os_error() {
             Some(libc::ESRCH) => return Err(gone(target).into()),
             Some(libc::ENOSYS) => None,
             _ => return Err(e).context("pidfd_open"),
-        }
+        },
     };
     let facts = read_facts(target.pid)
         .filter(|f| f.start_ticks == target.start_ticks && !matches!(f.state, 'Z' | 'X' | 'x'))
@@ -1172,28 +1140,92 @@ fn paused_file() -> PathBuf {
     crate::paths::state_home().join("bigame-mode/paused.json")
 }
 
-/// The paused list: loaded from its file on first use, saved after every
-/// change.
-static PAUSED: Mutex<Option<Vec<Target>>> = Mutex::new(None);
+/// What Big Game Mode paused, as its file holds it.
+struct PausedList {
+    file: PathBuf,
+    entries: Vec<PausedEntry>,
+}
 
-fn with_paused<R>(f: impl FnOnce(&mut Vec<Target>) -> R) -> R {
-    let mut guard = PAUSED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let path = paused_file();
-    let list = guard.get_or_insert_with(|| load_paused(&path));
-    let before = list.clone();
-    let result = f(list);
-    if *list != before
-        && let Err(e) = save_paused(&path, list)
-    {
-        tracing::warn!(target: "processes", error = %format!("{e:#}"), "could not save the paused list");
+struct PausedEntry {
+    target: Target,
+    /// Whether it was found stopped since.
+    seen_stopped: bool,
+}
+
+impl PausedList {
+    fn load(file: PathBuf) -> Self {
+        let entries = load_paused(&file)
+            .into_iter()
+            .map(PausedEntry::new)
+            .collect();
+        Self { file, entries }
     }
-    result
+
+    fn targets(&self) -> Vec<Target> {
+        self.entries.iter().map(|e| e.target.clone()).collect()
+    }
+
+    /// Whether it was not there yet.
+    ///
+    /// # Errors
+    /// Returns an error, and leaves it out, when the list cannot be saved.
+    fn add(&mut self, target: &Target) -> Result<bool> {
+        if self.entries.iter().any(|e| e.target == *target) {
+            return Ok(false);
+        }
+        self.entries.push(PausedEntry::new(target.clone()));
+        save_paused(&self.file, &self.targets()).inspect_err(|_| {
+            self.entries.pop();
+        })?;
+        Ok(true)
+    }
+
+    /// Leave out what exited or runs again. One never seen stopped stays: its
+    /// signal may still be on its way.
+    fn drop_resumed(&mut self) {
+        self.retain(|entry| {
+            let Some(facts) = read_facts(entry.target.pid) else {
+                return false;
+            };
+            let stopped = matches!(facts.state, 'T' | 't');
+            let resumed = entry.seen_stopped && !stopped;
+            entry.seen_stopped |= stopped;
+            facts.start_ticks == entry.target.start_ticks && !resumed
+        });
+    }
+
+    fn retain(&mut self, keep: impl FnMut(&mut PausedEntry) -> bool) {
+        let before = self.entries.len();
+        self.entries.retain_mut(keep);
+        if self.entries.len() != before
+            && let Err(e) = save_paused(&self.file, &self.targets())
+        {
+            tracing::warn!(target: "processes", error = %format!("{e:#}"), "could not save the paused list");
+        }
+    }
+}
+
+impl PausedEntry {
+    fn new(target: Target) -> Self {
+        Self {
+            target,
+            seen_stopped: false,
+        }
+    }
+}
+
+/// Loaded from its file on first use.
+static PAUSED: LazyLock<Mutex<PausedList>> =
+    LazyLock::new(|| Mutex::new(PausedList::load(paused_file())));
+
+fn lock_paused() -> std::sync::MutexGuard<'static, PausedList> {
+    PAUSED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn forget_paused(target: &Target) {
-    with_paused(|list| list.retain(|t| t != target));
+    lock_paused().retain(|entry| entry.target != *target);
 }
 
 fn load_paused(path: &Path) -> Vec<Target> {
@@ -1321,6 +1353,17 @@ mod tests {
         assert_eq!(classify("qemu-system-x86_64"), Kind::Virtualisation);
         assert_eq!(classify("ffmpeg"), Kind::Media);
         assert_eq!(classify("steam"), Kind::Gaming);
+        assert_eq!(classify("obs"), Kind::Media);
+        assert_eq!(classify("make"), Kind::Compiler);
+        assert_eq!(classify("cmake"), Kind::Compiler);
+        assert_eq!(classify("opera"), Kind::Browser);
+    }
+
+    #[test]
+    fn a_name_that_holds_a_short_one_is_not_it() {
+        for name in ["obsidian", "makemkv", "operator"] {
+            assert_eq!(classify(name), Kind::Other, "{name}");
+        }
     }
 
     #[test]
@@ -1771,6 +1814,46 @@ mod tests {
         save_paused(&path, &[]).unwrap();
         assert!(!path.exists());
         save_paused(&path, &[]).unwrap();
+    }
+
+    #[test]
+    fn what_cannot_be_recorded_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("file");
+        std::fs::write(&blocker, "").unwrap();
+        let target = Target {
+            pid: 42,
+            start_ticks: 7,
+            name: "firefox".into(),
+        };
+        let mut refused = PausedList::load(blocker.join("paused.json"));
+        assert!(refused.add(&target).is_err());
+        assert!(refused.targets().is_empty());
+
+        let path = dir.path().join("paused.json");
+        let mut list = PausedList::load(path.clone());
+        assert!(list.add(&target).unwrap());
+        assert!(!list.add(&target).unwrap());
+        assert_eq!(load_paused(&path), [target]);
+    }
+
+    #[test]
+    fn a_stop_still_on_its_way_is_not_forgotten() {
+        let sleeper = Sleeper::start();
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = PausedList::load(dir.path().join("paused.json"));
+        list.add(&sleeper.target()).unwrap();
+        list.drop_resumed();
+        assert_eq!(list.targets().len(), 1);
+        let send = |sig| signal(&sleeper.target(), sig, |_| Ok(())).unwrap();
+        send(libc::SIGSTOP);
+        assert_eq!(sleeper.settle('T'), 'T');
+        list.drop_resumed();
+        assert_eq!(list.targets().len(), 1);
+        send(libc::SIGCONT);
+        assert_eq!(sleeper.settle('S'), 'S');
+        list.drop_resumed();
+        assert!(list.targets().is_empty());
     }
 
     /// A process of the test's own, so nothing real is ever signalled.

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use crate::booster::BoosterEngine;
 use crate::booster::knob::Knob;
+use crate::proc_stat::Stat;
 use crate::running::GameIdentity;
 use crate::status::FalcondStatus;
 use crate::systemd::{Failure, UnitState};
@@ -314,8 +315,8 @@ fn profile_not_applied(
     if matches!(applied, AppliedProfile::Own { name, .. } if *name == matched.name) {
         return None;
     }
-    let comm = std::fs::read_to_string(format!("/proc/{}/comm", game.pid)).unwrap_or_default();
-    let renamed_to = renamed_main_thread(&comm, &game.process_name);
+    let renamed_to =
+        Stat::of(game.pid).and_then(|stat| renamed_main_thread(&stat.comm, &game.process_name));
     let falcond_misses_renamed = renamed_to.is_some()
         && crate::health::package_version(
             std::path::Path::new(crate::health::PACMAN_DB),

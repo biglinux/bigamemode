@@ -910,12 +910,13 @@ pub fn terminate(child: &mut std::process::Child) -> Result<()> {
             libc::kill(-pid, signal);
         }
     };
+    // SAFETY: signal 0 only asks whether the group still has a process.
+    let group_left = || unsafe { libc::kill(-pid, 0) } == 0;
     signal_group(libc::SIGTERM);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
-        if child.try_wait().context("reap game process")?.is_some() {
-            // The leader is gone; anything it left behind is not.
-            signal_group(libc::SIGKILL);
+        // A wrapper script goes at once; the game it started may be saving.
+        if child.try_wait().context("reap game process")?.is_some() && !group_left() {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -1892,6 +1893,33 @@ mod tests {
         // SAFETY: signal 0 only probes whether the group still exists.
         let alive = unsafe { libc::kill(-pid, 0) } == 0;
         assert!(!alive, "the process group should be gone");
+    }
+
+    #[test]
+    fn a_game_behind_a_wrapper_has_time_to_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("saved");
+        let ready = dir.path().join("ready");
+        let plan = LaunchPlan {
+            program: "sh".into(),
+            args: vec![
+                "-c".into(),
+                "sh -c 'trap \"sleep 0.5; : >$0; exit\" TERM; : >$1; while :; do sleep 0.05; done' \"$0\" \"$1\" & wait"
+                    .into(),
+                saved.to_string_lossy().into_owned(),
+                ready.to_string_lossy().into_owned(),
+            ],
+            env: HashMap::new(),
+            unset: Vec::new(),
+            mangohud_fps_limit: None,
+            process: "sh".into(),
+        };
+        let mut child = plan.spawn().expect("spawn");
+        while !ready.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        terminate(&mut child).expect("terminate");
+        assert!(saved.exists());
     }
 
     #[test]
