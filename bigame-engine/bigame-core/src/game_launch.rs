@@ -124,10 +124,10 @@ impl GameLaunch {
     }
 
     /// The variables that hold a Windows game at its own frame limit, as
-    /// `(name, value)`: none without one. DXVK reads its options only from
-    /// `DXVK_CONFIG` now (2.7: `dxvk.maxFrameRate`), DXVK before 2.3 reads
-    /// `DXVK_FRAME_RATE`, VKD3D-Proton `VKD3D_FRAME_RATE`. They take the
-    /// place of the session's (a Turbo preset's cap) in this game alone.
+    /// `(name, value)`: none without one. DXVK up to 2.7 reads
+    /// `DXVK_FRAME_RATE`, and from 3.0 only `dxvk.maxFrameRate`;
+    /// VKD3D-Proton reads `VKD3D_FRAME_RATE`. They take the place of the
+    /// session's (a Turbo preset's cap) in this game alone.
     #[must_use]
     pub fn frame_limit_env(&self) -> Vec<(String, String)> {
         if self.frame_limit == 0 {

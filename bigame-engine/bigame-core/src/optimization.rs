@@ -1138,9 +1138,7 @@ impl GameOptimization {
     fn vkbasalt_on(&self, video: &VideoConfig) -> bool {
         crate::capabilities::vkbasalt_installed()
             && self.launch.vkbasalt.unwrap_or_else(|| {
-                crate::turbo_preset::active_levers()
-                    .vkbasalt
-                    .unwrap_or(video.upscaling.vkbasalt_enabled)
+                video.upscaling.vkbasalt_enabled || crate::turbo_preset::active_levers().vkbasalt
             })
     }
 }

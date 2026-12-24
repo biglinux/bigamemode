@@ -48,7 +48,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -271,17 +271,22 @@ pub struct Defaults {
 }
 
 impl Defaults {
-    /// Read them from Heroic's configuration folder.
-    #[must_use]
-    pub fn read(config_dir: &Path) -> Self {
-        let Some(root) = std::fs::read_to_string(config_dir.join("config.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        else {
-            return Self::default();
+    /// Read them from Heroic's configuration folder; empty when Heroic has
+    /// not written its settings yet.
+    ///
+    /// # Errors
+    /// Returns an error when the file is there and cannot be read or parsed.
+    pub fn read(config_dir: &Path) -> Result<Self> {
+        let path = config_dir.join("config.json");
+        let root: Value = match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
         };
         let d = &root["defaultSettings"];
-        Self {
+        Ok(Self {
             gamescope: d.get(GAMESCOPE).filter(|g| g.is_object()).cloned(),
             env: d
                 .get(ENV)
@@ -294,7 +299,7 @@ impl Defaults {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default(),
-        }
+        })
     }
 }
 
@@ -639,7 +644,17 @@ pub fn calls_wrapper(config_dir: &Path, app_name: &str, wrapper: &str) -> bool {
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|root| root.get(app_name)?.get(WRAPPERS)?.as_array().cloned());
-    own.unwrap_or_else(|| Defaults::read(config_dir).wrappers)
+    let wrappers = match own {
+        Some(own) => own,
+        None => match Defaults::read(config_dir) {
+            Ok(defaults) => defaults.wrappers,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "Heroic's defaults cannot be read");
+                return false;
+            }
+        },
+    };
+    wrappers
         .iter()
         .filter_map(|w| w.get("exe")?.as_str())
         .any(|exe| crate::steam::mentions_wrapper(exe, wrapper))
@@ -773,7 +788,7 @@ pub fn apply(
             &target.app_name,
             &previous,
             &wanted(target),
-            &Defaults::read(&target.config_dir),
+            &Defaults::read(&target.config_dir)?,
         )?;
         written.file = key;
         records.retain(|w| w.file != written.file);

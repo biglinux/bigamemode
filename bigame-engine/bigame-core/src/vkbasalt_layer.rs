@@ -1,20 +1,18 @@
 //! vkBasalt in games, and in nothing else of the session.
 //!
 //! vkBasalt is an implicit Vulkan layer that `ENABLE_VKBASALT=1` switches on.
-//! Put in the session's environment for every game, that switch reached
-//! every Vulkan program of the session instead: a local AI's `llama-server`,
-//! `vulkaninfo`, Steam's shader pre-compiler. vkBasalt 0.3.2.10 crashes a
-//! program that makes a Vulkan device to compute rather than to show
-//! (SIGSEGV in its `vkCreateDevice` and `vkDestroyDevice`, with
-//! `llama-server` and `vulkaninfo` on the reference desktop), so a local AI
-//! could not load a model while Tuning's vkBasalt was on.
+//! The session's environment must never carry that switch: it would reach
+//! every Vulkan program of the session, and vkBasalt 0.3.2.10 crashes one
+//! that makes a Vulkan device to compute rather than to show (SIGSEGV in its
+//! `vkCreateDevice` and `vkDestroyDevice`, with `llama-server` and
+//! `vulkaninfo`).
 //!
-//! The session never carries that switch now. vkBasalt for every game is a
-//! copy of vkBasalt's own manifest in the user's `implicit_layer.d`, which
-//! the Vulkan loader enables only in a game the Steam client starts: Steam
-//! sets `SteamEnv=1` there, and not in its own environment or its web
-//! helper's — the way Steam's own overlay layer is switched on. The Steam
-//! Runtime's container takes the user's layers in, as it does that overlay.
+//! vkBasalt for every game is a copy of vkBasalt's own manifest in the
+//! user's `implicit_layer.d`, which the Vulkan loader enables only in a game
+//! the Steam client starts: Steam sets `SteamEnv=1` there, and not in its own
+//! environment or its web helper's, the way Steam's own overlay layer is
+//! switched on. The Steam Runtime's container takes the user's layers in, as
+//! it does that overlay.
 //!
 //! Any `ENABLE_VKBASALT` a game has disables the copy (the loader disables a
 //! layer whose `disable_environment` variable is set to any value, checked

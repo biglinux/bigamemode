@@ -126,8 +126,8 @@ pub struct GameProfile {
     pub enabled: bool,
     /// An older version's per-game Gamescope table, read from a TOML
     /// profile or an import and never written to falcond's file: a game's
-    /// own Gamescope values are in its settings now (`crate::game_launch`),
-    /// and `optimization::GameOptimization::open` moves this there.
+    /// own Gamescope values belong in its settings (`crate::game_launch`),
+    /// where `optimization::GameOptimization::open` moves this.
     #[serde(default)]
     pub gamescope: Option<crate::gamescope::Config>,
     /// Whether Gamescope wraps this game: automatically, always, or never.

@@ -22,11 +22,12 @@
 //! Gamescope values when it has none.
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 
 use anyhow::{Context, Result};
 
 use crate::gamescope;
-use crate::models::{FrameGenBackend, GamescopeFilter, UpscalingSettings};
+use crate::models::{GamescopeFilter, UpscalingSettings};
 use crate::video_config::VideoConfig;
 
 // ── LaunchPlan ────────────────────────────────────────────────────────────────
@@ -117,9 +118,13 @@ impl LaunchPlan {
         gs_override: Option<&gamescope::Config>,
         gamescope_mode: gamescope::Mode,
     ) -> Self {
-        let own = crate::game_settings::load(logical_game)
-            .map(|s| s.launch)
-            .unwrap_or_default();
+        let own = crate::game_settings::load(logical_game).map_or_else(
+            |e| {
+                tracing::warn!(game = logical_game, error = %format!("{e:#}"), "the game starts without its own settings");
+                crate::game_launch::GameLaunch::default()
+            },
+            |s| s.launch,
+        );
         let mut preset = crate::turbo_preset::active_levers();
         if crate::optimization::uncapped_for_frame_generation(logical_game) {
             // Its frame generation runs above the limiter: under the cap it
@@ -144,7 +149,14 @@ impl LaunchPlan {
     #[must_use]
     pub fn for_process(command: &[String], process: &str) -> Option<Self> {
         let (program, args) = command.split_first()?;
-        let profile = crate::profiles::for_process(process);
+        let profile = crate::profiles::stem_of(process).and_then(|stem| {
+            crate::profiles::open(&stem)
+                .inspect_err(|e| {
+                    tracing::warn!(profile = stem, error = %format!("{e:#}"), "the game starts without its profile");
+                })
+                .ok()
+                .map(|(profile, _)| profile)
+        });
         let mode = profile
             .as_ref()
             .map_or(gamescope::Mode::Auto, |p| p.gamescope_mode);
@@ -202,8 +214,12 @@ impl LaunchPlan {
         if self.program == "mangohud" || self.args.iter().any(|a| a == "mangohud") {
             return;
         }
-        if let Some(sep) = self.args.iter().position(|a| a == "--") {
-            self.args.insert(sep + 1, "mangohud".into());
+        // Another program's `--` is among the game's own arguments.
+        let game_at = (self.program == "gamescope")
+            .then(|| self.args.iter().position(|a| a == "--"))
+            .flatten();
+        if let Some(separator) = game_at {
+            self.args.insert(separator + 1, "mangohud".into());
         } else {
             self.args
                 .insert(0, std::mem::replace(&mut self.program, "mangohud".into()));
@@ -253,17 +269,12 @@ impl LaunchPlan {
         // Presentation-layer settings (Gamescope, Wine FSR, vkBasalt, frame
         // generation) are not a CPU power policy and do not depend on the power
         // profile: what the user configured is applied whatever Booster or
-        // Turbo are doing. The harmony policy keeps enabled technologies from
-        // conflicting.
-        let mut effective_video = Self::apply_harmony_policy(logical_game, video);
+        // Turbo are doing.
+        let mut effective_video = video.clone();
         // The Turbo preset in force lays its choices over Tuning's, before
         // AI Graphics' own disables, which still win for their game.
-        if let Some(on) = preset.wine_fsr {
-            effective_video.upscaling.wine_fsr_enabled = on;
-        }
-        if let Some(on) = preset.vkbasalt {
-            effective_video.upscaling.vkbasalt_enabled = on;
-        }
+        effective_video.upscaling.wine_fsr_enabled &= !preset.wine_fsr_off;
+        effective_video.upscaling.vkbasalt_enabled |= preset.vkbasalt;
         // The game's own values over both: set for this one game, they are
         // the most specific choice there is.
         effective_video.upscaling = own.over(
@@ -339,8 +350,6 @@ impl LaunchPlan {
 
         // ── Environment variables ─────────────────────────────────────────────
         let mut env = HashMap::new();
-        Self::check_and_warn_conflicts(logical_game, &effective_video);
-
         collect_upscaling_env(upscaling, &mut env);
         if wine_fsr_suppressed {
             env.insert("WINE_FULLSCREEN_FSR".into(), "0".into());
@@ -360,7 +369,15 @@ impl LaunchPlan {
             .filter(|(k, _)| !host.env.contains_key(*k))
             .map(|(k, v)| (k.to_owned(), v))
             .collect();
-        if disables.contains(&crate::graphics::rules::Tech::LsfgVk) {
+        let lsfg_idle = crate::fg::global_state_allows_lsfg(&video.frame_gen)
+            && !crate::fg::is_lossless_dll_ready();
+        if lsfg_idle {
+            tracing::warn!(
+                game = logical_game,
+                "lsfg-vk is off for this launch: its Lossless.dll is missing or not configured"
+            );
+        }
+        if lsfg_idle || disables.contains(&crate::graphics::rules::Tech::LsfgVk) {
             // The lsfg-vk layer's own off switch (its `disable_environment`),
             // under 1.x's name and 2.x's.
             for var in crate::fg::DISABLE_VARIABLES {
@@ -380,7 +397,16 @@ impl LaunchPlan {
         // MangoHud chosen for this game (Profiles). It does not by itself make
         // Automatic wrap the game in Gamescope; when Gamescope runs anyway it
         // becomes Gamescope's own overlay, --mangoapp.
-        let mangohud = crate::mangohud::mode_for(logical_game);
+        let mangohud = match crate::mangohud::mode_for(logical_game) {
+            crate::mangohud::Mode::Forced if !host.mangohud => {
+                tracing::warn!(
+                    game = logical_game,
+                    "MangoHud is not installed: the game starts without its overlay"
+                );
+                crate::mangohud::Mode::Off
+            }
+            mode => mode,
+        };
         let decision = gamescope::decide(mode, &merged, host.gamescope.as_ref(), host.session);
         tracing::info!(
             target: "gamescope",
@@ -392,9 +418,7 @@ impl LaunchPlan {
         // One frame limiter per launch: two pacers at one rate beat. The
         // game's own limit (its profile, or an older profile's Gamescope
         // table) is the more specific choice and takes the preset's place.
-        let own_limit = (own.frame_limit > 0)
-            .then_some(own.frame_limit)
-            .or_else(|| own_frame_limit(gs_override));
+        let own_limit = NonZeroU32::new(own.frame_limit).or_else(|| own_frame_limit(gs_override));
         let cap = Cap::choose(
             own_limit.or(preset.frame_cap),
             is_native(executable, executable_args),
@@ -420,7 +444,6 @@ impl LaunchPlan {
             env.extend(crate::game_launch::FSR4_OFF.map(|(k, v)| (k.to_owned(), v.to_owned())));
         }
         if let Some(fps) = cap.proton() {
-            // DXVK before 2.3 reads only this name.
             env.insert("DXVK_FRAME_RATE".into(), fps.to_string());
             // A DXVK configuration of the user's own stays; the cap goes after
             // it, and DXVK takes the last value.
@@ -443,7 +466,7 @@ impl LaunchPlan {
             // Gamescope's -r only as the last resort the cap chose: an older
             // profile's Gamescope limit is held by DXVK or MangoHud instead.
             let capped = if let Cap::Gamescope(fps) = cap {
-                gs.frame_limit = gamescope::FrameLimit::NestedRefresh(fps);
+                gs.frame_limit = gamescope::FrameLimit::NestedRefresh(fps.get());
                 true
             } else {
                 gs.frame_limit = gamescope::FrameLimit::None;
@@ -486,7 +509,7 @@ impl LaunchPlan {
             plan
         };
         if let Cap::MangoHud(fps) = cap {
-            plan.limit_native(fps, mangohud, &host.env);
+            plan.limit_native(fps.get(), mangohud, &host.env);
         }
         plan.unset = left_by_a_preset(&host.env, &plan.env);
         plan
@@ -514,29 +537,6 @@ impl LaunchPlan {
         } else {
             self.mangohud_fps_limit = Some(fps);
         }
-    }
-
-    /// Apply conflict-resolution policy and return an effective launch config.
-    ///
-    /// Only lsfg-vk remains a global frame-generation backend; per-game
-    /// frame generation through `OptiScaler` is a game's AI Graphics and is
-    /// reconciled by [`Self::apply_graphics_disables`]. lsfg-vk without its
-    /// `Lossless.dll` would load and do nothing, so it is switched off.
-    fn apply_harmony_policy(executable: &str, video: &VideoConfig) -> VideoConfig {
-        let mut effective = video.clone();
-        if effective.frame_gen.enabled
-            && effective.frame_gen.backend == FrameGenBackend::LsfgVk
-            && !crate::fg::is_lossless_dll_ready()
-        {
-            // lsfg-vk without its DLL loads and generates nothing; the
-            // entries stay as the user set them for when the DLL is back.
-            effective.frame_gen.enabled = false;
-            tracing::warn!(
-                game = executable,
-                "harmony policy: LSFG-VK disabled because Lossless.dll path is missing/invalid"
-            );
-        }
-        effective
     }
 
     /// Turn off, for this launch only, what the game's AI Graphics makes a
@@ -572,25 +572,6 @@ impl LaunchPlan {
             }
         }
         gs
-    }
-
-    // ── Conflict detection ─────────────────────────────────────────────────────
-
-    /// Emit structured warnings for launch conflicts.
-    ///
-    /// lsfg-vk selected but its `Lossless.dll` missing is the one left at the
-    /// global level; per-game conflicts are reported by the game's AI
-    /// Graphics plan.
-    fn check_and_warn_conflicts(executable: &str, video: &VideoConfig) {
-        if video.frame_gen.enabled
-            && video.frame_gen.backend == FrameGenBackend::LsfgVk
-            && !crate::fg::is_lossless_dll_ready()
-        {
-            tracing::warn!(
-                game = executable,
-                "lsfg-vk is selected but its Lossless.dll is not configured"
-            );
-        }
     }
 
     #[must_use]
@@ -643,20 +624,20 @@ enum Cap {
     /// No cap.
     None,
     /// DXVK and VKD3D-Proton, for a Windows game.
-    Proton(u32),
+    Proton(NonZeroU32),
     /// `MangoHud`'s `fps_limit`, which waits inside a native game's own swap.
-    MangoHud(u32),
+    MangoHud(NonZeroU32),
     /// Gamescope's `-r`, for a native game without `MangoHud`.
-    Gamescope(u32),
+    Gamescope(NonZeroU32),
 }
 
 impl Cap {
-    /// The limiter for a cap of `fps` (`Some(0)` is "no cap": the game's own
-    /// limit or the preset's) on a game that is `native` or not.
+    /// The limiter for a cap of `fps` (the game's own limit or the preset's)
+    /// on a game that is `native` or not.
     /// Gamescope's limiters did not hold `SuperTuxKart` with its vsync off
     /// (570 FPS presented, `MangoHud`'s log), so `-r` is the last resort.
-    fn choose(fps: Option<u32>, native: bool, mangohud: bool, gamescope: bool) -> Self {
-        match fps.filter(|fps| *fps > 0) {
+    fn choose(fps: Option<NonZeroU32>, native: bool, mangohud: bool, gamescope: bool) -> Self {
+        match fps {
             Some(fps) if !native => Self::Proton(fps),
             Some(fps) if mangohud => Self::MangoHud(fps),
             Some(fps) if gamescope => Self::Gamescope(fps),
@@ -664,7 +645,7 @@ impl Cap {
         }
     }
 
-    fn proton(self) -> Option<u32> {
+    fn proton(self) -> Option<NonZeroU32> {
         match self {
             Self::Proton(fps) => Some(fps),
             _ => None,
@@ -673,10 +654,10 @@ impl Cap {
 }
 
 /// The game's own Gamescope frame limit, when it has one.
-fn own_frame_limit(gs: Option<&gamescope::Config>) -> Option<u32> {
+fn own_frame_limit(gs: Option<&gamescope::Config>) -> Option<NonZeroU32> {
     match gs?.frame_limit {
-        gamescope::FrameLimit::NestedRefresh(hz) if hz > 0 => Some(hz),
-        gamescope::FrameLimit::NestedRefresh(_) | gamescope::FrameLimit::None => None,
+        gamescope::FrameLimit::NestedRefresh(hz) => NonZeroU32::new(hz),
+        gamescope::FrameLimit::None => None,
     }
 }
 
@@ -700,7 +681,7 @@ fn is_a_presets(inherited: &HashMap<String, String>, key: &str) -> bool {
     match key {
         "DXVK_CONFIG" => cap.is_some_and(|n| {
             crate::turbo_preset::preset_env(crate::turbo_preset::Levers {
-                frame_cap: Some(n),
+                frame_cap: NonZeroU32::new(n),
                 ..crate::turbo_preset::Levers::default()
             })
             .get(key)
@@ -794,7 +775,15 @@ fn write_capped_mangohud_config(fps: u32, process: &str) -> Result<std::path::Pa
         std::env::var_os("MANGOHUD_CONFIGFILE").as_deref(),
         process,
     );
-    let theirs = std::fs::read_to_string(&base).unwrap_or_default();
+    let theirs = match std::fs::read_to_string(&base) {
+        Ok(text) => text,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(file = %base.display(), error = %e, "MangoHud starts with the frame limit alone: its file cannot be read");
+            }
+            String::new()
+        }
+    };
     // The runtime directory, or the cache: never a shared one such as /tmp,
     // where another user could have put a link, or the file itself.
     let root = std::env::var_os("XDG_RUNTIME_DIR")
