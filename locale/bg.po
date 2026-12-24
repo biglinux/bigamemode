@@ -1350,6 +1350,10 @@ msgstr "Big Game Mode избира за тази игра и тази видео
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode избира възможно най-малко компоненти, които дават най-добрия резултат за тази игра на този GPU. Ако собственият ъпскейлър на играта вече е най-добрият, нищо не се инсталира. OptiScaler се използва там, където добавя нещо, което липсва на играта — FSR 4 на графични карти RDNA 4 — или където списъкът с игри на Big Game Mode го отбелязва като по-бърз за тази игра, измерено на тестовите му машини. DLSS се предлага само на карти NVIDIA RTX. Генерирането на кадри никога не се включва само: то повишава показваната честота на кадрите, не рендираната, и добавя забавяне. В игрите с античийт не се прави никакво вмъкване."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:175
 msgid "Big Game Mode set %s; the previous settings are kept"
 msgstr "Big Game Mode зададе %s; предишните настройки са запазени"
@@ -6379,6 +6383,10 @@ msgstr "Помощникът на Big Game Mode не работи"
 msgid "The CPU scheduler (the traffic controller of the processor) decides which programs run on which CPU cores and for how long. The default Linux scheduler divides time fairly among all apps. However, for Gaming, we don't want fairness—we want absolute priority for the game! With sched-ext (SCX), we can dynamically swap the default scheduler for a specialized one without rebooting."
 msgstr "Планировчикът на CPU (регулировчикът на движението в процесора) решава кои програми на кои ядра на процесора да работят и колко дълго. Стандартният планировчик на Linux разпределя времето справедливо между всички приложения. За игри обаче не искаме справедливост — искаме абсолютен приоритет за играта! Със sched-ext (SCX) можем динамично да заменим стандартния планировчик със специализиран, без рестартиране."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "DNS сървърите на мрежовата връзка, през която минава трафикът ви, както са зададени в NetworkManager. „Използване“ при измерен резолвер го прави първи, а сървърите, раздавани от рутера ви, вече не се използват. Преди първата промяна DNS настройките на връзката се записват в ~/.local/state/bigame-mode/network; „Възстановяване на предишните“ ги връща и премахва копието. По-бързата заявка не намалява латентността на игра, след като тя вече се е свързала."
@@ -7139,6 +7147,10 @@ msgstr "Не е налично тук — незадължително, всич
 #: bigame-engine/bigame-core/src/optimization.rs:85
 msgid "Unchanged"
 msgstr "Непроменено"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Undo the DNS change made since?"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/game_crash.rs:384
 msgid "Unity wrote a crash report"
