@@ -885,6 +885,17 @@ pub fn session_holds<S: std::hash::BuildHasher>(
                     == Some(cas_config_path().to_string_lossy().as_ref()))
 }
 
+/// `levers`, whose cap, if any, is the one `session` holds: it was worked out
+/// from the refresh rate the screen had when the preset was put in force.
+fn with_cap_of(mut levers: Levers, session: &HashMap<String, String>) -> Levers {
+    if levers.frame_cap.is_some()
+        && let Some(cap) = session.get("DXVK_FRAME_RATE").and_then(|v| v.parse().ok())
+    {
+        levers.frame_cap = Some(cap);
+    }
+    levers
+}
+
 /// The preset whose variables the running session really holds: the one in
 /// force by its record, read back from the user manager's environment. After
 /// a login without Big Game Mode running, the record says a preset the session
@@ -902,12 +913,15 @@ pub fn in_session() -> Result<Option<Preset>> {
     if record.preset.adds_nothing() {
         return Ok(None);
     }
+    let session = crate::video_config::session_environment()?;
     let layer = Layer {
-        levers: levers(record.preset, *MACHINE.get_or_init(Machine::detect)),
+        levers: with_cap_of(
+            levers(record.preset, *MACHINE.get_or_init(Machine::detect)),
+            &session,
+        ),
         before: record.before,
         owns_preset_keys: true,
     };
-    let session = crate::video_config::session_environment()?;
     Ok(session_holds(&layer, &session).then_some(record.preset))
 }
 
@@ -1415,10 +1429,24 @@ multiplier = 1
             ("ENABLE_VKBASALT".to_owned(), "0".to_owned()),
         ]);
         assert!(session_holds(&layer, &session));
+        // Quiet put in force on a 144 Hz screen, asked about on a 60 Hz one.
+        for (key, value) in [
+            ("DXVK_CONFIG", dxvk_cap(72)),
+            ("DXVK_FRAME_RATE", "72".to_owned()),
+            ("VKD3D_FRAME_RATE", "72".to_owned()),
+        ] {
+            let old = session.insert(key.to_owned(), value);
+            assert!(old.is_some());
+        }
+        let layer = Layer {
+            levers: with_cap_of(layer.levers, &session),
+            ..layer
+        };
+        assert!(session_holds(&layer, &session));
         // After a login the manager has none of it: the record is not enough.
         session.remove("VKD3D_FRAME_RATE");
         assert!(!session_holds(&layer, &session));
-        session.insert("VKD3D_FRAME_RATE".into(), "60".into());
+        session.insert("VKD3D_FRAME_RATE".into(), "72".into());
         // Quiet leaves Tuning's vkBasalt as it is.
         session.insert("ENABLE_VKBASALT".into(), "1".into());
         assert!(session_holds(&layer, &session));

@@ -1101,18 +1101,25 @@ pub fn offer_close_heroic(
                 .await;
                 working.dismiss();
                 match done {
-                    Ok(Ok(Ok(()))) => crate::widgets::toast::show(
+                    Ok(Ok((Ok(()), Err(e)))) => crate::widgets::toast::error(
+                        &a,
+                        &i18n(
+                            "Written into Heroic's settings, but Heroic could not be opened again",
+                        ),
+                        &crate::i18n::error_text(&e),
+                    ),
+                    Ok(Ok((Ok(()), Ok(())))) => crate::widgets::toast::show(
                         &a,
                         &i18n("Written into Heroic's settings; Heroic was opened again"),
                     ),
-                    Ok(Ok(Err(e))) => crate::widgets::toast::error(
+                    Ok(Ok((Err(e), _))) => crate::widgets::toast::error(
                         &a,
                         &i18n("Heroic's settings were not written"),
                         &crate::i18n::error_text(&e),
                     ),
                     Ok(Err(e)) => crate::widgets::toast::error(
                         &a,
-                        &i18n("Heroic was not closed, or could not be opened again"),
+                        &i18n("Heroic was not closed"),
                         &crate::i18n::error_text(&e),
                     ),
                     Err(_) => {}
