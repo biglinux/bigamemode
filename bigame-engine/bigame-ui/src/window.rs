@@ -17,6 +17,8 @@ use libadwaita as adw;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use bigame_core::tuning_defaults::{self, Restored};
+
 use crate::i18n::{error_text, i18n};
 use crate::settings;
 use crate::views;
@@ -390,7 +392,10 @@ pub fn build(
         restore_action.connect_activate(move |_, _| {
             let dialog = adw::AlertDialog::new(
                 Some(&i18n("Restore Defaults")),
-                Some(&i18n("Reset all Tuning and Gamescope settings to recommended defaults. This cannot be undone.")),
+                Some(
+                    &i18n("Every setting shown in Tuning goes back to its default. The files that change are copied first to %s.")
+                        .replace("%s", &tuning_defaults::copies_dir().to_string_lossy()),
+                ),
             );
             dialog.add_response("cancel", &i18n("Cancel"));
             dialog.add_response("restore", &i18n("Restore"));
@@ -429,9 +434,10 @@ pub fn build(
         normal_action.connect_activate(move |_, _| {
             let dialog = adw::AlertDialog::new(
                 Some(&i18n("Back to normal?")),
-                Some(&i18n(
-                    "Turbo turns off, the choice goes back to Performance, and every setting goes back to how it started. Your games are not touched.",
-                )),
+                Some(
+                    &i18n("Turbo turns off, the choice goes back to Performance, and every setting shown in Tuning goes back to its default. The files that change are copied first to %s. Your games are not touched.")
+                        .replace("%s", &tuning_defaults::copies_dir().to_string_lossy()),
+                ),
             );
             dialog.add_response("cancel", &i18n("Cancel"));
             dialog.add_response("normal", &i18n("Back to normal"));
@@ -597,17 +603,6 @@ fn layout_without_icon(layout: &str) -> (String, bool) {
     }
 }
 
-/// What Restore Defaults wrote, part by part.
-struct Restored {
-    falcond: anyhow::Result<()>,
-    /// `Ok(Some(_))`: saved, but the running session was not updated.
-    launch: anyhow::Result<Option<anyhow::Error>>,
-    lsfg: anyhow::Result<bool>,
-}
-
-/// Put Tuning back to its defaults: falcond's settings (through the helper)
-/// and the launch settings (`video.toml`, the session environment, and
-/// lsfg-vk's entries, which follow its general switch).
 /// Write the defaults off the main thread, say how it went (`done_text`
 /// when every part was written), and rebuild Tuning so it reads back what
 /// is in force; with `go`, Tuning is shown afterwards.
@@ -623,7 +618,7 @@ fn restore_and_rebuild(
     // wait on a password prompt, and the launch settings through the
     // session bus.
     glib::spawn_future_local(async move {
-        let done = gio::spawn_blocking(restore_defaults).await;
+        let done = gio::spawn_blocking(tuning_defaults::restore).await;
         report_restore(&overlay, done.ok(), &done_text);
         // Rebuilt only once both are written, so the page reads back what
         // is now in force.
@@ -662,15 +657,6 @@ fn turbo_off_and_fastest(app: &adw::Application) {
     };
     *pending.borrow_mut() = Some(handler);
     app.change_action_state("turbo", &false.to_variant());
-}
-
-fn restore_defaults() -> Restored {
-    let video = bigame_core::video_config::VideoConfig::default();
-    Restored {
-        falcond: bigame_core::config::write_blocking(&bigame_core::config::FalcondConfig::default()),
-        launch: bigame_core::video_config::save(&video),
-        lsfg: bigame_core::fg::sync_global_enablement(&video.frame_gen),
-    }
 }
 
 /// Say what Restore Defaults did: success only when every part was written.

@@ -971,7 +971,7 @@ pub fn collect() -> Vec<Check> {
                 N_("falcond profile set"),
                 Status::Warning,
                 N_("handheld profiles on a machine that is not a handheld: games run in power-saving mode"),
-                advice(N_("Turn Turbo on — or off and on again if it is already on — to switch falcond to its desktop profiles")),
+                advice(N_("In Optimization, open Tuning (shown in advanced mode) and choose Desktop as the profile set")),
             ));
     }
 

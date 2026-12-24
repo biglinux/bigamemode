@@ -70,13 +70,13 @@ pub fn build() -> gtk4::Widget {
 fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     let falcond = Saver::new(
         m.general.clone(),
-        |c| bigame_core::config::write_blocking(c).map(|()| None),
+        |was, now| bigame_core::config::change_blocking(was, now).map(|()| None),
         N_("Could not save falcond's configuration"),
         None,
     );
     let video = Saver::new(
         m.video.clone(),
-        video_config::save,
+        video_config::change,
         N_("Could not save the launch settings"),
         Some(launch_settings_changed),
     );
@@ -91,6 +91,33 @@ fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     // The savers hold the controls (to put them back) and the controls the
     // savers: let go when the page goes (Restore Defaults rebuilds it).
     let (falcond, video) = (Rc::downgrade(&falcond), Rc::downgrade(&video));
+    // Both files are other programs' to change too: shown as they are each
+    // time the page is.
+    {
+        let (falcond, video) = (falcond.clone(), video.clone());
+        page.widget().connect_map(move |_| {
+            let (Some(falcond), Some(video)) = (falcond.upgrade(), video.upgrade()) else {
+                return;
+            };
+            let asked = (falcond.generation.get(), video.generation.get());
+            glib::spawn_future_local(async move {
+                let Ok((general, launch)) = gio::spawn_blocking(|| {
+                    (
+                        bigame_core::config::read_or_defaults(),
+                        video_config::load(),
+                    )
+                })
+                .await
+                else {
+                    return;
+                };
+                if let Ok(general) = general {
+                    falcond.read_again(general, asked.0);
+                }
+                video.read_again(launch, asked.1);
+            });
+        });
+    }
     page.widget().connect_destroy(move |_| {
         if let Some(s) = falcond.upgrade() {
             s.release();
@@ -148,9 +175,9 @@ impl WriteQueue {
     }
 }
 
-/// How a configuration is written: `Ok(Some(_))` is saved, with a part
-/// that did not take (the session environment).
-type Write<T> = fn(&T) -> anyhow::Result<Option<anyhow::Error>>;
+/// How a configuration is changed from the first to the second: `Ok(Some(_))`
+/// is saved, with a part that did not take (the session environment).
+type Write<T> = fn(&T, &T) -> anyhow::Result<Option<anyhow::Error>>;
 
 /// Puts one control back from a configuration.
 type Resync<T> = Box<dyn Fn(&T)>;
@@ -163,7 +190,8 @@ type Resync<T> = Box<dyn Fn(&T)>;
 struct Saver<T> {
     /// The configuration as the controls show it.
     shared: Rc<RefCell<T>>,
-    /// What the file holds, as far as the page knows.
+    /// What the file holds, as far as the page knows: a write changes only
+    /// what differs from it.
     saved: RefCell<T>,
     queue: RefCell<WriteQueue>,
     /// Bumped by every save asked; a delayed one runs only if none came
@@ -183,7 +211,7 @@ struct Saver<T> {
     written: Option<fn(&gtk4::Widget)>,
 }
 
-impl<T: Clone + Send + 'static> Saver<T> {
+impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
     fn new(
         value: T,
         write: Write<T>,
@@ -264,15 +292,16 @@ impl<T: Clone + Send + 'static> Saver<T> {
         }
     }
 
-    /// Write the configuration as it is now; then the one asked meanwhile.
+    /// Write what changed since the last save; then what was asked meanwhile.
     fn start(self: &Rc<Self>) {
+        let was = self.saved.borrow().clone();
         let snapshot = self.shared.borrow().clone();
         let afters = std::mem::take(&mut *self.afters.borrow_mut());
         let write = self.write;
         let me = Rc::clone(self);
         glib::spawn_future_local(async move {
             let kept = snapshot.clone();
-            let result = gio::spawn_blocking(move || write(&snapshot)).await;
+            let result = gio::spawn_blocking(move || write(&was, &snapshot)).await;
             let anchor = me.anchor.borrow().clone();
             match result {
                 Ok(Ok(partly)) => {
@@ -314,6 +343,18 @@ impl<T: Clone + Send + 'static> Saver<T> {
     fn release(&self) {
         self.resyncs.borrow_mut().clear();
         self.anchor.borrow_mut().take();
+    }
+
+    /// Show `value`, read from the file since `generation`, unless a change
+    /// made here is on its way there or arrived meanwhile.
+    fn read_again(&self, value: T, generation: u32) {
+        let settled = self.generation.get() == generation
+            && !self.queue.borrow().busy
+            && *self.shared.borrow() == *self.saved.borrow();
+        if settled && *self.saved.borrow() != value {
+            *self.saved.borrow_mut() = value;
+            self.revert();
+        }
     }
 
     /// Put the configuration and the controls back to what is saved, and
@@ -522,6 +563,10 @@ fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGro
     let group = ui::section(N_("Performance"));
     if let Some(install) = &m.falcond_install {
         group.add(&falcond_missing_row(install));
+        return group;
+    }
+    if let Some(why) = &m.general_unread {
+        group.add(&ui::unread_row(why));
         return group;
     }
     group.set_description(Some(&i18n(
@@ -1544,9 +1589,10 @@ fn build_advanced(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGroup 
         "For those who want to look under the hood. The defaults suit almost everyone: nothing here needs changing to play.",
     )));
 
-    match &m.falcond_install {
-        None => add_falcond_rows(&group, falcond),
-        Some(install) => group.add(&falcond_missing_row(install)),
+    match (&m.falcond_install, &m.general_unread) {
+        (Some(install), _) => group.add(&falcond_missing_row(install)),
+        (None, Some(why)) => group.add(&ui::unread_row(why)),
+        (None, None) => add_falcond_rows(&group, falcond),
     }
     // The governor, for reference: power-profiles-daemon sets it.
     let gov_row = adw::ActionRow::builder()

@@ -233,7 +233,7 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
     if apps.is_empty() {
         return Ok(Applied::NotSteam);
     }
-    let mut settings = crate::game_settings::load(process)?;
+    let settings = crate::game_settings::load(process)?;
     // Older versions wrote Wine FSR's switch apart, with no record of it in
     // `steam_env`: it goes out once, and comes back under the record if it
     // is still wanted.
@@ -269,7 +269,7 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
         ));
     }
     let record = env_record_path();
-    let mut records: std::collections::BTreeMap<String, Inserted> =
+    let records: std::collections::BTreeMap<String, Inserted> =
         crate::mangohud::read_record(&record)?;
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
     let plan = plan(
@@ -283,15 +283,17 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
         },
         &wanted,
     );
-    crate::steam::set_all(&plan.changes)?;
-    if records.get(process) != Some(&plan.env) {
-        records.insert(process.to_owned(), plan.env);
-        crate::mangohud::write_record(&record, &records)?;
-    }
-    settings.steam_gamescope = wanted.gamescope.filter(|_| plan.segment_written);
-    settings.steam_env = wanted.env;
-    settings.steam_wine_fsr_off = wanted.wine_fsr_off;
-    crate::game_settings::save(process, &settings)?;
+    let written = crate::game_settings::GameSettings {
+        steam_gamescope: wanted.gamescope.filter(|_| plan.segment_written),
+        steam_env: wanted.env,
+        steam_wine_fsr_off: wanted.wine_fsr_off,
+        ..settings.clone()
+    };
+    crate::mangohud::recorded(&record, records, process, plan.env, || {
+        crate::game_settings::save_for(process, &settings, &written, || {
+            crate::steam::set_all(&plan.changes)
+        })
+    })?;
     Ok(if plan.theirs {
         Applied::TheirGamescope(plan.last)
     } else {

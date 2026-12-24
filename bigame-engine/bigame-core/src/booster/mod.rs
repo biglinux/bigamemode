@@ -22,13 +22,17 @@ pub mod plan;
 pub mod report;
 pub mod snapshot;
 
+use std::path::Path;
+
 use anyhow::Result;
 
 use crate::capabilities::Capabilities;
+use crate::error::UserError;
 use crate::hardware::Hardware;
+use crate::text::N_;
 
-use journal::Journal;
-use knob::Knob;
+use journal::{Carried, Journal};
+use knob::{Knob, Live, Machine};
 use plan::Plan;
 use report::{AppliedChange, Report};
 use snapshot::{RestoreOutcome, Snapshot};
@@ -111,68 +115,36 @@ impl BoosterEngine {
         knobs
     }
 
-    /// Whether Booster is currently active, according to the journal.
+    /// Whether Booster has changes in force, according to the journal. One
+    /// that cannot be read counts: what it records may still be in force.
     #[must_use]
     pub fn is_active() -> bool {
-        Self::active_summary().is_some()
+        !matches!(current_journal(&Journal::path(), &Live), Ok(None))
     }
 
-    /// How many changes are currently in force, if Booster is active.
+    /// How many changes are currently in force; `None` when Booster is not
+    /// active.
     ///
-    /// Also reconciles a stale record (`Self::current_journal`).
-    ///
-    /// Returns `None` when Booster is not active.
-    #[must_use]
-    pub fn active_summary() -> Option<usize> {
-        Self::current_journal()
-            .ok()
-            .flatten()
-            .map(|record| record.applied.len())
+    /// # Errors
+    /// Returns an error if the journal, or a setting it holds from a previous
+    /// boot, cannot be read.
+    pub fn active_summary() -> Result<Option<usize>> {
+        let record = current_journal(&Journal::path(), &Live)?;
+        Ok(record.map(|record| record.applied.len()))
     }
 
     /// The settings Booster changed and has not put back.
-    #[must_use]
-    pub fn in_force() -> Vec<Knob> {
-        let Some(record) = Self::current_journal().ok().flatten() else {
-            return Vec::new();
+    ///
+    /// # Errors
+    /// As [`Self::active_summary`].
+    pub fn in_force() -> Result<Vec<Knob>> {
+        let Some(record) = current_journal(&Journal::path(), &Live)? else {
+            return Ok(Vec::new());
         };
         let changed = record.plan.changes.into_iter().map(|c| c.knob);
-        changed
+        Ok(changed
             .filter(|knob| record.applied.contains(&knob.id()))
-            .collect()
-    }
-
-    /// The journal, if it describes this boot.
-    ///
-    /// A journal written during a previous boot describes sysfs knobs that
-    /// the kernel has already reset, so replaying or reporting them would be
-    /// describing a state the machine is not in. The power profile is not one
-    /// of those: power-profiles-daemon keeps it across a reboot. A stale
-    /// record whose power profile still holds the value Booster wrote is
-    /// carried into this boot with that knob alone, so it is still put back;
-    /// anything else of it is discarded.
-    fn current_journal() -> Result<Option<Journal>> {
-        let Some(record) = Journal::load()? else {
-            return Ok(None);
-        };
-        if record.is_current_boot() {
-            return Ok(Some(record));
-        }
-        let carried = journal::carried_over(&record, &Journal::current_boot_id(), Knob::read);
-        let Some(carried) = carried else {
-            tracing::info!(
-                target: "booster",
-                "discarding a journal from a previous boot; kernel state has already reset"
-            );
-            Journal::clear();
-            return Ok(None);
-        };
-        tracing::info!(
-            target: "booster",
-            "a journal from a previous boot still has its power profile in force; keeping that"
-        );
-        carried.save()?;
-        Ok(Some(carried))
+            .collect())
     }
 
     fn build_plan(&self, snapshot: &Snapshot) -> Plan {
@@ -194,33 +166,21 @@ impl BoosterEngine {
     ///
     /// `progress` is called on the calling task as each stage begins.
     ///
-    /// The journal is written **before** the first change and updated after
-    /// each verified one, so a crash at any point leaves enough on disk to
+    /// The journal is written **before** the first change and names each knob
+    /// before it is written, so a crash at any point leaves enough on disk to
     /// undo the work that had been done.
     ///
     /// # Errors
-    /// Returns an error only if the baseline could not be journalled — at which
-    /// point nothing has been changed, because changing state we could not undo
-    /// is the one thing this engine will not do.
+    /// Returns an error if what an earlier activation left could not be put
+    /// back, or the baseline could not be journalled. Nothing new has been
+    /// changed then, because changing state we could not undo is the one
+    /// thing this engine will not do.
     pub async fn activate<F: FnMut(Progress)>(&self, mut progress: F) -> Result<Report> {
         progress(Progress::DetectingHardware);
         progress(Progress::DetectingCapabilities);
 
-        // A journal from this boot means changes are still in force (a Turbo
-        // off that failed half-way, falcond stopped from outside, a UI killed
-        // between the two). A snapshot now would record the boosted values as
-        // the baseline and overwrite the real one, so those changes are put
-        // back first; if they cannot be, nothing is overwritten.
-        if Self::current_journal().ok().flatten().is_some() {
-            tracing::info!(target: "booster", "a previous activation is still in force; restoring it first");
-            let outcomes = Self::deactivate().await?;
-            if !outcomes.iter().all(|o| o.status.is_ok()) {
-                anyhow::bail!(
-                    "changes from a previous activation could not be restored; \
-                     not replacing their record"
-                );
-            }
-        }
+        let path = Journal::path();
+        release_earlier(&path, &Live).await?;
 
         progress(Progress::CapturingBaseline);
         let snapshot = Snapshot::capture(&self.relevant_knobs());
@@ -245,83 +205,13 @@ impl BoosterEngine {
             // change on, rather than reading off at once while its preset
             // stays in force.
             if !self.capabilities.falcond_usable {
-                Journal::new(snapshot, plan).save()?;
+                Journal::new(snapshot, plan).save_to(&path)?;
             }
             progress(Progress::Finished);
             return Ok(report);
         }
 
-        // Persist the baseline before touching anything. If this fails we stop:
-        // an un-undoable change is worse than no change.
-        let mut record = Journal::new(snapshot.clone(), plan.clone());
-        record.save()?;
-
-        let total = plan.changes.len();
-        for (i, change) in plan.changes.iter().enumerate() {
-            progress(Progress::Applying {
-                knob: change.knob.title(),
-                index: i + 1,
-                total,
-            });
-
-            // Recorded before the write: a write that fails half-way (the
-            // governor set on some CPUs and not others), one the system does
-            // not reflect, or a crash before the next save still leaves the
-            // knob to be put back. Restoring a knob that did not change is a
-            // no-op, since restore skips values already at their baseline.
-            record.mark_applied(change.knob.id());
-            if let Err(e) = record.save() {
-                tracing::warn!(target: "booster", error = %e, "could not record {} before writing it; skipping it", change.knob.id());
-                report
-                    .applied
-                    .push(report::failed(change, format!("not recorded: {e:#}")));
-                continue;
-            }
-
-            let applied = match change.knob.write(&change.to).await {
-                Ok(()) => {
-                    progress(Progress::Verifying {
-                        knob: change.knob.title(),
-                    });
-                    let verification = change.knob.verify(&change.to);
-                    if verification.is_confirmed() {
-                        tracing::info!(
-                            target: "booster",
-                            knob = %change.knob.id(),
-                            from = %change.from,
-                            to = %change.to,
-                            "applied and verified"
-                        );
-                    } else {
-                        tracing::warn!(
-                            target: "booster",
-                            knob = %change.knob.id(),
-                            ?verification,
-                            "write accepted but the system did not change"
-                        );
-                    }
-                    AppliedChange {
-                        knob: change.knob.clone(),
-                        from: change.from.clone(),
-                        to: change.to.clone(),
-                        rationale: change.rationale.clone(),
-                        verification,
-                        error: None,
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        target: "booster",
-                        knob = %change.knob.id(),
-                        error = %format!("{e:#}"),
-                        "write failed"
-                    );
-                    report::failed(change, format!("{e:#}"))
-                }
-            };
-            report.applied.push(applied);
-        }
-
+        report.applied = apply(plan, snapshot, &path, &Live, &mut progress).await?;
         progress(Progress::Finished);
         Ok(report)
     }
@@ -333,36 +223,172 @@ impl BoosterEngine {
     /// on disk so a later attempt, or the next session, can finish the job.
     ///
     /// # Errors
-    /// Returns an error if the journal could not be read.
+    /// Returns an error if the journal could not be read, or not removed once
+    /// everything is back.
     pub async fn deactivate() -> Result<Vec<RestoreOutcome>> {
-        // sysfs knobs (governor, DPM level, V-Cache) reset themselves at boot,
-        // so replaying a previous boot's values would be writing state that is
-        // already correct — or worse, re-applying a value the user has since
-        // changed deliberately. Only a power profile still as Booster left it
-        // is carried over ([`Self::current_journal`]).
-        let Some(record) = Self::current_journal()? else {
-            return Ok(Vec::new());
-        };
+        put_back(&Journal::path(), &Live).await
+    }
+}
 
-        // Only the knobs this run actually applied are put back. Writing a
-        // knob we never wrote would be a fresh change, not a restoration.
-        let outcomes = record
-            .snapshot
-            .restore_applied(&record.plan, &record.applied)
-            .await;
-        let all_ok = outcomes.iter().all(|o| o.status.is_ok());
-        if all_ok {
-            Journal::clear();
-            tracing::info!(target: "booster", restored = outcomes.len(), "baseline restored");
+/// The journal at `path`, if it describes this boot.
+///
+/// A journal written during a previous boot describes sysfs knobs that the
+/// kernel has already reset, so replaying or reporting them would be
+/// describing a state the machine is not in. The power profile is not one of
+/// those: power-profiles-daemon keeps it across a reboot. A stale record whose
+/// power profile still holds the value Booster wrote is carried into this boot
+/// with that knob alone, so it is still put back. While the profile cannot be
+/// read the record stays as it is; anything else of it is discarded.
+fn current_journal(path: &Path, machine: &impl Machine) -> Result<Option<Journal>> {
+    let Some(record) = Journal::load_from(path)? else {
+        return Ok(None);
+    };
+    if record.is_current_boot() {
+        return Ok(Some(record));
+    }
+    match journal::carried_over(&record, &Journal::current_boot_id(), machine) {
+        Carried::Record(carried) => {
+            tracing::info!(
+                target: "booster",
+                "a journal from a previous boot still has its power profile in force; keeping that"
+            );
+            carried.save_to(path)?;
+            Ok(Some(*carried))
+        }
+        Carried::Unreadable => Err(UserError::plain(N_(
+            "the power profile in force could not be read, so whether it is still Turbo's is not known",
+        ))
+        .into()),
+        Carried::Nothing => {
+            tracing::info!(
+                target: "booster",
+                "discarding a journal from a previous boot; kernel state has already reset"
+            );
+            Journal::clear_at(path)?;
+            Ok(None)
+        }
+    }
+}
+
+/// Put back what an earlier activation left in force (a Turbo off that failed
+/// half-way, falcond stopped from outside, a UI killed between the two).
+///
+/// A snapshot taken over it would record the boosted values as the baseline
+/// and overwrite the real one.
+///
+/// # Errors
+/// Returns an error when any of it is still in force: its record must stay.
+async fn release_earlier(path: &Path, machine: &impl Machine) -> Result<()> {
+    let outcomes = put_back(path, machine).await?;
+    if !outcomes.iter().all(|o| o.status.is_ok()) {
+        anyhow::bail!(UserError::plain(N_(
+            "what Turbo changed earlier could not all be put back, so nothing new was changed",
+        )));
+    }
+    Ok(())
+}
+
+/// Restore what the journal at `path` records, and remove it once all is back.
+async fn put_back(path: &Path, machine: &impl Machine) -> Result<Vec<RestoreOutcome>> {
+    let Some(record) = current_journal(path, machine)? else {
+        return Ok(Vec::new());
+    };
+
+    // Only the knobs this run actually applied are put back. Writing a
+    // knob we never wrote would be a fresh change, not a restoration.
+    let outcomes = record
+        .snapshot
+        .restore_applied(&record.plan, &record.applied, machine)
+        .await;
+    let failed = outcomes.iter().filter(|o| !o.status.is_ok()).count();
+    if failed == 0 {
+        Journal::clear_at(path)?;
+        tracing::info!(target: "booster", restored = outcomes.len(), "baseline restored");
+    } else {
+        tracing::warn!(
+            target: "booster",
+            failed,
+            "some knobs could not be restored; keeping the journal for retry"
+        );
+    }
+    Ok(outcomes)
+}
+
+/// Write `plan`, each knob recorded in the journal at `path` before its write.
+///
+/// # Errors
+/// Returns an error, with nothing changed, if the baseline cannot be saved.
+async fn apply(
+    plan: Plan,
+    snapshot: Snapshot,
+    path: &Path,
+    machine: &impl Machine,
+    progress: &mut impl FnMut(Progress),
+) -> Result<Vec<AppliedChange>> {
+    let mut record = Journal::new(snapshot, plan.clone());
+    record.save_to(path)?;
+
+    let total = plan.changes.len();
+    let mut applied = Vec::with_capacity(total);
+    for (i, change) in plan.changes.into_iter().enumerate() {
+        progress(Progress::Applying {
+            knob: change.knob.title(),
+            index: i + 1,
+            total,
+        });
+
+        // Recorded before the write: a write that fails half-way (the
+        // governor set on some CPUs and not others), one the system does
+        // not reflect, or a crash before the next save still leaves the
+        // knob to be put back. Restoring a knob that did not change is a
+        // no-op, since restore skips values already at their baseline.
+        record.mark_applied(change.knob.id());
+        if let Err(e) = record.save_to(path) {
+            tracing::warn!(target: "booster", error = %e, "could not record {} before writing it; skipping it", change.knob.id());
+            applied.push(report::failed(&change, format!("not recorded: {e:#}")));
+            continue;
+        }
+
+        if let Err(e) = machine.write(&change.knob, &change.to).await {
+            tracing::warn!(
+                target: "booster",
+                knob = %change.knob.id(),
+                error = %format!("{e:#}"),
+                "write failed"
+            );
+            applied.push(report::failed(&change, format!("{e:#}")));
+            continue;
+        }
+        progress(Progress::Verifying {
+            knob: change.knob.title(),
+        });
+        let verification = machine.verify(&change.knob, &change.to);
+        if verification.is_confirmed() {
+            tracing::info!(
+                target: "booster",
+                knob = %change.knob.id(),
+                from = %change.from,
+                to = %change.to,
+                "applied and verified"
+            );
         } else {
             tracing::warn!(
                 target: "booster",
-                failed = outcomes.iter().filter(|o| !o.status.is_ok()).count(),
-                "some knobs could not be restored; keeping the journal for retry"
+                knob = %change.knob.id(),
+                ?verification,
+                "write accepted but the system did not change"
             );
         }
-        Ok(outcomes)
+        applied.push(AppliedChange {
+            knob: change.knob,
+            from: change.from,
+            to: change.to,
+            rationale: change.rationale,
+            verification,
+            error: None,
+        });
     }
+    Ok(applied)
 }
 
 #[cfg(test)]
@@ -490,5 +516,185 @@ mod tests {
                 total: 3
             }
         );
+    }
+
+    use journal::tests::{Fixture, boosted};
+    use knob::Verification;
+    use knob::bench::Bench;
+    use plan::{Change, Risk};
+    use snapshot::Captured;
+
+    const POWER: Knob = Knob::PowerProfile;
+    const GOVERNOR: Knob = Knob::CpuGovernor;
+
+    /// The machine at its baseline, with the plan and snapshot over it.
+    fn at_baseline() -> (Bench, Plan, Snapshot) {
+        let baseline = [(POWER, "balanced"), (GOVERNOR, "powersave")];
+        let changes = baseline
+            .iter()
+            .map(|(knob, from)| Change {
+                knob: knob.clone(),
+                from: (*from).to_owned(),
+                to: "performance".into(),
+                rationale: String::new(),
+                risk: Risk::Thermal,
+            })
+            .collect();
+        let entries = baseline
+            .iter()
+            .map(|(knob, value)| {
+                let captured = Captured {
+                    knob: knob.clone(),
+                    value: Some((*value).to_owned()),
+                };
+                (knob.id(), captured)
+            })
+            .collect();
+        let plan = Plan {
+            changes,
+            skipped: Vec::new(),
+        };
+        let snapshot = Snapshot {
+            taken_at: 1,
+            entries,
+        };
+        (Bench::holding(&baseline), plan, snapshot)
+    }
+
+    #[tokio::test]
+    async fn activation_round_trips_to_the_baseline() {
+        let f = Fixture::new("round-trip");
+        let (machine, plan, snapshot) = at_baseline();
+        let baseline = machine.values.borrow().clone();
+        let applied = apply(plan, snapshot, f.path(), &machine, &mut |_| {})
+            .await
+            .unwrap();
+        assert!(applied.iter().all(AppliedChange::succeeded));
+        assert_eq!(machine.read(&GOVERNOR).as_deref(), Some("performance"));
+
+        let outcomes = put_back(f.path(), &machine).await.unwrap();
+        assert_eq!(outcomes.len(), 2);
+        assert_eq!(*machine.values.borrow(), baseline);
+        assert!(!f.path().exists());
+    }
+
+    #[tokio::test]
+    async fn each_knob_is_recorded_before_its_write() {
+        let f = Fixture::new("recorded-first");
+        let (mut machine, plan, snapshot) = at_baseline();
+        let path = f.path().to_owned();
+        machine.at_write = Some(Box::new(move |knob| {
+            let record = Journal::load_from(&path).unwrap().expect("saved before");
+            assert!(record.applied.contains(&knob.id()));
+            assert_eq!(record.snapshot.value_of(&POWER), Some("balanced"));
+        }));
+        apply(plan, snapshot, f.path(), &machine, &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(machine.written.borrow().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_unsaved_baseline_changes_nothing() {
+        let f = Fixture::new("unsaved-baseline");
+        std::fs::create_dir(f.path()).unwrap();
+        let (machine, plan, snapshot) = at_baseline();
+        let refused = apply(plan, snapshot, f.path(), &machine, &mut |_| {}).await;
+        assert!(refused.is_err());
+        assert!(machine.written.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unrecorded_knob_is_left_alone() {
+        let f = Fixture::new("unrecorded");
+        let (machine, plan, snapshot) = at_baseline();
+        // The record can be written once and no more: its place is taken as
+        // the first knob is announced.
+        let path = f.path().to_owned();
+        let applied = apply(plan, snapshot, f.path(), &machine, &mut |stage| {
+            if matches!(stage, Progress::Applying { index: 1, .. }) {
+                std::fs::remove_file(&path).unwrap();
+                std::fs::create_dir(&path).unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(applied.len(), 2);
+        assert!(applied.iter().all(|change| change.error.is_some()));
+        assert!(machine.written.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_write_is_still_put_back() {
+        let f = Fixture::new("refused-write");
+        let (mut machine, plan, snapshot) = at_baseline();
+        machine.refusing = vec![GOVERNOR];
+        let applied = apply(plan, snapshot, f.path(), &machine, &mut |_| {})
+            .await
+            .unwrap();
+        assert!(applied[0].succeeded());
+        assert!(applied[1].error.is_some());
+        let record = Journal::load_from(f.path()).unwrap().unwrap();
+        assert_eq!(record.applied, [POWER.id(), GOVERNOR.id()]);
+    }
+
+    #[tokio::test]
+    async fn an_ignored_write_is_no_success() {
+        let f = Fixture::new("ignored-write");
+        let (mut machine, plan, snapshot) = at_baseline();
+        machine.deaf = vec![POWER];
+        let applied = apply(plan, snapshot, f.path(), &machine, &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(
+            applied[0].verification,
+            Verification::Mismatch {
+                actual: "balanced".into()
+            }
+        );
+        assert!(!applied[0].succeeded());
+    }
+
+    #[tokio::test]
+    async fn a_knob_not_back_keeps_the_record() {
+        let f = Fixture::new("not-back");
+        let (mut machine, plan, snapshot) = at_baseline();
+        apply(plan, snapshot, f.path(), &machine, &mut |_| {})
+            .await
+            .unwrap();
+
+        machine.refusing = vec![GOVERNOR];
+        let before = std::fs::read(f.path()).unwrap();
+        assert!(release_earlier(f.path(), &machine).await.is_err());
+        assert_eq!(std::fs::read(f.path()).unwrap(), before);
+        assert_eq!(machine.read(&POWER).as_deref(), Some("balanced"));
+
+        machine.refusing.clear();
+        release_earlier(f.path(), &machine).await.unwrap();
+        assert_eq!(machine.read(&GOVERNOR).as_deref(), Some("powersave"));
+        assert!(!f.path().exists());
+    }
+
+    #[tokio::test]
+    async fn an_earlier_boot_restores_no_kernel_setting() {
+        let f = Fixture::new("earlier-boot");
+        boosted("performance").save_to(f.path()).unwrap();
+        // The governor is somebody's choice in this boot.
+        let machine = Bench::holding(&[(POWER, "performance"), (GOVERNOR, "performance")]);
+        put_back(f.path(), &machine).await.unwrap();
+        let written = machine.written.borrow();
+        assert!(written.iter().all(|(knob, _)| *knob == POWER));
+        assert_eq!(machine.read(&POWER).as_deref(), Some("balanced"));
+        assert!(!f.path().exists());
+    }
+
+    #[tokio::test]
+    async fn an_unread_power_profile_keeps_the_record() {
+        let f = Fixture::new("unread-profile");
+        boosted("performance").save_to(f.path()).unwrap();
+        let machine = Bench::holding(&[]);
+        assert!(put_back(f.path(), &machine).await.is_err());
+        assert!(release_earlier(f.path(), &machine).await.is_err());
+        assert!(Journal::load_from(f.path()).unwrap().is_some());
     }
 }

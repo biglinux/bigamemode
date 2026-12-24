@@ -32,6 +32,7 @@ use anyhow::{Context, Result};
 
 use crate::error::UserError;
 use crate::games::{DetectedGame, LauncherRef, Source};
+use crate::proc_stat::Stat;
 use crate::text::N_;
 
 /// Heroic's Flatpak application id.
@@ -408,10 +409,6 @@ struct Proc {
 }
 
 /// The current user's processes.
-#[expect(
-    clippy::similar_names,
-    reason = "pid and ppid are what /proc calls them"
-)]
 fn snapshot() -> Vec<Proc> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: getuid cannot fail and has no side effects.
@@ -427,13 +424,10 @@ fn snapshot() -> Vec<Proc> {
             if entry.metadata().ok()?.uid() != uid {
                 return None;
             }
-            let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
-            let (comm, rest) = stat.split_once(" (")?.1.rsplit_once(") ")?;
-            let mut fields = rest.split_whitespace();
-            if fields.next()? == "Z" {
+            let stat = Stat::read(&dir)?;
+            if stat.state == 'Z' {
                 return None;
             }
-            let ppid = fields.next()?.parse().ok()?;
             let args = std::fs::read(dir.join("cmdline"))
                 .unwrap_or_default()
                 .split(|b| *b == 0)
@@ -448,8 +442,8 @@ fn snapshot() -> Vec<Proc> {
                 .to_owned();
             Some(Proc {
                 pid,
-                ppid,
-                comm: comm.to_owned(),
+                ppid: stat.parent,
+                comm: stat.comm,
                 args,
                 cgroup,
             })
@@ -627,10 +621,18 @@ fn behind<S: std::hash::BuildHasher>(
 }
 
 /// The launchers open now whose games would not get what the session holds
-/// (Tuning's variables and the Turbo preset's) until they are opened again.
+/// (Tuning's variables, the Turbo preset's and the person's own values of the
+/// same ones) until they are opened again.
 #[must_use]
 pub fn behind_the_session() -> Vec<Launcher> {
-    let session = crate::video_config::session_env(&crate::video_config::load());
+    let session = match crate::video_config::session_environment() {
+        Ok(session) => session,
+        Err(e) => {
+            tracing::warn!(target: "launch", error = %format!("{e:#}"),
+                "the open launchers could not be compared with the session");
+            return Vec::new();
+        }
+    };
     let vkbasalt_layer = crate::vkbasalt_layer::is_on();
     find_open(&snapshot())
         .into_iter()
@@ -792,8 +794,8 @@ fn ask_to_close(open: &Open) {
         }
     }
     // Only the process that was found, if it is still that process.
-    let comm = std::fs::read_to_string(format!("/proc/{}/comm", open.main)).unwrap_or_default();
-    if ["heroic", "heroic-run", "lutris"].contains(&comm.trim())
+    let comm = Stat::of(open.main).map(|stat| stat.comm);
+    if matches!(comm.as_deref(), Some("heroic" | "heroic-run" | "lutris"))
         && let Ok(pid) = libc::pid_t::try_from(open.main)
     {
         // SAFETY: kill has no memory effects; the pid was checked above.

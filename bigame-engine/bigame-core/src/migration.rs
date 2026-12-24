@@ -30,20 +30,23 @@ use crate::games::DetectedGame;
 use crate::text::{N_, Text};
 
 /// The fields falcond reads from a profile (2.0.2's, then `dmem_protect`
-/// and `disable_split_lock`, which 2.0.8 and later read). Anything else is
-/// ignored by falcond, and is dropped on migration.
+/// and `disable_split_lock`, which 2.0.8 and later read), without
+/// [`SCRIPT_FIELDS`]. Anything else is ignored by falcond, and is dropped on
+/// migration.
 pub const FALCOND_FIELDS: &[&str] = &[
     "name",
     "performance_mode",
     "scx_sched",
     "scx_sched_props",
     "vcache_mode",
-    "start_script",
-    "stop_script",
     "idle_inhibit",
     "dmem_protect",
     "disable_split_lock",
 ];
+
+/// What falcond runs with a game. The helper refuses a profile that has
+/// them, so a file whose owner added one is not migrated.
+const SCRIPT_FIELDS: &[&str] = &["start_script", "stop_script"];
 
 /// Fields only an older Big Game Mode wrote, which nothing applies: their
 /// presence identifies a file to migrate. (`gamescope` was a table.)
@@ -93,6 +96,14 @@ pub enum Action {
         file: PathBuf,
         /// Why.
         reason: String,
+    },
+    /// Written by Big Game Mode, but only its owner can say what becomes of
+    /// it.
+    ByHand {
+        /// The file.
+        file: PathBuf,
+        /// Why, naming the profile.
+        why: Text,
     },
     /// Written by Big Game Mode, but no installed game matches its name.
     /// Reported, not deleted: the game may be on a disk that is not mounted.
@@ -157,6 +168,18 @@ pub fn plan_file(file: &Path, content: &str, installed: &[DetectedGame]) -> Acti
             reason: "falcond fields only: nothing to migrate".into(),
         };
     }
+    if pairs
+        .iter()
+        .any(|(k, v)| SCRIPT_FIELDS.contains(&k.as_str()) && !v.trim_matches('"').is_empty())
+    {
+        return Action::ByHand {
+            file: file.to_path_buf(),
+            why: Text::with(
+                N_("%s stays as it is: it runs a script, which Big Game Mode does not save"),
+                [name],
+            ),
+        };
+    }
     if looks_like_process(&name, installed) {
         return Action::Clean {
             file: file.to_path_buf(),
@@ -207,34 +230,32 @@ pub fn plan(user_dir: &Path, installed: &[DetectedGame]) -> Vec<Action> {
     without_collisions(planned, &read)
 }
 
-/// `actions` with every re-key that would land on a profile already there
-/// kept as it is instead. falcond matches a process to one profile (by name,
-/// ignoring case): saving a re-keyed profile over another one, or two titles
-/// onto the same executable, would replace one with the other.
+/// `actions` without those that would land on another profile. falcond
+/// matches a process to one profile (by name, ignoring case): saving over
+/// another file, or two titles onto the same executable, would replace one
+/// with the other.
 fn without_collisions(actions: Vec<Action>, files: &[(PathBuf, String)]) -> Vec<Action> {
-    let name_of = |file: &Path, content: &str| {
-        crate::running::profile_name_field(content).unwrap_or_else(|| {
-            file.file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        })
-    };
     let mut claimed: Vec<String> = Vec::new();
     actions
         .into_iter()
         .map(|action| {
-            let Action::Rekey { file, from, to, .. } = &action else {
-                return action;
+            let (file, from, to) = match &action {
+                Action::Rekey { file, from, to, .. } => (file, from, to),
+                Action::Clean { file, name, .. } if stem(file) != *name => (file, name, name),
+                _ => return action,
             };
             let taken_by_a_file = files.iter().any(|(other, content)| {
-                other != file && name_of(other, content).eq_ignore_ascii_case(to)
+                other != file
+                    && (stem(other).eq_ignore_ascii_case(to)
+                        || crate::running::profile_name_field(content)
+                            .is_some_and(|name| name.eq_ignore_ascii_case(to)))
             });
-            let taken_by_a_rekey = claimed.iter().any(|c| c.eq_ignore_ascii_case(to));
-            if taken_by_a_file || taken_by_a_rekey {
-                return Action::Keep {
+            if taken_by_a_file || claimed.iter().any(|c| c.eq_ignore_ascii_case(to)) {
+                return Action::ByHand {
                     file: file.clone(),
-                    reason: format!(
-                        "another profile already matches {to}; {from} is left for you to merge"
+                    why: Text::with(
+                        N_("%s stays as it is: another profile already matches %s"),
+                        [from, to],
                     ),
                 };
             }
@@ -242,6 +263,12 @@ fn without_collisions(actions: Vec<Action>, files: &[(PathBuf, String)]) -> Vec<
             action
         })
         .collect()
+}
+
+fn stem(file: &Path) -> String {
+    file.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Copy every profile in `user_dir` into a new timestamped directory under
@@ -267,12 +294,13 @@ pub fn backup(user_dir: &Path, backup_root: &Path) -> anyhow::Result<PathBuf> {
 
 /// Carry out `plan` through the helper, after backing up `user_dir`.
 ///
-/// Returns the backup directory and one sentence per change made.
+/// Returns the backup directory and one sentence per profile changed or
+/// refused; a refused one is left as it was.
 ///
 /// # Errors
-/// Returns an error if the backup fails — in which case nothing was changed —
-/// or if the helper refuses a change part-way, in which case the backup holds
-/// everything as it was.
+/// Returns an error if the backup fails, in which case nothing was changed,
+/// or if the helper cannot be used, in which case the backup holds everything
+/// as it was.
 pub fn apply(
     plan: &[Action],
     user_dir: &Path,
@@ -280,48 +308,51 @@ pub fn apply(
 ) -> anyhow::Result<(PathBuf, Vec<Text>)> {
     let dest = backup(user_dir, backup_root)?;
     let proxy = crate::dbus_client::daemon_proxy_blocking()?;
-    let mut done = Vec::new();
+    let mut said = Vec::new();
     for action in plan {
-        match action {
+        let (file, name, content, changed) = match action {
             Action::Rekey {
                 file,
                 from,
                 to,
                 content,
-            } => {
-                proxy.save_profile(to, content)?;
-                let old = file
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                // Only after the new one is saved: a failure leaves both, not neither.
-                if old != *to {
-                    proxy.delete_profile(&old)?;
-                }
-                done.push(Text::with(N_("%s → %s"), [from, to]));
-            }
+            } => (file, to, content, Text::with(N_("%s → %s"), [from, to])),
             Action::Clean {
                 file,
                 name,
                 content,
-            } => {
-                let stem = file
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                // Saved under the process it matches; the helper requires the
-                // file name and the name field to agree.
-                proxy.save_profile(name, content)?;
-                if stem != *name {
-                    proxy.delete_profile(&stem)?;
-                }
-                done.push(Text::with(N_("%s: removed fields falcond ignores"), [name]));
+            } => (
+                file,
+                name,
+                content,
+                Text::with(N_("%s: removed fields falcond ignores"), [name]),
+            ),
+            Action::Keep { .. } | Action::ByHand { .. } | Action::Unresolved { .. } => continue,
+        };
+        // Saved under the process it matches, as the helper requires, and
+        // the old file deleted only then: a failure leaves both, not neither.
+        let old = stem(file);
+        let result = proxy.save_profile(name, content).and_then(|()| {
+            if old == *name {
+                Ok(())
+            } else {
+                proxy.delete_profile(&old)
             }
-            Action::Keep { .. } | Action::Unresolved { .. } => {}
+        });
+        match result {
+            Ok(()) => said.push(changed),
+            Err(e) if crate::dbus_client::helper_failure(&e).is_some() => return Err(e.into()),
+            Err(e) => {
+                tracing::warn!(profile = %file.display(), error = %e, "profile not migrated");
+                said.push(Text::with(
+                    N_("%s could not be fixed: %s"),
+                    [old, e.to_string()],
+                ));
+            }
         }
     }
-    tracing::info!(backup = %dest.display(), changes = done.len(), "profiles migrated");
-    Ok((dest, done))
+    tracing::info!(backup = %dest.display(), profiles = said.len(), "profiles migrated");
+    Ok((dest, said))
 }
 
 #[cfg(test)]
@@ -409,25 +440,72 @@ mod tests {
     }
 
     #[test]
-    fn falconds_newer_fields_and_scripts_survive_a_migration() {
-        let content = format!(
-            "{ARC}start_script = \"/home/u/start.sh\"\nstop_script = \"/home/u/stop.sh\"\n\
-             dmem_protect = true\ndisable_split_lock = true\n"
-        );
+    fn falconds_newer_fields_survive_a_migration() {
+        let content = format!("{ARC}dmem_protect = true\ndisable_split_lock = true\n");
         let installed = [game("ARC Raiders", "PioneerGame.exe")];
         let Action::Rekey { content, .. } =
             plan_file(Path::new("/p/user/Arc Raiders.conf"), &content, &installed)
         else {
             panic!("expected a rekey");
         };
-        for kept in [
-            "start_script = \"/home/u/start.sh\"",
-            "stop_script = \"/home/u/stop.sh\"",
-            "dmem_protect = true",
-            "disable_split_lock = true",
-        ] {
+        for kept in ["dmem_protect = true", "disable_split_lock = true"] {
             assert!(content.contains(kept), "{kept} lost: {content}");
         }
+    }
+
+    #[test]
+    fn a_profile_with_a_script_is_left_to_its_owner() {
+        let installed = [game("ARC Raiders", "PioneerGame.exe")];
+        let planned = |script: &str| {
+            plan_file(
+                Path::new("/p/user/Arc Raiders.conf"),
+                &format!("{ARC}{script}\n"),
+                &installed,
+            )
+        };
+        assert!(matches!(
+            planned("stop_script = \"/home/u/stop.sh\""),
+            Action::ByHand { .. }
+        ));
+        let Action::Rekey { content, .. } = planned("start_script = \"\"") else {
+            panic!("an empty script is none");
+        };
+        assert!(!content.contains("start_script"), "{content}");
+    }
+
+    #[test]
+    fn a_clean_under_another_name_never_lands_on_a_profile() {
+        let old = "name = \"Game.exe\"\nenabled = true\n";
+        let clean = |file: &str, others: &[(&str, &str)]| {
+            let read: Vec<(PathBuf, String)> = std::iter::once(&(file, old))
+                .chain(others)
+                .map(|(f, c)| (PathBuf::from(f), (*c).to_owned()))
+                .collect();
+            let action = plan_file(Path::new(file), old, &[]);
+            without_collisions(vec![action], &read).remove(0)
+        };
+        let newer = "name = \"Game.exe\"\nperformance_mode = true\n";
+        assert!(matches!(
+            clean("/p/Old Title.conf", &[("/p/Game.exe.conf", newer)]),
+            Action::ByHand { .. }
+        ));
+        // By the other file's name alone, which is what a save replaces.
+        assert!(matches!(
+            clean(
+                "/p/Old Title.conf",
+                &[("/p/Game.exe.conf", "name = \"x\"\n")]
+            ),
+            Action::ByHand { .. }
+        ));
+        assert!(matches!(
+            clean("/p/Old Title.conf", &[]),
+            Action::Clean { .. }
+        ));
+        // In its own file it replaces only itself.
+        assert!(matches!(
+            clean("/p/Game.exe.conf", &[("/p/copy.conf", newer)]),
+            Action::Clean { .. }
+        ));
     }
 
     #[test]

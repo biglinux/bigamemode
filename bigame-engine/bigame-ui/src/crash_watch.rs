@@ -371,11 +371,17 @@ fn outcome(crash: &Crash, left: &game_crash::LeftOut) -> (bool, String) {
         _ => {}
     }
     match &left.heroic {
-        Some(Ok(Heroic::HeroicRunning { .. })) => {
+        Some(Ok(Heroic::HeroicRunning { game_running, .. })) => {
             ok = false;
-            lines.push(i18n(
-                "Heroic is running a game: close the game first. Heroic keeps this game's settings in memory and would discard the change.",
-            ));
+            lines.push(if *game_running {
+                i18n(
+                    "Heroic is running a game: close the game first. Heroic keeps this game's settings in memory and would discard the change.",
+                )
+            } else {
+                i18n(
+                    "Heroic is open: it keeps this game's settings in memory and would discard the change",
+                )
+            });
         }
         Some(Err(e)) => {
             ok = false;

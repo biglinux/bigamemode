@@ -244,6 +244,10 @@ msgstr "%s s-a închis cu o eroare"
 msgid "%s code, without its DLL"
 msgstr "cod %s, fără DLL-ul său"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s could not be fixed: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/launcher_notice.rs:277
 msgid "%s could not be opened again"
 msgstr "%s nu a putut fi redeschis"
@@ -379,6 +383,14 @@ msgstr "%s pornit cu setările de lansare ale Big Game Mode"
 msgid "%s starts %s"
 msgstr "%s pornește %s"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: another profile already matches %s"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: it runs a script, which Big Game Mode does not save"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2853
 msgid "%s switched on in the game's settings"
 msgstr "%s activat în setările jocului"
@@ -472,10 +484,6 @@ msgstr "%s — ecranul principal"
 #: bigame-engine/bigame-core/src/migration.rs:301
 msgid "%s → %s"
 msgstr "%s → %s"
-
-#: bigame-engine/bigame-core/src/turbo.rs:784
-msgid "%s → %s: the handheld profiles run games in power-saving mode, and this machine is not a handheld"
-msgstr "%s → %s: profilurile pentru console portabile rulează jocurile în modul de economisire a energiei, iar acest sistem nu este o consolă portabilă"
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:188
 msgid "%s% of one CPU"
@@ -1308,6 +1316,10 @@ msgstr "Big Game Mode îi cere să se închidă, așa cum ar face închiderea fe
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode nu poate porni acest joc, iar lansatorul său nu primește setări de lansare de la Big Game Mode: primește Wine FSR din Reglaje din mediul sesiunii, și niciun vkBasalt, care ajunge doar la jocurile pe care le pornește Steam sau Big Game Mode."
 
+#: bigame-ui/src/views/logs.rs
+msgid "Big Game Mode failed while reading it"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/mod.rs:267
 #: bigame-engine/bigame-core/src/graphics/transaction.rs:798
 msgid "Big Game Mode has installed nothing in %s"
@@ -1366,6 +1378,10 @@ msgstr "Big Game Mode alege pentru acest joc și această placă grafică: upsca
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode alege cele mai puține componente care dau cel mai bun rezultat pentru acest joc pe acest GPU. Dacă upscaler-ul propriu al jocului este deja cel mai bun, nu se instalează nimic. OptiScaler este folosit acolo unde adaugă ceva ce jocului îi lipsește — FSR 4 pe plăcile grafice RDNA 4 — sau acolo unde lista de jocuri a Big Game Mode îl înregistrează ca mai rapid pentru acel joc, măsurat pe mașinile sale de test. DLSS este oferit doar pe plăcile NVIDIA RTX. Generarea de cadre nu este niciodată pornită de la sine: crește rata de cadre afișate, nu pe cea a cadrelor randate, și adaugă latență. Jocurile cu anti-cheat nu primesc nicio injectare."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:175
 msgid "Big Game Mode set %s; the previous settings are kept"
@@ -1593,10 +1609,6 @@ msgstr "Alege singur upscaler-ul și generarea de cadre."
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
 msgstr "Alege ce să favorizeze jocurile: una dintre cele trei presetări de sub butonul de pornire, în același card."
-
-#: bigame-engine/bigame-ui/src/views/home.rs:761
-msgid "Choosing falcond's profile set"
-msgstr "Se alege setul de profiluri al falcond"
 
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
 msgid "Chosen for this game, but not installed."
@@ -2359,6 +2371,10 @@ msgstr "Grafica tuturor jocurilor poate fi restabilită dintr-odată, iar un joc
 msgid "Every game's graphics were restored"
 msgstr "Grafica tuturor jocurilor a fost restabilită"
 
+#: bigame-engine/bigame-ui/src/window.rs:394
+msgid "Every setting shown in Tuning goes back to its default. The files that change are copied first to %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:830
 msgid "Everything a supporter needs about this machine. Your username, home directory, hostname and public network addresses are removed as the report is built."
 msgstr "Tot ce are nevoie o persoană care oferă asistență despre acest sistem. Numele de utilizator, dosarul personal, numele gazdei și adresele de rețea publice sunt eliminate pe măsură ce raportul este generat."
@@ -2931,6 +2947,10 @@ msgstr "Gamescope nu ar rula"
 msgid "Gamescope would run"
 msgstr "Gamescope ar rula"
 
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "Gamescope's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/rules.rs:89
 msgid "Gamescope's frame limit (-r)"
 msgstr "Limita de cadre a Gamescope (-r)"
@@ -3283,6 +3303,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:920
 msgid "In Heroic's Flatpak, vkBasalt reads its own file inside Heroic's folder, not the look chosen in Tuning: without one it uses its own sharpening (CAS)."
 msgstr "În Flatpak-ul Heroic, vkBasalt citește propriul fișier din folderul Heroic, nu stilul ales în Reglaje: fără un astfel de fișier, folosește propria accentuare a clarității (CAS)."
+
+#: bigame-engine/bigame-core/src/health.rs:970
+msgid "In Optimization, open Tuning (shown in advanced mode) and choose Desktop as the profile set"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:393
 msgid "In advanced mode, Tuning holds the general configuration and Details shows what a running game really got."
@@ -4240,6 +4264,10 @@ msgstr "Niciunul: fără DLSS, FSR sau XeSS"
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2438
 msgid "Not a Steam game: the variable goes into Big Game Mode's own launch"
 msgstr "Nu este un joc Steam: variabila merge în lansarea proprie a Big Game Mode"
+
+#: bigame-engine/bigame-ui/src/views/settings.rs:313
+msgid "Not an IP address or a host name"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:877
 msgid "Not applied yet — Restore Game Graphics puts the game's own files back"
@@ -5613,10 +5641,6 @@ msgstr "Pachetele necesare nu au fost găsite în sistem"
 msgid "Rescan game library"
 msgstr "Scanează din nou biblioteca de jocuri"
 
-#: bigame-engine/bigame-ui/src/window.rs:405
-msgid "Reset all Tuning and Gamescope settings to recommended defaults. This cannot be undone."
-msgstr "Resetează toate setările Reglaje și Gamescope la valorile implicite recomandate. Acțiunea nu poate fi anulată."
-
 #: bigame-engine/bigame-core/src/health.rs:1141
 #: bigame-engine/bigame-core/src/health.rs:1151
 msgid "Resizable BAR"
@@ -6393,6 +6417,10 @@ msgstr "Utilitarul Big Game Mode nu rulează"
 msgid "The CPU scheduler (the traffic controller of the processor) decides which programs run on which CPU cores and for how long. The default Linux scheduler divides time fairly among all apps. However, for Gaming, we don't want fairness—we want absolute priority for the game! With sched-ext (SCX), we can dynamically swap the default scheduler for a specialized one without rebooting."
 msgstr "Planificatorul CPU (dispecerul de trafic al procesorului) decide ce programe rulează pe ce nuclee CPU și cât timp. Planificatorul implicit din Linux împarte timpul echitabil între toate aplicațiile. Însă în jocuri nu vrem echitate — vrem prioritate absolută pentru joc! Cu sched-ext (SCX) putem înlocui din mers planificatorul implicit cu unul specializat, fără repornire."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "Serverele DNS ale conexiunii de rețea care îți poartă traficul, așa cum le are NetworkManager. „Folosește” pe un resolver măsurat îl face primul, iar serverele oferite de router nu mai sunt folosite. Înainte de prima modificare, setările DNS ale conexiunii sunt salvate în ~/.local/state/bigame-mode/network; „Restabilește anterioarele” le pune înapoi și șterge copia. O interogare mai rapidă nu scade latența unui joc după ce s-a conectat."
@@ -7056,9 +7084,9 @@ msgstr "Turbo oprit"
 msgid "Turbo turns falcond's service on and off. The first time it did, it recorded whether falcond was enabled and running. Handing back restores exactly that and leaves falcond alone. Taking control back records falcond's state as it is then — so a later hand-back restores that — and makes it follow Turbo again: kept running and enabled if it runs, kept stopped and disabled if it does not. Switching Turbo on or off also takes control back."
 msgstr "Turbo pornește și oprește serviciul falcond. Prima dată când a făcut-o, a înregistrat dacă falcond era activat și rula. Predarea înapoi restabilește exact acea stare și lasă falcond în pace. Preluarea înapoi a controlului înregistrează starea falcond de atunci — astfel încât o predare ulterioară o restabilește pe aceea — și îl face să urmeze din nou Turbo: ținut pornit și activat dacă rulează, ținut oprit și dezactivat dacă nu. Pornirea sau oprirea Turbo preia și ea înapoi controlul."
 
-#: bigame-engine/bigame-ui/src/window.rs:446
-msgid "Turbo turns off, the choice goes back to Performance, and every setting goes back to how it started. Your games are not touched."
-msgstr "Turbo se oprește, alegerea revine la Performanță și fiecare setare revine la cum era la început. Jocurile tale nu sunt atinse."
+#: bigame-engine/bigame-ui/src/window.rs:434
+msgid "Turbo turns off, the choice goes back to Performance, and every setting shown in Tuning goes back to its default. The files that change are copied first to %s. Your games are not touched."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:230
 msgid "Turbo's state cannot be read"
@@ -7102,10 +7130,6 @@ msgstr "Pornește sau oprește Turbo din Acasă: ce aplică, ce lasă fiecărui 
 #: bigame-engine/bigame-ui/src/widgets/booster_button.rs:62
 msgid "Turn Turbo on to use your games' profiles."
 msgstr "Pornește Turbo ca să folosești profilurile jocurilor tale."
-
-#: bigame-engine/bigame-core/src/health.rs:867
-msgid "Turn Turbo on — or off and on again if it is already on — to switch falcond to its desktop profiles"
-msgstr "Pornește Turbo — sau oprește-l și pornește-l din nou dacă este deja pornit — pentru a trece falcond la profilurile sale de desktop"
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2028
 msgid "Turn Wine FSR off for this game"
@@ -7155,6 +7179,10 @@ msgstr "Indisponibil aici — opțional, nu este nicio problemă"
 #: bigame-engine/bigame-core/src/optimization.rs:85
 msgid "Unchanged"
 msgstr "Neschimbat"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Undo the DNS change made since?"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/game_crash.rs:384
 msgid "Unity wrote a crash report"
@@ -7906,6 +7934,10 @@ msgstr "un administrator a blocat serviciul falcond (masked), deci nu este porni
 msgid "an external component Big Game Mode does not distribute, install or remove"
 msgstr "o componentă externă pe care Big Game Mode nu o distribuie, nu o instalează și nu o elimină"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "an original could not go back, as its folder is not in the game any more; it was kept in %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/plan.rs:721
 msgid "another tool already hooks the game"
 msgstr "alt instrument se agață deja de joc"
@@ -8262,10 +8294,6 @@ msgstr "falcond îl setează pentru fiecare joc din profilul jocului; când jocu
 msgid "falcond ships ready-made profiles for well-known games, in three sets. The set decides which of them falcond uses; the profiles you make here apply in every set. falcond reloads its profiles after a change."
 msgstr "falcond include profiluri gata făcute pentru jocuri cunoscute, în trei seturi. Setul decide pe care dintre ele le folosește falcond; profilurile pe care le creezi aici se aplică în orice set. falcond își reîncarcă profilurile după o modificare."
 
-#: bigame-engine/bigame-ui/src/views/report.rs:91
-msgid "falcond ships separate profile sets for desktops, handhelds and home-theatre PCs. The handheld set runs games in power-saving mode, which is the wrong set for a desktop."
-msgstr "falcond include seturi de profiluri separate pentru desktopuri, console portabile și PC-uri home-theatre. Setul pentru console portabile rulează jocurile în modul de economisire a energiei, ceea ce nu este potrivit pentru un desktop."
-
 #: bigame-engine/bigame-core/src/turbo.rs:1017
 msgid "falcond stopped on an instruction this processor rejected: a CPU instruction-set incompatibility, or a damaged falcond binary."
 msgstr "falcond s-a oprit la o instrucțiune pe care acest procesor a respins-o: o incompatibilitate a setului de instrucțiuni al procesorului sau un binar falcond deteriorat."
@@ -8291,6 +8319,10 @@ msgstr "falcond își scrie starea în /var/lib/falcond/status (sau /tmp/falcond
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:180
 msgid "falcond's built-in profile %s is applied"
 msgstr "Profilul integrat al falcond %s este aplicat"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs:320
+msgid "falcond's configuration could not be read"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:494
 msgid "falcond's files"
@@ -8502,6 +8534,10 @@ msgstr "generarea sa de cadre este experimentală și adaugă latență"
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:474
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr "jurnalul său numește ce lipsește; Big Game Mode nu îi modifică fișierele"
+
+#: bigame-engine/bigame-core/src/graphics/mod.rs
+msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:758
 msgid "jitter"
@@ -9122,10 +9158,6 @@ msgstr "copia din cache a %s nu este ceea ce a fost instalat"
 msgid "the component runs its kernels through AMD's Windows HIP runtime (amdhip64_7.dll), which comes with the Adrenalin driver; Proton ships none, and this prefix has none"
 msgstr "componenta își rulează kernelurile prin runtime-ul HIP pentru Windows al AMD (amdhip64_7.dll), care vine cu driverul Adrenalin; Proton nu include niciunul, iar acest prefix nu are niciunul"
 
-#: bigame-engine/bigame-core/src/turbo.rs:795
-msgid "the configuration was written but reads back unchanged"
-msgstr "configurația a fost scrisă, dar la recitire este neschimbată"
-
 #: bigame-engine/bigame-core/src/graphics/plan.rs:619
 msgid "the executable has code for %s, but the DLL it runs from is not in the game's folder, so the game cannot offer it"
 msgstr "executabilul are cod pentru %s, dar DLL-ul din care rulează nu este în dosarul jocului, așa că jocul nu îl poate oferi"
@@ -9139,6 +9171,10 @@ msgstr "executabilul este pe 32 de biți, iar jocurile Direct3D 12 sunt pe 64 de
 #: bigame-engine/bigame-core/src/graphics/report.rs:497
 msgid "the executable links %s"
 msgstr "executabilul este legat de %s"
+
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:261
 msgid "the game has just started; OptiScaler has not reported yet"
@@ -9344,6 +9380,10 @@ msgstr "singurul GPU"
 msgid "the overlay showed normally with OptiScaler loaded"
 msgstr "suprapunerea s-a afișat normal cu OptiScaler încărcat"
 
+#: bigame-core/src/booster/mod.rs
+msgid "the power profile in force could not be read, so whether it is still Turbo's is not known"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/booster/plan.rs:368
 msgid "the power profile sets the CPU's energy preference; forcing the performance governor would override it, and measured no faster"
 msgstr "profilul de energie setează preferința energetică a CPU; forțarea guvernatorului performance ar suprascrie-o și nu a fost măsurat ca mai rapid"
@@ -9355,6 +9395,10 @@ msgstr "profilul de energie setează politica de frecvență a CPU, iar falcond 
 #: bigame-engine/bigame-core/src/recommend.rs:132
 msgid "the process falcond sees for this game; the profile applies whenever it runs"
 msgstr "procesul pe care falcond îl vede pentru acest joc; profilul se aplică de fiecare dată când rulează"
+
+#: bigame-core/src/turbo.rs
+msgid "the record of what was in force before Turbo is damaged, so whether it is back is not known; the record is kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:337
 msgid "the record of what was installed cannot be read: %s"
@@ -9613,6 +9657,10 @@ msgstr "Implicit vkBasalt"
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:255
 msgid "vkBasalt's looks"
 msgstr "Stilurile vkBasalt"
+
+#: bigame-core/src/booster/mod.rs
+msgid "what Turbo changed earlier could not all be put back, so nothing new was changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:329
 msgid "while that folder is there, Big Game Mode changes nothing in either: move the game back, or remove the old copy"
