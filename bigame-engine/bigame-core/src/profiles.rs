@@ -925,7 +925,15 @@ pub fn save_recommended(
     agreed: Agreed,
 ) -> Result<Vec<anyhow::Error>> {
     let text = rec.to_falcond();
-    Ok(save_in(user_dir(), &Helper, &rec.name, &text, None, agreed)?.replaced)
+    let left = save_in(user_dir(), &Helper, &rec.name, &text, None, agreed)?;
+    // The process has a profile again: what a deleted one left is its own.
+    let kept = crate::game_settings::change(&rec.name, |settings| {
+        settings.steam_owed_off = crate::game_settings::SteamOwedOff::default();
+    });
+    if let Err(e) = kept {
+        tracing::warn!(process = rec.name, error = %format!("{e:#}"), "launch options a deleted profile left are still to come out");
+    }
+    Ok(left.replaced)
 }
 
 fn save_in(

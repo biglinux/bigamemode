@@ -1032,10 +1032,14 @@ pub fn refresh_steam_gamescope() -> Vec<(String, anyhow::Result<crate::steam_gam
     // Read once: a game with launch settings of its own and nothing written
     // yet is looked at only if Steam starts it.
     let mut steam_games: Option<std::collections::HashSet<String>> = None;
-    for name in crate::game_settings::names() {
-        let Ok(settings) = crate::game_settings::load(&name) else {
-            continue;
-        };
+    let mut games: Vec<_> = crate::game_settings::names()
+        .into_iter()
+        .filter_map(|name| crate::game_settings::load(&name).ok().map(|s| (name, s)))
+        .collect();
+    // What is owed comes out first: a renamed game's new name would take a
+    // variable the old one left for the user's own.
+    games.sort_by_key(|(_, settings)| !settings.steam_owed_off.launch);
+    for (name, settings) in games {
         if !settings.has_launch_options() {
             if settings.launch.is_empty() && !uncapped_for_frame_generation(&name) {
                 continue;
@@ -1962,6 +1966,44 @@ mod tests {
                     crate::game_settings::load("New.exe").unwrap(),
                     crate::game_settings::GameSettings::default()
                 );
+            },
+        );
+    }
+
+    #[test]
+    fn owed_options_come_out_before_the_new_names_go_in() {
+        with_a_steam_game(
+            "owed_options_come_out_before_the_new_names_go_in",
+            "DXVK_FRAME_RATE=60 MINE=1 %command%",
+            |home| {
+                write_as_old_exe(home);
+                crate::game_settings::change("Old.exe", |s| s.steam_owed_off.launch = true)
+                    .unwrap();
+                crate::game_settings::change("New.exe", |s| s.launch.frame_limit = 60).unwrap();
+                let _ = refresh_steam_gamescope();
+                assert!(options_of_the_game(home).contains("DXVK_FRAME_RATE=60"));
+                crate::profiles::remove_from_launchers("New.exe");
+                assert_eq!(options_of_the_game(home), "MINE=1 %command%");
+            },
+        );
+    }
+
+    #[test]
+    fn a_choice_made_again_is_not_owed() {
+        with_a_steam_game(
+            "a_choice_made_again_is_not_owed",
+            "WINE_FULLSCREEN_FSR=0 %command%",
+            |_| {
+                crate::game_settings::change("New.exe", |settings| {
+                    settings.steam_env = Some("WINE_FULLSCREEN_FSR=0".into());
+                    settings.steam_wine_fsr_off = true;
+                    settings.steam_owed_off.launch = true;
+                })
+                .unwrap();
+                crate::steam_gamescope::apply("New.exe", steam_wanted("New.exe", Some(true)))
+                    .unwrap();
+                let kept = crate::game_settings::load("New.exe").unwrap();
+                assert!(kept.steam_wine_fsr_off && !kept.steam_owed_off.launch);
             },
         );
     }

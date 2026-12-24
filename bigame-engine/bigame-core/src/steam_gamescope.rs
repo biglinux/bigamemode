@@ -265,12 +265,13 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
         && settings.steam_env == wanted.env
         && settings.steam_wine_fsr_off == wanted.wine_fsr_off
     {
-        if settings.steam_gamescope.is_some() && settings.steam_gamescope_apps.is_empty() {
-            let settings = GameSettings {
-                steam_gamescope_apps: apps,
-                ..settings
-            };
-            crate::game_settings::save_to(&crate::game_settings::dir(), process, &settings)?;
+        let mut now = settings.clone();
+        now.steam_owed_off.launch = false;
+        if now.steam_gamescope.is_some() && now.steam_gamescope_apps.is_empty() {
+            now.steam_gamescope_apps = apps;
+        }
+        if now != settings {
+            crate::game_settings::save_to(&crate::game_settings::dir(), process, &now)?;
         }
         return Ok(Applied::Unchanged);
     }
