@@ -99,11 +99,7 @@ pub fn launch_options(
         // A wrapper anywhere before the command already runs MangoHud
         // (`mangohud gamemoderun %command%`): a second would draw it twice.
         Mode::Forced
-            if !command(&words).is_some_and(|i| {
-                words[..i]
-                    .iter()
-                    .any(|w| *w == WRAPPER || w.ends_with("/mangohud"))
-            }) =>
+            if !command(&words).is_some_and(|i| words[..i].iter().any(|w| runs_mangohud(w))) =>
         {
             Some(WRAPPER)
         }
@@ -141,6 +137,22 @@ pub fn sync_turned_off() -> Vec<(String, Result<Applied>)> {
         .filter(|p| crate::game_settings::load(p).map_or(true, |s| s.mangohud == Mode::Off))
         .map(|p| (p.clone(), apply(p, Mode::Off)))
         .collect()
+}
+
+/// The word in a Steam game's launch options that shows `MangoHud`. Without
+/// `%command%` they are the game's arguments, and show nothing.
+#[must_use]
+pub fn word_in(options: &str) -> Option<&str> {
+    let words = crate::steam::option_words(options);
+    let command = words.iter().position(|w| crate::steam::is_command(w))?;
+    words[..command]
+        .iter()
+        .copied()
+        .find(|w| *w == LAYER || runs_mangohud(w))
+}
+
+fn runs_mangohud(word: &str) -> bool {
+    word == WRAPPER || word.ends_with("/mangohud")
 }
 
 /// Where the words added to Steam's launch options are recorded.
@@ -1187,6 +1199,19 @@ mod tests {
             ("mangohud %command%".into(), Some(WRAPPER.into()))
         );
         assert_eq!(steam("", None, Mode::Off), (String::new(), None));
+    }
+
+    #[test]
+    fn the_overlay_is_found_in_launch_options() {
+        for (options, word) in [
+            ("MANGOHUD=1 gamemoderun %command%", Some("MANGOHUD=1")),
+            ("gamemoderun mangohud %command% -novid", Some("mangohud")),
+            ("MANGOHUD=0 %command% mangohud", None),
+            ("MANGOHUD=1", None),
+            ("", None),
+        ] {
+            assert_eq!(word_in(options), word, "{options}");
+        }
     }
 
     #[test]

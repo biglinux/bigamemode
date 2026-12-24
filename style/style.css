@@ -277,7 +277,11 @@ flowbox.game-library > flowboxchild:active {
     border-radius: 12px;
 }
 
-.game-card:focus-visible {
+flowbox.game-library > flowboxchild:focus-visible {
+    outline: none;
+}
+
+flowbox.game-library > flowboxchild:focus-visible > .game-card {
     outline: 2px solid var(--accent-color);
     outline-offset: -2px;
 }

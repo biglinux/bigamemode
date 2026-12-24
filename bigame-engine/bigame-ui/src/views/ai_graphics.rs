@@ -34,6 +34,7 @@ use crate::i18n::{error_text, i18n, labelled, ni18n, tr};
 use crate::widgets::info::{self, Entry};
 use crate::widgets::notice::{self, Kind, Notice, sentence};
 use crate::widgets::status::Chip;
+use crate::widgets::toast;
 
 struct Page {
     target: Target,
@@ -835,7 +836,7 @@ fn clock() -> String {
 fn report_check(page: &Page, before: &[(String, String)], a: &Analysis) {
     let found = changes(before, &checked_facts(a));
     let when = clock();
-    let (subtitle, toast) = if found.is_empty() {
+    let (subtitle, short) = if found.is_empty() {
         (
             i18n(
                 "Checked again at %s: the game's folder, the graphics card, the running game and neural rendering read as before",
@@ -858,7 +859,7 @@ fn report_check(page: &Page, before: &[(String, String)], a: &Analysis) {
         )
     };
     page.detect_row.set_subtitle(&subtitle);
-    page.overlay.add_toast(adw::Toast::new(&toast));
+    page.overlay.add_toast(toast::plain(&short));
 }
 
 // ── The choice ──────────────────────────────────────────────────────────────
@@ -1568,10 +1569,8 @@ fn save_report(page: &Rc<Page>, button: &gtk4::Button, row: &adw::ActionRow) {
             Ok(Ok(path)) => {
                 let text = i18n("Report saved to %s").replace("%s", &path.display().to_string());
                 row.set_subtitle(&text);
-                let toast = adw::Toast::builder()
-                    .title(&text)
-                    .button_label(i18n("Show"))
-                    .build();
+                let toast = toast::plain(&text);
+                toast.set_button_label(Some(&i18n("Show")));
                 let win = button.root().and_downcast::<gtk4::Window>();
                 toast.connect_button_clicked(move |_| {
                     let file = gio::File::for_path(&path);
@@ -1583,13 +1582,13 @@ fn save_report(page: &Rc<Page>, button: &gtk4::Button, row: &adw::ActionRow) {
                 });
                 page.overlay.add_toast(toast);
             }
-            Ok(Err(e)) => page.overlay.add_toast(adw::Toast::new(&labelled(
+            Ok(Err(e)) => page.overlay.add_toast(toast::plain(&labelled(
                 &i18n("Could not write the report"),
                 &error_text(&e),
             ))),
             Err(_) => page
                 .overlay
-                .add_toast(adw::Toast::new(&i18n("Could not write the report"))),
+                .add_toast(toast::plain(&i18n("Could not write the report"))),
         }
     });
 }
@@ -1908,10 +1907,10 @@ fn wire_choice(page: &Rc<Page>) {
                         match bigame_core::fg::save_for_game(
                             &process, 1, 100, false, false, 1, true,
                         ) {
-                            Ok(()) => page2.overlay.add_toast(adw::Toast::new(&i18n(
+                            Ok(()) => page2.overlay.add_toast(toast::plain(&i18n(
                                 "lsfg-vk was turned off for this game",
                             ))),
-                            Err(e) => page2.overlay.add_toast(adw::Toast::new(&labelled(
+                            Err(e) => page2.overlay.add_toast(toast::plain(&labelled(
                                 &i18n("Could not turn lsfg-vk off"),
                                 &error_text(&e),
                             ))),
@@ -1970,10 +1969,10 @@ fn wire_choice(page: &Rc<Page>) {
             move |_| {
                 let process = page.target.process.clone();
                 match bigame_core::fg::save_for_game(&process, 1, 100, false, false, 1, true) {
-                    Ok(()) => page.overlay.add_toast(adw::Toast::new(&i18n(
-                        "lsfg-vk was turned off for this game",
-                    ))),
-                    Err(e) => page.overlay.add_toast(adw::Toast::new(&labelled(
+                    Ok(()) => page
+                        .overlay
+                        .add_toast(toast::plain(&i18n("lsfg-vk was turned off for this game"))),
+                    Err(e) => page.overlay.add_toast(toast::plain(&labelled(
                         &i18n("Could not turn lsfg-vk off"),
                         &error_text(&e),
                     ))),
@@ -2016,7 +2015,7 @@ fn wire_choice(page: &Rc<Page>) {
                         Ok(Err(e)) => labelled(&i18n("Nothing was changed"), &error_text(&e)),
                         Err(_) => i18n("Nothing was changed"),
                     };
-                    page.overlay.add_toast(adw::Toast::new(&text));
+                    page.overlay.add_toast(toast::plain(&text));
                     refresh(&page);
                 });
             });
@@ -2044,7 +2043,7 @@ fn wire_choice(page: &Rc<Page>) {
                         Ok(Err(e)) => labelled(&i18n("Nothing was changed"), &error_text(&e)),
                         Ok(Ok(_)) | Err(_) => i18n("Nothing was changed"),
                     };
-                    page.overlay.add_toast(adw::Toast::new(&text));
+                    page.overlay.add_toast(toast::plain(&text));
                     refresh(&page);
                 });
             },
@@ -2332,7 +2331,7 @@ fn change_version(page: &Rc<Page>, to: Option<bigame_core::graphics::optiscaler:
             Ok(Err(e)) => labelled(&i18n("Not updated"), &error_text(&e)),
             Err(_) => i18n("Not updated"),
         };
-        page.overlay.add_toast(adw::Toast::new(&text));
+        page.overlay.add_toast(toast::plain(&text));
         refresh(&page);
     });
 }
@@ -2454,7 +2453,7 @@ fn report_fsr4_upgrade(
         Ok(Err(e)) => labelled(&i18n("Nothing was changed"), &error_text(&e)),
         Err(_) => i18n("Nothing was changed"),
     };
-    overlay.add_toast(adw::Toast::new(&text));
+    overlay.add_toast(toast::plain(&text));
 }
 
 /// Files cannot change while the game runs (its DLLs are loaded, and a
@@ -2468,7 +2467,7 @@ async fn refuse_while_running(page: &Page, overlay: &adw::ToastOverlay) -> bool 
         .await
         .unwrap_or(true);
     if running {
-        overlay.add_toast(adw::Toast::new(&i18n(
+        overlay.add_toast(toast::plain(&i18n(
             "Close the game first: its files are in use, and a change takes effect at the next start",
         )));
         return true;
@@ -2499,7 +2498,7 @@ fn save_version_choice(page: &Page, change: impl Fn(&mut AiGraphicsConfig)) -> b
         }
         Err(e) => {
             tracing::warn!(error = %e, "could not save the AI Graphics version choice");
-            page.overlay.add_toast(adw::Toast::new(&labelled(
+            page.overlay.add_toast(toast::plain(&labelled(
                 &i18n("The choice was not saved"),
                 &error_text(&e),
             )));
@@ -2522,7 +2521,7 @@ fn save_settings(page: &Page) -> bool {
         }
         Err(e) => {
             tracing::warn!(error = %e, "could not save AI Graphics settings");
-            page.overlay.add_toast(adw::Toast::new(&labelled(
+            page.overlay.add_toast(toast::plain(&labelled(
                 &i18n("The choice was not saved"),
                 &error_text(&e),
             )));
@@ -2533,12 +2532,12 @@ fn save_settings(page: &Page) -> bool {
 
 /// Open AI Graphics for `target`. `mode` is the starting choice (from the
 /// profile wizard, or the game's saved settings).
-pub fn open(parent: &impl IsA<gtk4::Widget>, target: Target, mode: Option<Mode>) {
+pub fn open(parent: &impl IsA<gtk4::Widget>, target: Target, mode: Option<Mode>) -> adw::Dialog {
     open_with(parent, target, move |cfg| {
         if let Some(m) = mode {
             cfg.mode = m;
         }
-    });
+    })
 }
 
 /// Open AI Graphics for `target` with `change` made to its saved choice —
@@ -2547,8 +2546,8 @@ pub fn open_to_change(
     parent: &impl IsA<gtk4::Widget>,
     target: Target,
     change: impl FnOnce(&mut AiGraphicsConfig),
-) {
-    open_with(parent, target, change);
+) -> adw::Dialog {
+    open_with(parent, target, change)
 }
 
 #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
@@ -2556,7 +2555,7 @@ fn open_with(
     parent: &impl IsA<gtk4::Widget>,
     target: Target,
     change: impl FnOnce(&mut AiGraphicsConfig),
-) {
+) -> adw::Dialog {
     tracing::info!(target: "graphics", game = %target.process, "AI Graphics page opened");
     let mut cfg = match bigame_core::game_settings::load(&target.process) {
         Ok(s) => s.ai_graphics,
@@ -2746,7 +2745,7 @@ fn open_with(
         let page = page.clone();
         save.connect_clicked(move |_| {
             if save_settings(&page) {
-                page.overlay.add_toast(adw::Toast::new(&if page.apply.is_visible() {
+                page.overlay.add_toast(toast::plain(&if page.apply.is_visible() {
                     i18n("Choice saved for this game. Nothing is installed until you press Apply.")
                 } else {
                     i18n("Choice saved for this game")
@@ -2786,7 +2785,7 @@ fn open_with(
                     // Heroic closed. No game file.
                     if page.target.app_id.is_some() && bigame_core::steam::is_running() {
                         end(&page);
-                        overlay.add_toast(adw::Toast::new(&i18n(
+                        overlay.add_toast(toast::plain(&i18n(
                             "Close Steam first: it keeps its configuration in memory and would discard the launch option",
                         )));
                         return;
@@ -2876,7 +2875,7 @@ fn open_with(
                     Ok(Err(e)) => labelled(&i18n("Could not apply"), &error_text(&e)),
                     Err(_) => i18n("Could not apply"),
                 };
-                overlay.add_toast(adw::Toast::new(&text));
+                overlay.add_toast(toast::plain(&text));
                 refresh(&page);
             });
         });
@@ -2904,7 +2903,7 @@ fn open_with(
                     Ok(Err(e)) => labelled(&i18n("Could not repair"), &error_text(&e)),
                     Err(_) => i18n("Could not repair"),
                 };
-                overlay.add_toast(adw::Toast::new(&text));
+                overlay.add_toast(toast::plain(&text));
                 refresh(&page);
             });
         });
@@ -2935,7 +2934,7 @@ fn open_with(
                 if !installed {
                     if page.target.app_id.is_some() && bigame_core::steam::is_running() {
                         end(&page);
-                        overlay.add_toast(adw::Toast::new(&i18n(
+                        overlay.add_toast(toast::plain(&i18n(
                             "Close Steam first: it keeps its configuration in memory and would discard the change",
                         )));
                         return;
@@ -2954,7 +2953,7 @@ fn open_with(
                 let target = page.target.clone();
                 let result = gio::spawn_blocking(move || graphics::restore(&target)).await;
                 end(&page);
-                overlay.add_toast(adw::Toast::new(&restoration_text(result)));
+                overlay.add_toast(toast::plain(&restoration_text(result)));
                 refresh(&page);
             });
         });
@@ -3027,6 +3026,7 @@ fn open_with(
         });
     }
     dialog.present(Some(parent));
+    dialog
 }
 
 #[cfg(test)]

@@ -148,6 +148,15 @@ impl Notice {
         self.actions.set_visible(true);
     }
 
+    /// Remove every action once one was chosen. The focus goes to `next`,
+    /// the row the choice changed, rather than to whatever field follows.
+    pub fn resolve_actions(&self, next: &impl IsA<gtk4::Widget>) {
+        if self.actions.focus_child().is_some() {
+            next.grab_focus();
+        }
+        self.clear_actions();
+    }
+
     /// Remove every action.
     pub fn clear_actions(&self) {
         while let Some(child) = self.actions.first_child() {

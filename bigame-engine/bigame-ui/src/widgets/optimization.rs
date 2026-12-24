@@ -886,14 +886,15 @@ pub fn report_save(anchor: &impl IsA<gtk4::Widget>, report: &opt::SaveReport, do
                 "Launch options: close Steam first: it keeps them in memory and would overwrite the change.",
             )),
             Ok(G::Written(opts)) if !opts.is_empty() => {
-                note = Some(i18n("Steam launch options: %s").replace("%s", opts));
+                note = Some(i18n(
+                    "Profile saved. Written into this game's Steam launch options.",
+                ));
             }
             // Never one Gamescope inside another.
-            Ok(G::TheirGamescope(opts)) => {
-                note = Some(
-                    i18n("Steam launch options: %s. They already run a Gamescope of your own, so Big Game Mode's was not added.")
-                        .replace("%s", opts),
-                );
+            Ok(G::TheirGamescope(_)) => {
+                note = Some(i18n(
+                    "Profile saved. This game's Steam launch options already run a Gamescope of your own, so Big Game Mode's was not added.",
+                ));
             }
             Ok(_) => {}
             Err(e) => problems.push(crate::i18n::labelled(
@@ -1008,10 +1009,17 @@ pub fn offer_close_heroic(
         move || {
             let (a, job) = (a.clone(), job.clone());
             glib::spawn_future_local(async move {
+                // Heroic stays closed if Big Game Mode quits meanwhile.
+                let _busy = crate::app::Busy::hold();
+                let working = crate::widgets::toast::working(
+                    &a,
+                    &i18n("Closing %s and opening it again…").replace("%s", launcher.name()),
+                );
                 let done = gio::spawn_blocking(move || {
                     bigame_core::launchers::while_closed(launcher, job)
                 })
                 .await;
+                working.dismiss();
                 match done {
                     Ok(Ok(Ok(()))) => crate::widgets::toast::show(
                         &a,

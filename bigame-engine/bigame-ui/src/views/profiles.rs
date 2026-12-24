@@ -88,8 +88,8 @@ struct LibraryView {
     /// widget name is its index here, which the filter and the sort read
     /// (a sorted grid's positions are not the entries' order).
     entries: RefCell<Vec<game_card::Entry>>,
-    /// The cards' game information, in the same order.
-    badges: RefCell<Vec<game_card::Badges>>,
+    /// The cards, in the same order.
+    cards: RefCell<Vec<game_card::Card>>,
     /// The search and the filters.
     search: gtk4::SearchEntry,
     status_filter: adw::ToggleGroup,
@@ -112,17 +112,27 @@ struct LibraryView {
     others: adw::ExpanderRow,
     /// Rows added to `others`, removed before the next fill.
     other_rows: RefCell<Vec<adw::ActionRow>>,
-    /// The library on screen; a scan whose result equals it changes nothing.
-    /// The library on screen, with the games that have AI Graphics files.
-    shown: RefCell<Option<(bigame_core::library::Library, HashSet<String>)>>,
+    /// What is on screen; a scan whose result equals it changes nothing.
+    shown: RefCell<Option<Shown>>,
     /// Whether a scan is running, and whether one was asked for meanwhile.
     scanning: RefCell<(bool, bool)>,
+}
+
+/// What the cards are built from.
+#[derive(Clone, PartialEq, Default)]
+struct Shown {
+    library: bigame_core::library::Library,
+    /// The games that have AI Graphics files.
+    ai_installed: HashSet<String>,
+    /// Advanced mode: a card's button edits the game's profile. In simple
+    /// mode it plays the game.
+    advanced: bool,
 }
 
 impl LibraryView {
     /// The entry of a grid cell, by the index its card is named with.
     fn entry_of(&self, child: &gtk4::FlowBoxChild) -> Option<game_card::Entry> {
-        let i: usize = child.child()?.widget_name().parse().ok()?;
+        let i: usize = child.widget_name().parse().ok()?;
         self.entries.borrow().get(i).cloned()
     }
 
@@ -132,13 +142,20 @@ impl LibraryView {
         let snap = crate::game_info::snapshot();
         let settings = crate::settings::load();
         let now = bigame_core::unix_now();
-        for b in self.badges.borrow().iter() {
-            b.show(&snap, &settings, now);
+        for card in self.cards.borrow().iter() {
+            card.badges.show(&snap, &settings, now);
         }
         if self.sort.selected() > 0 {
             self.grid.invalidate_sort();
         }
         self.apply_filters();
+    }
+
+    /// Say on its card which game is open.
+    fn show_running(&self, running: Option<&bigame_core::running::GameIdentity>) {
+        for (entry, card) in self.entries.borrow().iter().zip(self.cards.borrow().iter()) {
+            card.show_running(running.is_some_and(|r| entry.is(r)));
+        }
     }
 
     /// Ask the sources about the library's games, when a pass may run.
@@ -473,7 +490,7 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         stack,
         grid,
         entries: RefCell::new(Vec::new()),
-        badges: RefCell::new(Vec::new()),
+        cards: RefCell::new(Vec::new()),
         search: search.clone(),
         status_filter: status_filter.clone(),
         source_filter: source_filter.clone(),
@@ -602,6 +619,16 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
             }
         });
         crate::game_info::load();
+    }
+    {
+        let weak = Rc::downgrade(&view);
+        crate::game_watch::subscribe(move |running| {
+            let Some(v) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            v.show_running(running);
+            glib::ControlFlow::Continue
+        });
     }
     // While the library is on screen in the window in front, ask again now
     // and then: each source is asked only once what it said has aged
@@ -1632,10 +1659,13 @@ fn refresh_library(view: &Rc<LibraryView>) {
     glib::spawn_future_local(async move {
         let (scanned, beyond) = gio::spawn_blocking(|| {
             (
-                (
-                    bigame_core::library::scan(),
-                    bigame_core::graphics::installed_processes(&bigame_core::graphics::state_dir()),
-                ),
+                Shown {
+                    library: bigame_core::library::scan(),
+                    ai_installed: bigame_core::graphics::installed_processes(
+                        &bigame_core::graphics::state_dir(),
+                    ),
+                    advanced: crate::settings::load().advanced_mode,
+                },
                 bigame_core::profiles::beyond_falcond_limit(&bigame_core::profiles::index()),
             )
         })
@@ -1644,7 +1674,7 @@ fn refresh_library(view: &Rc<LibraryView>) {
         view.show_limit(beyond);
         if view.shown.borrow().as_ref() != Some(&scanned) {
             *view.shown.borrow_mut() = Some(scanned.clone());
-            show_library(&view, &scanned.0, &scanned.1);
+            show_library(&view, &scanned);
         }
         view.refresh_btn.set_icon_name("view-refresh-symbolic");
         view.refresh_btn.set_sensitive(true);
@@ -1659,51 +1689,44 @@ fn refresh_library(view: &Rc<LibraryView>) {
     });
 }
 
-/// Put `library` on screen, in one pass, so the change is one frame.
-fn show_library(
-    view: &Rc<LibraryView>,
-    library: &bigame_core::library::Library,
-    ai_installed: &HashSet<String>,
-) {
+/// Put what was scanned on screen, in one pass, so the change is one frame.
+fn show_library(view: &Rc<LibraryView>, scanned: &Shown) {
+    let library = &scanned.library;
     while let Some(child) = view.grid.first_child() {
         view.grid.remove(&child);
     }
     let entries: Vec<game_card::Entry> = library
         .games
         .iter()
-        .map(|e| card_entry(e, ai_installed))
+        .map(|e| card_entry(e, &scanned.ai_installed))
         .collect();
     view.entries.borrow_mut().clone_from(&entries);
     view.set_sources(&entries);
-    let advanced = crate::settings::load().advanced_mode;
-    let mut badges = Vec::with_capacity(entries.len());
+    let mut cards = Vec::with_capacity(entries.len());
     for (index, entry) in entries.into_iter().enumerate() {
         let nav_activate = view.nav.clone();
         let nav_menu = view.nav.clone();
         // Weak: the cards belong to the view, and the view must not be kept
         // alive by its own cards.
         let library = Rc::downgrade(view);
-        // Simple mode: a card's button plays the game.
-        let play: Option<game_card::Play> = (!advanced && entry.launch.is_some()).then(|| {
-            let anchor = view.grid.clone().upcast::<gtk4::Widget>();
-            Rc::new(move |entry: &game_card::Entry| launch_game(entry, &anchor)) as game_card::Play
-        });
-        let (card, card_badges) = game_card::build(
+        let play: Option<game_card::Play> =
+            (!scanned.advanced && entry.launch.is_some()).then(|| {
+                let anchor = view.grid.clone().upcast::<gtk4::Widget>();
+                Rc::new(move |entry: &game_card::Entry| launch_game(entry, &anchor))
+                    as game_card::Play
+            });
+        let card = game_card::build(
             &entry,
             play,
             move |entry| open_profile(entry, &nav_activate),
             move |entry, anchor| show_card_menu(entry, anchor, &nav_menu, &library),
         );
-        card.set_widget_name(&index.to_string());
-        badges.push(card_badges);
-        view.grid.insert(&card, -1);
-        // The card is the focus stop, not the cell around it: one ring,
-        // one Tab per game.
-        if let Some(cell) = view.grid.last_child() {
-            cell.set_focusable(false);
-        }
+        card.cell.set_widget_name(&index.to_string());
+        view.grid.insert(&card.cell, -1);
+        cards.push(card);
     }
-    *view.badges.borrow_mut() = badges;
+    *view.cards.borrow_mut() = cards;
+    view.show_running(crate::game_watch::current().as_ref());
     view.show_game_info();
     view.request_game_info();
 
@@ -2160,6 +2183,7 @@ fn show_card_menu(
         let launch = gio::SimpleAction::new("launch", None);
         let entry = entry.clone();
         let anchor = anchor.clone();
+        launch.set_enabled(!crate::game_watch::current().is_some_and(|g| entry.is(&g)));
         launch.connect_activate(move |_, _| launch_game(&entry, &anchor));
         group.add_action(&launch);
     }
