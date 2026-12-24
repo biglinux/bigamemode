@@ -182,6 +182,9 @@ impl DetectedGame {
     /// What makes this game the same game as another: its Steam or Flatpak
     /// id, its install directory, the file that starts it — and, failing all
     /// of those, its title within one launcher.
+    ///
+    /// A menu entry's program is one game per command: `scummvm monkey1` and
+    /// `scummvm tentacle` are two.
     fn identities(&self) -> Vec<Identity> {
         let mut ids = Vec::new();
         match (self.source, &self.app_id) {
@@ -191,6 +194,9 @@ impl DetectedGame {
         }
         for path in self.install_path.iter().chain(&self.launch_file) {
             ids.push(Identity::Path(canonical(path)));
+        }
+        if let (Source::Native, Some(command)) = (self.source, &self.launch_command) {
+            ids.push(Identity::Command(command.clone()));
         }
         if ids.is_empty() {
             ids.push(Identity::Title(self.source, self.name.to_lowercase()));
@@ -205,6 +211,7 @@ enum Identity {
     Steam(String),
     Flatpak(String),
     Path(PathBuf),
+    Command(Vec<String>),
     Title(Source, String),
 }
 
@@ -494,7 +501,11 @@ fn dedup(games: Vec<DetectedGame>) -> Vec<DetectedGame> {
             tracing::debug!(game = %game.name, source = game.source.label(), "already listed by another launcher");
             continue;
         }
-        seen.extend(ids);
+        let by_command = ids.iter().any(|id| matches!(id, Identity::Command(_)));
+        seen.extend(
+            ids.into_iter()
+                .filter(|id| !by_command || !matches!(id, Identity::Path(_))),
+        );
         if let Some(root) = &game.install_path {
             roots.push(canonical(root));
         }
@@ -631,6 +642,36 @@ impl From<MenuGame> for DetectedGame {
     }
 }
 
+/// The tags a translated key of a desktop entry may carry for the messages'
+/// locale, the best first, as the Desktop Entry Specification orders them.
+fn message_locales() -> Vec<String> {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    locale_tags(&locale)
+}
+
+/// [`message_locales`] for `lang_COUNTRY.ENCODING@MODIFIER`.
+fn locale_tags(locale: &str) -> Vec<String> {
+    let (rest, modifier) = locale.split_once('@').unwrap_or((locale, ""));
+    let place = rest.split_once('.').map_or(rest, |(place, _)| place);
+    let lang = place.split_once('_').map_or(place, |(lang, _)| lang);
+    let mut tags = Vec::new();
+    for tag in [
+        format!("{place}@{modifier}"),
+        place.to_owned(),
+        format!("{lang}@{modifier}"),
+        lang.to_owned(),
+    ] {
+        if !tag.is_empty() && !tag.ends_with('@') && !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    }
+    tags
+}
+
 /// A menu entry, when the entry is a game.
 ///
 /// Reads only the `[Desktop Entry]` group (actions such as `SuperTuxKart`'s
@@ -641,10 +682,12 @@ impl From<MenuGame> for DetectedGame {
 /// is the launcher, and Steam's are found by their tree. A `flatpak run`
 /// entry is a game whose process is the Flatpak's own command; whether the
 /// Flatpak is installed is for [`menu_games_in`] to check. `location` is
-/// where the entry is, which `%k` stands for.
-fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
+/// where the entry is, which `%k` stands for, and `locales` the names a
+/// translated `Name` may go by ([`message_locales`]).
+fn menu_game_at(content: &str, location: Option<&Path>, locales: &[String]) -> Option<MenuGame> {
     let mut in_entry = false;
     let (mut exec, mut name, mut categories, mut icon) = (None, None, None, None);
+    let mut translated: Option<(usize, String)> = None;
     let (mut working_dir, mut in_terminal) = (None, false);
     let mut hidden = false;
     let mut application = false;
@@ -660,7 +703,17 @@ fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        match key.trim() {
+        let key = key.trim();
+        let rank = key
+            .strip_prefix("Name[")
+            .and_then(|tag| tag.strip_suffix(']'))
+            .and_then(|tag| locales.iter().position(|locale| locale == tag));
+        if let Some(rank) = rank
+            && translated.as_ref().is_none_or(|(best, _)| rank < *best)
+        {
+            translated = Some((rank, unescape_value(value.trim())));
+        }
+        match key {
             "Exec" => exec = Some(unescape_value(value.trim())),
             "Name" => name = Some(unescape_value(value.trim())),
             "Icon" => icon = Some(unescape_value(value.trim())).filter(|v| !v.is_empty()),
@@ -678,6 +731,7 @@ fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
     if !application || hidden {
         return None;
     }
+    let name = translated.map(|(_, name)| name).or(name);
     let categories = categories?;
     let categories: Vec<&str> = categories.split(';').map(str::trim).collect();
     if !categories.contains(&"Game") || categories.iter().any(|c| NOT_GAME_CATEGORIES.contains(c)) {
@@ -1041,6 +1095,7 @@ pub fn menu_games_in(
     path_dirs: &[PathBuf],
     installations: &[PathBuf],
 ) -> Vec<MenuGame> {
+    let locales = message_locales();
     let mut seen = HashSet::new();
     let mut games = Vec::new();
     for dir in applications {
@@ -1061,7 +1116,7 @@ pub fn menu_games_in(
             }
             let Some(mut game) = std::fs::read_to_string(&path)
                 .ok()
-                .and_then(|content| menu_game_at(&content, Some(&path)))
+                .and_then(|content| menu_game_at(&content, Some(&path), &locales))
             else {
                 continue;
             };
@@ -3012,7 +3067,7 @@ mod tests {
 
     /// [`menu_game_at`] for an entry read from nowhere in particular.
     fn menu_game(content: &str) -> Option<MenuGame> {
-        menu_game_at(content, None)
+        menu_game_at(content, None, &[])
     }
 
     const STK_DESKTOP: &str = "[Desktop Entry]\nName=SuperTuxKart\nName[pt_BR]=SuperTuxKart\nExec=supertuxkart\nIcon=supertuxkart\nType=Application\nCategories=Game;ArcadeGame;\nActions=SoftwareRender;\n\n[Desktop Action SoftwareRender]\nName=Software Render\nExec=SoftwareRender supertuxkart\n";
@@ -3054,6 +3109,52 @@ mod tests {
     }
 
     // ── Menu ─────────────────────────────────────────────────────────────
+
+    #[test]
+    fn a_menu_game_goes_by_its_translated_name() {
+        let entry = "[Desktop Entry]\nName[pt]=Minas PT\nName=Mines\nName[pt_BR]=Minas\nExec=gnome-mines\nType=Application\nCategories=Game;\n";
+        let named = |locale: &str| {
+            menu_game_at(entry, None, &locale_tags(locale))
+                .unwrap()
+                .name
+        };
+        assert_eq!(named("pt_BR.UTF-8"), "Minas");
+        assert_eq!(named("pt_PT.UTF-8"), "Minas PT");
+        assert_eq!(named("de_DE.UTF-8"), "Mines");
+        assert_eq!(named("C"), "Mines");
+        assert_eq!(named(""), "Mines");
+        assert_eq!(
+            locale_tags("sr_RS.UTF-8@latin"),
+            ["sr_RS@latin", "sr_RS", "sr@latin", "sr"]
+        );
+    }
+
+    #[test]
+    fn one_program_with_two_commands_is_two_games() {
+        let menu = |name: &str, argument: &str| DetectedGame {
+            launch_file: Some("/usr/bin/scummvm".into()),
+            launch_command: Some(vec!["scummvm".into(), argument.into()]),
+            ..game(Source::Native, name)
+        };
+        let lutris = DetectedGame {
+            launch_file: Some("/games/a/run".into()),
+            ..game(Source::Lutris, "A")
+        };
+        let same_as_lutris = DetectedGame {
+            launch_file: Some("/games/a/run".into()),
+            launch_command: Some(vec!["/games/a/run".into()]),
+            ..game(Source::Native, "A, from the menu")
+        };
+        let kept = dedup(vec![
+            lutris,
+            same_as_lutris,
+            menu("Monkey Island", "monkey1"),
+            menu("Tentacle", "tentacle"),
+            menu("Tentacle again", "tentacle"),
+        ]);
+        let names: Vec<&str> = kept.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["A", "Monkey Island", "Tentacle"]);
+    }
 
     #[test]
     fn a_menu_entry_in_the_game_category_is_a_game() {
@@ -4627,8 +4728,12 @@ runner: wine
             kmines.argv,
             ["kmines", "-qwindowtitle", "KMines", "--icon", "kmines"]
         );
-        let at =
-            menu_game_at(&entry("game --desktop=%k"), Some(Path::new("/a/k.desktop"))).unwrap();
+        let at = menu_game_at(
+            &entry("game --desktop=%k"),
+            Some(Path::new("/a/k.desktop")),
+            &[],
+        )
+        .unwrap();
         assert_eq!(at.argv, ["game", "--desktop=/a/k.desktop"]);
         // `\s` is a space in any string value, before Exec's own quoting.
         let spaced = menu_game(&entry("\"/opt/My\\sGame/run\" --x")).unwrap();
