@@ -35,7 +35,8 @@ fn config_dir() -> PathBuf {
     crate::paths::config_home()
 }
 
-/// Load video config from disk. Returns defaults on any error (missing file, parse fail).
+/// The launch settings kept, or the defaults: with no file, and with one that
+/// does not parse, which is set aside.
 #[must_use]
 pub fn load() -> VideoConfig {
     load_from(&config_path())
@@ -48,10 +49,7 @@ pub fn load() -> VideoConfig {
 /// threads races them and can write into the real user profile.
 #[must_use]
 pub fn load_from(path: &Path) -> VideoConfig {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| toml::from_str(&s).ok())
-        .unwrap_or_default()
+    crate::whole_file::read(path, |text| toml::from_str(text)).unwrap_or_default()
 }
 
 /// Change the launch settings from `was` to `now`: only the values that
@@ -82,20 +80,12 @@ pub fn change(was: &VideoConfig, now: &VideoConfig) -> Result<Option<anyhow::Err
 
 /// [`change`] in the file at `path`, without touching `environment.d`: the
 /// settings the file then holds.
-#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
 fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoConfig> {
     let mut file = match std::fs::read(path) {
-        Ok(bytes) => {
-            if let Some(table) = settings_table(&bytes) {
-                table
-            } else {
-                let aside = path.with_extension("toml.unusable");
-                std::fs::rename(path, &aside)
-                    .with_context(|| format!("keep {}", aside.display()))?;
-                tracing::warn!(kept = %aside.display(), "the launch settings do not parse; they start again");
-                toml::Table::new()
-            }
-        }
+        Ok(bytes) => settings_table(&bytes).unwrap_or_else(|e| {
+            crate::whole_file::set_aside(path, &format!("{e:#}"));
+            toml::Table::new()
+        }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
         Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
     };
@@ -108,12 +98,12 @@ fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoC
     file.try_into().context("read video config back")
 }
 
-/// What a settings file holds, unknown keys included; `None` when it does
+/// What a settings file holds, unknown keys included; an error when it does
 /// not read as launch settings.
-fn settings_table(bytes: &[u8]) -> Option<toml::Table> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    toml::from_str::<VideoConfig>(text).ok()?;
-    text.parse().ok()
+fn settings_table(bytes: &[u8]) -> Result<toml::Table> {
+    let text = std::str::from_utf8(bytes)?;
+    toml::from_str::<VideoConfig>(text)?;
+    Ok(text.parse()?)
 }
 
 /// Bring `file` to every value `now` has and `was` does not.
@@ -250,10 +240,10 @@ pub fn sync_session_env_with(
 /// every Vulkan program, and at any value it keeps the layer for games out
 /// of Steam's games ([`crate::vkbasalt_layer`]).
 ///
-/// What the login put there from an older `environment.d` cannot be unset
-/// (systemd 261, see [`session_change`]): it is held at `0` until the next
-/// login, which no longer reads it. Games then get vkBasalt through their
-/// own launch only.
+/// What the login put there from `environment.d` cannot be unset (systemd
+/// 261, see [`session_change`]) and is held at `0`: until the next login for
+/// a file Big Game Mode 3.0.0 wrote, in every session for one of the
+/// person's own. Games then get vkBasalt through their own launch only.
 fn keep_vkbasalt_out() -> Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     /// The login holds the switch: unsetting it again would only bring the
@@ -281,16 +271,33 @@ fn keep_vkbasalt_out() -> Result<()> {
     FROM_THE_LOGIN.store(true, Ordering::Relaxed);
     let off = format!("{switch}=0");
     change_manager_environment(&[], std::slice::from_ref(&off))?;
-    if now()?.as_deref() != Some("0") {
+    let held = now()?;
+    if held.as_deref() != Some("0") {
         anyhow::bail!(UserError::with(
             N_("the session environment did not change: missing %s, still set %s"),
-            [off, String::new()]
+            [off, format!("{switch}={}", held.unwrap_or_default())]
         ));
     }
+    let folder = config_dir().join("environment.d");
     tracing::warn!(
-        "the login put vkBasalt's switch in the session; it is held off until the next login"
+        file = ?file_setting(&folder, switch),
+        "the login puts vkBasalt's switch in the session, where it reaches every program; it is held off"
     );
     Ok(())
+}
+
+/// The file in the `environment.d` folder `folder` that sets `variable`.
+fn file_setting(folder: &Path, variable: &str) -> Option<PathBuf> {
+    let sets = |text: String| {
+        text.lines()
+            .any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == variable))
+    };
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "conf"))
+        .find(|path| std::fs::read_to_string(path).is_ok_and(sets))
 }
 
 /// What [`sync_session_env`] brings the running session to: `cfg`'s
@@ -729,6 +736,8 @@ mod tests {
 
         std::fs::write(&path, b"this is not toml {{{").unwrap();
         assert!(!load_from(&path).upscaling.gamescope_enabled);
+        let kept = path.with_file_name("video.toml.unusable");
+        assert_eq!(std::fs::read(kept).unwrap(), b"this is not toml {{{");
 
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
