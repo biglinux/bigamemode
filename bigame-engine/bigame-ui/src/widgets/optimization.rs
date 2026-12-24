@@ -28,7 +28,7 @@ use bigame_core::overview::State;
 use bigame_core::profiles::{Agreed, ChangedSince, Deleted, LinesLeftOut, ProfileExists, refusal};
 use bigame_core::video_config::VideoConfig;
 
-use crate::i18n::{error_text, i18n};
+use crate::i18n::{N_, error_text, i18n};
 use crate::widgets::launch;
 use crate::widgets::status::Chip;
 
@@ -65,6 +65,9 @@ pub struct Machine {
     pub lsfg_dll: bool,
     /// `mangohud` is on `PATH`.
     pub mangohud: bool,
+    /// The packages, not installed, that this system's repositories do not
+    /// carry: vkbasalt and lsfg-vk are in the AUR on some distributions.
+    pub not_in_repositories: Vec<&'static str>,
     /// How to install falcond (Turbo and the per-game performance profiles)
     /// here, when it is not installed.
     pub falcond_install: Option<bigame_core::health::Fix>,
@@ -79,6 +82,17 @@ impl Machine {
             Ok(general) => (general, None),
             Err(e) => (FalcondConfig::default(), Some(error_text(&e))),
         };
+        let lsfg = bigame_core::fg::layer_installed();
+        let not_in_repositories = [
+            ("vkbasalt", bigame_core::capabilities::vkbasalt_installed()),
+            ("lsfg-vk", lsfg),
+        ]
+        .into_iter()
+        .filter(|(package, installed)| {
+            !installed && !bigame_core::capabilities::in_repositories(package)
+        })
+        .map(|(package, _)| package)
+        .collect();
         Self {
             general,
             general_unread,
@@ -88,9 +102,10 @@ impl Machine {
             sched_installed: caps.installed,
             vcache: bigame_core::vcache::is_available(),
             gamescope: bigame_core::capabilities::which("gamescope").is_some(),
-            lsfg: bigame_core::fg::layer_installed(),
+            lsfg,
             lsfg_dll: bigame_core::fg::is_lossless_dll_ready(),
             mangohud: bigame_core::capabilities::which("mangohud").is_some(),
+            not_in_repositories,
             falcond_install: bigame_core::health::falcond_install(),
         }
     }
@@ -293,15 +308,16 @@ pub fn section(key: &str) -> adw::PreferencesGroup {
 /// it — in place of a control that could not work.
 #[must_use]
 pub fn missing_row(title: &str, what: &str, command: &str) -> adw::ActionRow {
+    to_run_row(&Chip::new(State::Missing), title, what, command)
+}
+
+/// A row whose `command` puts right what `chip` says.
+fn to_run_row(chip: &Chip, title: &str, what: &str, command: &str) -> adw::ActionRow {
     // Set after the build, as plain text: a command with `&&` is invalid
     // Pango markup, and construction applies `subtitle` before `use-markup`.
-    let row = adw::ActionRow::builder()
-        .subtitle_lines(4)
-        .use_markup(false)
-        .build();
+    let row = adw::ActionRow::builder().use_markup(false).build();
     row.set_title(title);
     row.set_subtitle(&format!("{what}\n→ {command}"));
-    let chip = Chip::new(State::Missing);
     row.add_suffix(chip.widget());
     let copy = gtk4::Button::builder()
         .icon_name("edit-copy-symbolic")
@@ -323,15 +339,28 @@ pub fn missing_row(title: &str, what: &str, command: &str) -> adw::ActionRow {
 /// instead, in words.
 #[must_use]
 pub fn missing_advice_row(title: &str, what: &str, advice: &str) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .subtitle_lines(6)
-        .use_markup(false)
-        .build();
+    let row = adw::ActionRow::builder().use_markup(false).build();
     row.set_title(title);
     row.set_subtitle(&format!("{what}\n→ {advice}"));
     let chip = Chip::new(State::Missing);
     row.add_suffix(chip.widget());
     row
+}
+
+/// Where to get a package this system's repositories do not carry.
+pub const NOT_IN_REPOSITORIES: &str = N_(
+    "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR",
+);
+
+/// [`missing_row`] for `package`: the command that installs it, or where to
+/// get it when no command does.
+#[must_use]
+pub fn missing_package_row(m: &Machine, title: &str, what: &str, package: &str) -> adw::ActionRow {
+    if m.not_in_repositories.contains(&package) {
+        missing_advice_row(title, what, &i18n(NOT_IN_REPOSITORIES))
+    } else {
+        missing_row(title, what, &format!("sudo pacman -S {package}"))
+    }
 }
 
 /// The row in place of falcond's settings when their file cannot be read:
@@ -341,7 +370,6 @@ pub fn unread_row(why: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(i18n("falcond's configuration could not be read"))
         .subtitle(why)
-        .subtitle_lines(4)
         .subtitle_selectable(true)
         .use_markup(false)
         .build();
@@ -356,7 +384,6 @@ pub fn unsupported_row(title: &str, why: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(title)
         .subtitle(why)
-        .subtitle_lines(4)
         .use_markup(false)
         .build();
     let chip = Chip::new(State::Unsupported);
@@ -389,11 +416,16 @@ pub fn scheduler_unavailable_row(m: &Machine) -> Option<adw::ActionRow> {
             &i18n("No sched-ext scheduler is installed. Game profiles can then ask for one."),
             "sudo pacman -S scx-scheds scx-tools",
         ),
-        Support::ServiceDown(_) => missing_row(
-            &title,
-            &i18n("scx_loader is installed but its service is not running."),
-            "sudo systemctl enable --now scx_loader",
-        ),
+        Support::ServiceDown(_) => {
+            let chip = Chip::new(State::NotDetected);
+            chip.say(State::NotDetected, &i18n("Not running"));
+            to_run_row(
+                &chip,
+                &title,
+                &i18n("scx_loader is installed but its service is not running."),
+                "sudo systemctl enable --now scx_loader",
+            )
+        }
     })
 }
 
@@ -441,6 +473,7 @@ impl Picker {
         // room.
         cap_subtitle(row.upcast_ref(), 34);
         keep_value_width(&row);
+        whole_choices(&row);
         let ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
         let me = Self {
             row,
@@ -542,6 +575,55 @@ pub fn keep_value_width(row: &adw::ComboRow) {
     row.connect_selected_notify(fit);
 }
 
+/// Show every choice of `row` whole in its list, where libadwaita cuts one
+/// at 20 characters.
+pub fn whole_choices(row: &adw::ComboRow) {
+    let factory = gtk4::SignalListItemFactory::new();
+    let row_ref = row.downgrade();
+    factory.connect_setup(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
+            return;
+        };
+        let label = gtk4::Label::builder()
+            .wrap(true)
+            .wrap_mode(gtk4::pango::WrapMode::WordChar)
+            .max_width_chars(48)
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        let check = gtk4::Image::from_icon_name("object-select-symbolic");
+        let (row, listed) = (row_ref.clone(), item.downgrade());
+        // A choice closes the list: which one is in use is read as it opens.
+        check.connect_map(move |check| {
+            let chosen = row
+                .upgrade()
+                .zip(listed.upgrade())
+                .is_some_and(|(row, item)| row.selected() == item.position());
+            check.set_opacity(if chosen { 1.0 } else { 0.0 });
+        });
+        let cell = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        cell.append(&label);
+        cell.append(&check);
+        item.set_child(Some(&cell));
+    });
+    factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
+            return;
+        };
+        let text = item
+            .item()
+            .and_downcast::<gtk4::StringObject>()
+            .map(|choice| choice.string())
+            .unwrap_or_default();
+        item.set_accessible_label(&text);
+        let label = item.child().and_then(|cell| cell.first_child());
+        if let Some(label) = label.and_downcast::<gtk4::Label>() {
+            label.set_label(&text);
+        }
+    });
+    row.set_list_factory(Some(&factory));
+}
+
 /// `scx_lavd`, or the kernel's own for `none`.
 #[must_use]
 pub fn scheduler_name(id: &str) -> String {
@@ -632,7 +714,7 @@ pub fn vcache_items(scope: Scope<'_>) -> Vec<(String, String)> {
 /// rather than disappearing.
 #[expect(clippy::too_many_lines, reason = "one summary row per setting")]
 #[must_use]
-pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
+pub fn summary(g: &GameOptimization, m: &Machine, native: bool) -> Vec<(String, String)> {
     use bigame_core::gamescope::Mode;
     let yes_no = |b: bool| if b { i18n("On") } else { i18n("Off") };
     let mut rows = vec![(i18n("Program"), g.profile.name.clone())];
@@ -720,12 +802,14 @@ pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
         Some(v) => yes_no(v),
         None => inherit_label(&yes_no(general)),
     };
-    rows.push((
-        "Wine FSR".to_owned(),
-        own_or_general(g.launch.wine_fsr, m.video.upscaling.wine_fsr_enabled),
-    ));
-    if let Some(mode) = g.launch.wine_fsr_mode {
-        rows.push((i18n("Wine FSR quality"), launch::wine_fsr_mode_name(mode)));
+    if !native {
+        rows.push((
+            "Wine FSR".to_owned(),
+            own_or_general(g.launch.wine_fsr, m.video.upscaling.wine_fsr_enabled),
+        ));
+        if let Some(mode) = g.launch.wine_fsr_mode {
+            rows.push((i18n("Wine FSR quality"), launch::wine_fsr_mode_name(mode)));
+        }
     }
     if g.launch.fsr4_upgrade_off {
         rows.push((i18n("FSR 4 in place of the game's FSR 3.1"), i18n("Off")));

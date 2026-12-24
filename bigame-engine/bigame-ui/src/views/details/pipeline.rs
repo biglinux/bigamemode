@@ -158,7 +158,7 @@ impl Pipeline {
         );
         let vkbasalt = StatusRow::new(
             "vkBasalt",
-            &i18n("Post-processing filters (sharpening, colour) in Vulkan games"),
+            &i18n("Post-processing filters (sharpening, color) in Vulkan games"),
             "image-x-generic-symbolic",
         );
         let framegen = StatusRow::new(

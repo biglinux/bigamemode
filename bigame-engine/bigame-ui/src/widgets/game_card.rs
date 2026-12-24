@@ -393,7 +393,27 @@ where
     {
         let focus = gtk4::EventControllerFocus::new();
         let r_in = reveal.clone();
-        focus.connect_enter(move |_| r_in(true));
+        let card = cell.downgrade();
+        focus.connect_enter(move |_| {
+            r_in(true);
+            let Some(cell) = card.upgrade() else { return };
+            let keys = cell
+                .root()
+                .and_downcast::<gtk4::Window>()
+                .is_some_and(|w| w.gets_focus_visible());
+            // Not under the pointer: the button would move from its click.
+            if keys {
+                // After GTK has scrolled to the focused button alone.
+                glib::idle_add_local_once(move || {
+                    if let Some(view) = cell
+                        .ancestor(gtk4::Viewport::static_type())
+                        .and_downcast::<gtk4::Viewport>()
+                    {
+                        view.scroll_to(&cell, None);
+                    }
+                });
+            }
+        });
         focus.connect_leave(move |_| reveal(false));
         cell.add_controller(focus);
     }

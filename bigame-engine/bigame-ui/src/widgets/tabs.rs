@@ -15,7 +15,13 @@ use libadwaita as adw;
 pub struct Tabs {
     root: gtk4::Box,
     stack: adw::ViewStack,
+    switcher: adw::InlineViewSwitcher,
+    /// Icons alone, where a tab's name would be cut.
+    narrow: adw::Breakpoint,
 }
+
+/// Room at each end of the row of tabs, as the page's cards have.
+const MARGIN: i32 = 18;
 
 impl Tabs {
     /// No tabs yet.
@@ -37,8 +43,8 @@ impl Tabs {
             .maximum_size(1280)
             .tightening_threshold(1280)
             .margin_top(12)
-            .margin_start(18)
-            .margin_end(18)
+            .margin_start(MARGIN)
+            .margin_end(MARGIN)
             .child(&switcher)
             .build();
         let scroll = gtk4::ScrolledWindow::builder()
@@ -47,10 +53,34 @@ impl Tabs {
             .propagate_natural_height(true)
             .child(&clamp)
             .build();
+        let bin = adw::BreakpointBin::builder()
+            .width_request(300)
+            .height_request(34)
+            .child(&scroll)
+            .build();
+        let narrow = adw::Breakpoint::new(at_most(0));
+        narrow.add_setter(
+            &switcher,
+            "display-mode",
+            Some(&adw::InlineViewSwitcherDisplayMode::Icons.to_value()),
+        );
+        bin.add_breakpoint(narrow.clone());
         let root = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        root.append(&scroll);
+        root.append(&bin);
         root.append(&stack);
-        Self { root, stack }
+        let (weak_switcher, weak_narrow) = (switcher.downgrade(), narrow.downgrade());
+        bin.connect_map(move |_| {
+            if let (Some(switcher), Some(narrow)) = (weak_switcher.upgrade(), weak_narrow.upgrade())
+            {
+                fit(&switcher, &narrow);
+            }
+        });
+        Self {
+            root,
+            stack,
+            switcher,
+            narrow,
+        }
     }
 
     /// The page, to put in the window.
@@ -93,6 +123,7 @@ impl Tabs {
         };
         let was_current = self.current() == name;
         self.stack.page(&child).set_visible(shown);
+        fit(&self.switcher, &self.narrow);
         if !shown && was_current {
             self.show_first();
         }
@@ -118,6 +149,24 @@ impl Tabs {
             }
         });
     }
+}
+
+/// Set `narrow` to hold below the width at which every tab of `switcher`
+/// shows its whole name.
+fn fit(switcher: &adw::InlineViewSwitcher, narrow: &adw::Breakpoint) {
+    let shown = switcher.display_mode();
+    switcher.set_display_mode(adw::InlineViewSwitcherDisplayMode::Both);
+    let (_, whole, ..) = switcher.measure(gtk4::Orientation::Horizontal, -1);
+    switcher.set_display_mode(shown);
+    narrow.set_condition(Some(&at_most(whole + 2 * MARGIN - 1)));
+}
+
+fn at_most(width: i32) -> adw::BreakpointCondition {
+    adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        f64::from(width),
+        adw::LengthUnit::Px,
+    )
 }
 
 /// A tab's content that is rebuilt: put the new one in with [`fill`].

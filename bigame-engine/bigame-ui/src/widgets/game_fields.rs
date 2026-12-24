@@ -34,8 +34,8 @@ use crate::widgets::launch::{self, INHERIT};
 use crate::widgets::notice::{self, Kind, Notice};
 use crate::widgets::number_row::NumberRow;
 use crate::widgets::optimization::{
-    Game, Machine, Picker, Reach, Scope, missing_row, mode_items, scheduler_items,
-    scheduler_summary, scheduler_unavailable_row, vcache_items, vcache_name,
+    Game, Machine, Picker, Reach, Scope, missing_package_row, missing_row, mode_items,
+    scheduler_items, scheduler_summary, scheduler_unavailable_row, vcache_items, vcache_name,
     vcache_unsupported_row, where_tuning_is,
 };
 use crate::widgets::resolution::{self, SizePicker};
@@ -92,14 +92,23 @@ fn tri_of(id: &str) -> Option<bool> {
     }
 }
 
+/// A Linux build started by its own launcher, which Wine FSR in the session
+/// environment does not reach either.
+const NOTHING_REACHES: &str = crate::i18n::N_(
+    "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode.",
+);
+
 /// The row that says a game's launch settings cannot reach it.
-fn no_reach_row() -> adw::ActionRow {
+fn no_reach_row(native: bool) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(i18n("Not for this game"))
-        .subtitle(i18n(
-            "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts.",
-        ))
-        .subtitle_lines(4)
+        .subtitle(if native {
+            i18n(NOTHING_REACHES)
+        } else {
+            i18n(
+                "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts.",
+            )
+        })
         .use_markup(false)
         .build();
     row.add_prefix(&gtk4::Image::from_icon_name("dialog-information-symbolic"));
@@ -548,7 +557,7 @@ impl GamescopeFields {
             };
         }
         if game.reach == Reach::Nothing {
-            group.add(&no_reach_row());
+            group.add(&no_reach_row(game.native));
             return Self {
                 group,
                 available: false,
@@ -580,11 +589,9 @@ impl GamescopeFields {
         );
         mode.row
             .add_prefix(&gtk4::Image::from_icon_name("video-display-symbolic"));
-        mode.row.set_subtitle_lines(4);
         group.add(&mode.row);
 
         let filter = launch::filter_picker(true, own.filter);
-        filter.row.set_subtitle_lines(4);
         group.add(&filter.row);
 
         let mut sharpness_items = vec![(INHERIT.to_owned(), i18n("General configuration"))];
@@ -596,7 +603,6 @@ impl GamescopeFields {
             &own.sharpness
                 .map_or_else(|| INHERIT.to_owned(), |s| s.to_string()),
         );
-        sharpness.row.set_subtitle_lines(4);
         group.add(&sharpness.row);
 
         let general_label = i18n("General configuration");
@@ -608,7 +614,6 @@ impl GamescopeFields {
             own.render,
         );
         render.with_main_screen(false);
-        render.row.set_subtitle_lines(4);
         group.add(&render.row);
         let output = SizePicker::inheriting(
             &i18n("Output size"),
@@ -618,7 +623,6 @@ impl GamescopeFields {
             own.output,
         );
         output.with_main_screen(true);
-        output.row.set_subtitle_lines(4);
         group.add(&output.row);
 
         // Only a game has a frame limit: Tuning has none for every game.
@@ -637,7 +641,6 @@ impl GamescopeFields {
             &limits,
             &own.frame_limit.to_string(),
         );
-        frame.row.set_subtitle_lines(4);
         frame
             .row
             .add_prefix(&gtk4::Image::from_icon_name("speedometer-symbolic"));
@@ -889,7 +892,7 @@ impl ImageQualityFields {
         let heroic_flatpak = game.reach.heroic_flatpak();
 
         if game.reach == Reach::Nothing {
-            group.add(&no_reach_row());
+            group.add(&no_reach_row(game.native));
         } else {
             // Both on for this game — as a profile from before the question
             // could leave it — is named with the two ways out.
@@ -926,10 +929,8 @@ impl ImageQualityFields {
             let wine = Picker::new("Wine FSR", "", &tri_items(), tri_id(own.wine_fsr));
             wine.row
                 .add_prefix(&gtk4::Image::from_icon_name("zoom-in-symbolic"));
-            wine.row.set_subtitle_lines(4);
             group.add(&wine.row);
             let quality = launch::wine_fsr_mode_picker(true, own.wine_fsr_mode);
-            quality.row.set_subtitle_lines(4);
             group.add(&quality.row);
             wine.row.set_visible(!game.native);
             quality.row.set_visible(!game.native);
@@ -955,7 +956,6 @@ impl ImageQualityFields {
                 let vkb = Picker::new("vkBasalt", "", &tri_items(), tri_id(own.vkbasalt));
                 vkb.row
                     .add_prefix(&gtk4::Image::from_icon_name("image-x-generic-symbolic"));
-                vkb.row.set_subtitle_lines(if heroic { 7 } else { 4 });
                 group.add(&vkb.row);
                 // The look is vkBasalt's own file, the same for every game.
                 let look = adw::ActionRow::builder()
@@ -972,12 +972,13 @@ impl ImageQualityFields {
                 live.follow(&vkb, |id, l, _| l.vkbasalt = tri_of(id));
                 Some(vkb)
             } else {
-                group.add(&missing_row(
+                group.add(&missing_package_row(
+                    m,
                     "vkBasalt",
                     &i18n(
-                        "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games.",
+                        "Not installed. Visual filters (sharpening, color) for Vulkan and Proton games.",
                     ),
-                    "sudo pacman -S vkbasalt",
+                    "vkbasalt",
                 ));
                 None
             };
@@ -999,7 +1000,6 @@ impl ImageQualityFields {
                 );
                 fsr4.row
                     .add_prefix(&gtk4::Image::from_icon_name("zoom-fit-best-symbolic"));
-                fsr4.row.set_subtitle_lines(4);
                 group.add(&fsr4.row);
                 live.follow(&fsr4, |id, l, _| l.fsr4_upgrade_off = id == "off");
                 let l = Rc::downgrade(live);
@@ -1084,7 +1084,7 @@ impl ImageQualityFields {
                             .as_deref(),
                     ));
                     if let Some(row) = &vkbasalt_row {
-                        let mut what = i18n("Visual filters (sharpening, colour) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off.");
+                        let mut what = i18n("Visual filters (sharpening, color) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off.");
                         if heroic {
                             what.push('\n');
                             what.push_str(&i18n(
@@ -1223,10 +1223,11 @@ impl FrameGenFields {
     ) -> Self {
         let group = group_in(into);
         if !m.lsfg {
-            group.add(&missing_row(
+            group.add(&missing_package_row(
+                m,
                 "lsfg-vk",
                 &i18n("Not installed. Generates extra frames between rendered ones (Lossless Scaling's method, as a Vulkan layer). It needs your own Lossless.dll."),
-                "sudo pacman -S lsfg-vk",
+                "lsfg-vk",
             ));
             return Self { group, rows: None };
         }
@@ -1335,7 +1336,7 @@ impl FrameGenFields {
                     note.set(
                         Kind::Conflict,
                         &i18n("OptiScaler and lsfg-vk both generate frames in this game"),
-                        &i18n("Two frame generators at once cause artefacts, added latency and unpredictable behaviour. Keep one."),
+                        &i18n("Two frame generators at once cause artifacts, added latency and unpredictable behavior. Keep one."),
                     );
                     {
                         let (on, asking) = (on.clone(), Rc::clone(&asking));
@@ -1654,6 +1655,7 @@ impl GameFields {
             Reach::Unknown => i18n(
                 "For this game when Big Game Mode starts it, and in its Steam launch options or its settings in Heroic when one of them starts it (written when you save, with that launcher closed).",
             ),
+            Reach::Nothing if game.native => i18n(NOTHING_REACHES),
             Reach::Nothing => i18n(
                 "Started through its own launcher, this game gets Tuning's Wine FSR from the session environment; Tuning's vkBasalt reaches only the games Steam or Big Game Mode starts.",
             ),
@@ -1672,6 +1674,10 @@ impl GameFields {
                 if matches!(game.reach, Reach::Heroic { .. }) {
                     i18n(
                         "What is left on “General configuration” keeps Heroic's own settings for this game.",
+                    )
+                } else if game.native {
+                    i18n(
+                        "What is left on “General configuration” follows Tuning: vkBasalt in the games Steam or Big Game Mode starts.",
                     )
                 } else {
                     i18n(
