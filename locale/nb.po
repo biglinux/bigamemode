@@ -828,9 +828,9 @@ msgstr "AI-grafikk er per spill"
 msgid "AI Graphics makes one change at a time to a game, and Restore from Profiles works as it does on the AI Graphics page"
 msgstr "AI-grafikk gjør én endring om gangen i et spill, og Gjenopprett under Profiler virker som på AI-grafikk-siden"
 
-#: bigame-engine/bigame-ui/src/views/profile_wizard.rs:401
-msgid "AI Graphics needs the game's install folder, and no installed game runs as this program"
-msgstr "AI-grafikk trenger spillets installasjonsmappe, og ingen installerte spill kjører som dette programmet"
+#: bigame-engine/bigame-ui/src/views/profile_wizard.rs
+msgid "AI Graphics needs the game's install folder, and none is known for this program"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:79
 msgid "AI Graphics' Recommended installs only what was verified; frame generation is an experimental choice"
@@ -1048,6 +1048,10 @@ msgstr "Et valgfritt tillegg til spillets egen FSR, fra et eksternt prosjekt. Ik
 msgid "An upscaler renders the game at a lower resolution and rebuilds a sharp image at the display's, for a higher frame rate. The quality preset stays the one chosen in the game's own menu. Nothing is installed until you press Apply."
 msgstr "En oppskalerer rendrer spillet i lavere oppløsning og gjenskaper et skarpt bilde i skjermens oppløsning, for høyere bildefrekvens. Kvalitetsforhåndsinnstillingen forblir den som er valgt i spillets egen meny. Ingenting installeres før du trykker Bruk."
 
+#: bigame-engine/bigame-ui/src/views/settings.rs
+msgid "Another change or a measurement is under way. Try again once it ends."
+msgstr ""
+
 #: bigame-engine/bigame-core/src/processes.rs:92
 msgid "Another game or a game launcher."
 msgstr "Et annet spill eller en spillstarter."
@@ -1093,6 +1097,10 @@ msgstr "Enhver kompatibilitet"
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:518
 msgid "Appearance"
 msgstr "Utseende"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Application menu"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1092
 msgid "Applied"
@@ -1559,6 +1567,10 @@ msgstr "Endre DNS"
 msgid "Change GPU performance settings"
 msgstr "Endre GPU-ytelsesinnstillinger"
 
+#: bigame-engine/bigame-ui/src/widgets/tutorial.rs
+msgid "Change only what this game needs."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:224
 msgid "Change only what this game needs. Options left on “General configuration” follow Tuning."
 msgstr "Endre bare det dette spillet trenger. Valg som står på «Generell konfigurasjon», følger Justering."
@@ -1971,6 +1983,14 @@ msgstr "Kunne ikke gi den tilbake"
 msgid "Could not install the missing packages"
 msgstr "Kunne ikke installere de manglende pakkene"
 
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Could not leave them out of %s"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/crash_notice.rs
+msgid "Could not open %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/settings.rs:139
 msgid "Could not read falcond's service"
 msgstr "Kunne ikke lese falconds tjeneste"
@@ -2335,9 +2355,9 @@ msgstr "Hvert element er Aktiv, Venter på et spill, Konfigurert, Ikke oppdaget,
 msgid "Each item of performance and of the video pipeline as Active, Configured, Not detected, Off, Missing dependency or Not supported, with the evidence (advanced mode)."
 msgstr "Hvert element i ytelsen og i videokjeden som Aktiv, Konfigurert, Ikke oppdaget, Av, Manglende avhengighet eller Støttes ikke, med bevisene (avansert modus)."
 
-#: bigame-engine/bigame-ui/src/widgets/tutorial.rs:584
-msgid "Each new Turbo report replaces this one; Home shows its summary under Now."
-msgstr "Hver nye Turbo-rapport erstatter denne; Hjem viser sammendraget under Nå."
+#: bigame-engine/bigame-ui/src/widgets/tutorial.rs
+msgid "Each new Turbo report replaces this one."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/welcome.rs:124
 msgid "Each optimization says whether it is active, waiting, off, missing or not supported, how that is known, and how to fix it."
@@ -2374,10 +2394,10 @@ msgstr "Koder eller omkoder media."
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:111
 msgid ""
 "Enter the exact name of the executable you want to trigger this profile.\n"
-"Examples: minecraft, dota2, steam"
+"Examples: minecraft, dota2"
 msgstr ""
 "Skriv inn det nøyaktige navnet på den kjørbare filen som skal utløse denne profilen.\n"
-"Eksempler: minecraft, dota2, steam"
+"Eksempler: minecraft, dota2"
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1607
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1616
@@ -2629,6 +2649,10 @@ msgstr "Filtrer og søk"
 msgid "Find the game: search by name, or filter by launcher and by whether it has a profile."
 msgstr "Finn spillet: søk etter navn, eller filtrer etter spillstarter og etter om det har en profil."
 
+#: bigame-engine/bigame-ui/src/widgets/tutorial.rs
+msgid "Find the game: search by name."
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:73
 msgid "First, do no harm: nothing Big Game Mode offers costs frames without saying so, it stays out of the way while a game runs, and a simple mode shows only what anyone needs."
 msgstr "Først, ikke gjør skade: ingenting Big Game Mode tilbyr koster bilder uten å si fra, det holder seg unna mens et spill kjører, og en enkel modus viser bare det alle trenger."
@@ -2667,6 +2691,10 @@ msgstr "Følger Justering"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:54
 msgid "Follows Tuning: %s"
 msgstr "Følger Justering: %s"
+
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "For Windows games: this one is a Linux build"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:570
 msgid "For a Steam game the choice is written into Steam's launch options, with Steam closed; Steam started before the change keeps the old options."
@@ -3161,10 +3189,6 @@ msgstr "HOME er ikke satt"
 msgid "Hand back"
 msgstr "Gi tilbake"
 
-#: bigame-engine/bigame-ui/src/widgets/tutorial.rs:547
-msgid "Hand falcond back"
-msgstr "Gi falcond tilbake"
-
 #: bigame-engine/bigame-ui/src/views/settings.rs:145
 msgid "Handed back on %s: falcond is as it was before Big Game Mode"
 msgstr "Gitt tilbake %s: falcond er slik den var før Big Game Mode"
@@ -3418,10 +3442,6 @@ msgstr "Installer et spill via Steam, Lutris, Heroic eller programmenyen, og sø
 #: bigame-engine/bigame-ui/src/app.rs:618
 msgid "Install missing packages"
 msgstr "Installer manglende pakker"
-
-#: bigame-engine/bigame-ui/src/app.rs:629
-msgid "Install missing packages with your package manager"
-msgstr "Installer manglende pakker med pakkebehandleren din"
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:336
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:336
@@ -4221,6 +4241,10 @@ msgstr "Ingen endring"
 msgid "No connection carries the default route: this computer is offline"
 msgstr "Ingen tilkobling har standardruten: denne datamaskinen er frakoblet"
 
+#: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs
+msgid "No count has been read yet."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1566
 msgid "No cpufreq driver reports a governor"
 msgstr "Ingen cpufreq-driver rapporterer en governor"
@@ -4232,6 +4256,10 @@ msgstr "Ingen standardrute — denne maskinen er frakoblet"
 #: data/com.biglinux.BiGameMode.metainfo.xml:119
 msgid "No extra repository needed: falcond, lsfg-vk, sched-ext, Gamescope, MangoHud and vkBasalt are optional, and what needs one says so and how to install it"
 msgstr "Ingen ekstra pakkebrønn trengs: falcond, lsfg-vk, sched-ext, Gamescope, MangoHud og vkBasalt er valgfrie, og det som trenger en av dem, sier fra og forteller hvordan den installeres"
+
+#: bigame-engine/bigame-ui/src/widgets/game_card.rs
+msgid "No game executable was found, so a profile made for it may not match the running game."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_card.rs:458
 msgid "No game executable was found, so this profile may not match the running game."
@@ -4271,6 +4299,10 @@ msgstr "Ingen genererte bilder fra OptiScaler. Spillets egen bildegenerering, hv
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:589
 msgid "No help available for this view."
 msgstr "Ingen hjelp tilgjengelig for denne visningen."
+
+#: bigame-engine/bigame-ui/src/views/settings.rs
+msgid "No installed game matches: %s"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/problems.rs
 msgid "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used."
@@ -4439,6 +4471,10 @@ msgstr "Ikke oppført"
 #: bigame-engine/bigame-ui/src/views/settings.rs:149
 msgid "Not managed: Big Game Mode has not changed falcond's service"
 msgstr "Ikke styrt: Big Game Mode har ikke endret falconds tjeneste"
+
+#: bigame-engine/bigame-ui/src/views/telemetry.rs
+msgid "Not measured"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1198
 msgid "Not needed for the upscaling above. A neural pass over the game's own FSR output, through DLSS-NR-on-AMD — an external project Big Game Mode does not distribute, install or remove. Experimental: documented for Windows, not established under Proton."
@@ -5083,6 +5119,10 @@ msgstr "Optimaliserer %s"
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:423
 msgid "Options that call a program this system does not have, so the game will not start, or a program without %command%, which then does nothing."
 msgstr "Valg som kaller et program dette systemet ikke har, så spillet ikke starter, eller et program uten %command%, som da ikke gjør noe."
+
+#: bigame-engine/bigame-ui/src/app.rs
+msgid "Or switch off, in Optimization → Tuning, the setting that needs it."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/scheduler_info.rs:51
 msgid "Organizes tasks into strict priority layers. High-priority tasks are guaranteed to run before lower-priority ones, giving you absolute control over system priority."
@@ -5797,11 +5837,6 @@ msgstr "Resizable BAR"
 msgid "Resolved: %s is the only upscaler"
 msgstr "Løst: %s er den eneste oppskalereren"
 
-#: bigame-engine/bigame-ui/src/app.rs:619
-#: bigame-engine/bigame-ui/src/app.rs:630
-msgid "Restart Big Game Mode"
-msgstr "Start Big Game Mode på nytt"
-
 #: bigame-engine/bigame-ui/src/window.rs:408
 msgid "Restore"
 msgstr "Gjenopprett"
@@ -6131,10 +6166,6 @@ msgstr "Server"
 msgid "Service"
 msgstr "Tjeneste"
 
-#: bigame-engine/bigame-ui/src/widgets/error_indicator.rs:36
-msgid "Service Issues Detected"
-msgstr "Tjenesteproblemer oppdaget"
-
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Set by hand"
 msgstr ""
@@ -6146,6 +6177,10 @@ msgstr "Angi stien i raden ovenfor: én fil for alle spill, lagret med en gang."
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:385
 msgid "Set now"
 msgstr "Satt nå"
+
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "Set up from the game's own card, in Games"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:512
 #: bigame-engine/bigame-ui/src/window.rs:169
@@ -6718,6 +6753,10 @@ msgstr "Spillet får denne profilen først når den er lagret. Uten lagring star
 msgid "The game has no DLSS, FSR or XeSS — neither as a DLL in its folder nor built into its executable. OptiScaler needs one of them to take over, so AI Graphics cannot upscale this game. Gamescope's or Wine's FSR 1 still scales the finished image from outside it."
 msgstr "Spillet har ingen DLSS, FSR eller XeSS — verken som DLL i mappen eller innebygd i den kjørbare filen. OptiScaler trenger en av dem for å overta, så AI-grafikk kan ikke oppskalere dette spillet. Gamescopes eller Wines FSR 1 skalerer fortsatt det ferdige bildet utenfra."
 
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "The game has other launch options since then: they were kept"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:258
 msgid "The game ran better with Turbo. Worth keeping on."
 msgstr "Spillet gikk bedre med Turbo. Det er verdt å la det stå på."
@@ -6725,6 +6764,10 @@ msgstr "Spillet gikk bedre med Turbo. Det er verdt å la det stå på."
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:257
 msgid "The game ran worse with Turbo. Leave it off for this game."
 msgstr "Spillet gikk dårligere med Turbo. La det være av for dette spillet."
+
+#: bigame-engine/bigame-core/src/benchmark/measure.rs
+msgid "The game rendered too few frames to measure: it may have closed, or not started through MangoHud. Install mangohud (and lib32-mangohud for a 32-bit game) or give the game more seconds to reach the scene, then measure again."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:227
 msgid "The game renders at the screen's size divided by %s."
@@ -6973,6 +7016,10 @@ msgstr "Registreringen av hva som ble installert, kan ikke leses"
 msgid "The release Big Game Mode was tested with, checked against the SHA-256 it records. The default."
 msgstr "Utgivelsen Big Game Mode ble testet med, kontrollert mot SHA-256-en den registrerer. Standard."
 
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "The render size takes effect once an output size is chosen, here or in Tuning."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/settings.rs:267
 msgid "The resolvers the DNS comparison in Optimization measures"
 msgstr "Resolverne som DNS-sammenligningen under Optimalisering måler"
@@ -7171,9 +7218,9 @@ msgstr "Gjennomstrømning for lange satsvise jobber, ikke for spill. Oppført fo
 msgid "Timeout"
 msgstr "Tidsavbrudd"
 
-#: bigame-engine/bigame-ui/src/widgets/welcome.rs:203
-msgid "Tip: choose a preset, switch Turbo on and start a game; Home shows what it got. The (i) button at the top explains the page you are on."
-msgstr "Tips: velg en forhåndsinnstilling, slå Turbo på og start et spill; Hjem viser hva det fikk. (i)-knappen øverst forklarer siden du er på."
+#: bigame-engine/bigame-ui/src/widgets/welcome.rs
+msgid "Tip: choose a preset, switch Turbo on and start a game; Home shows what it got. Help & Tutorial, at the top, explains the page you are on."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:391
 msgid "To put them back: Games → the game → its launch settings."
@@ -7182,11 +7229,6 @@ msgstr "For å sette dem tilbake: Spill → spillet → oppstartsinnstillingene.
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:354
 msgid "Too few reports for ProtonDB to rate it."
 msgstr "For få rapporter til at ProtonDB kan vurdere det."
-
-#: bigame-engine/bigame-ui/src/app.rs:617
-#: bigame-engine/bigame-ui/src/app.rs:628
-msgid "Troubleshooting"
-msgstr "Feilsøking"
 
 #: bigame-engine/bigame-ui/src/widgets/booster_button.rs:79
 msgid "Try again"
@@ -7206,6 +7248,10 @@ msgstr "Justering"
 #: bigame-engine/bigame-ui/src/widgets/welcome.rs:117
 msgid "Tuning holds what every game gets: Gamescope, Wine FSR, vkBasalt, lsfg-vk and MangoHud. Two technologies that collide are never left on together without asking you."
 msgstr "Justering inneholder det hvert spill får: Gamescope, Wine FSR, vkBasalt, lsfg-vk og MangoHud. To teknologier som kolliderer, blir aldri stående på sammen uten at du blir spurt."
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Tuning is on the Optimization page once “Show advanced options” is on in Settings."
+msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:425
 msgid "Tuning → CPU scheduler → None"
@@ -7427,6 +7473,10 @@ msgstr "Ikke tilgjengelig her — valgfritt, ingenting er galt"
 #: bigame-engine/bigame-core/src/optimization.rs:85
 msgid "Unchanged"
 msgstr "Uendret"
+
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "Undo"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Undo the DNS change made since?"
@@ -7728,6 +7778,10 @@ msgstr "Det som står igjen på «Generell konfigurasjon», følger Justering �
 msgid "What is left on “General configuration” follows Tuning: Wine FSR from the session environment, vkBasalt in the games Steam or Big Game Mode starts."
 msgstr "Det som står igjen på «Generell konfigurasjon», følger Justering: Wine FSR fra øktmiljøet, vkBasalt i spillene Steam eller Big Game Mode starter."
 
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "What is left on “General configuration” keeps Heroic's own settings for this game."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:460
 msgid "What is really in force for the game, and how Big Game Mode knows it."
 msgstr "Hva som faktisk er i kraft for spillet, og hvordan Big Game Mode vet det."
@@ -7856,6 +7910,10 @@ msgstr "Hvor dette spillets innstillinger lagres. Ingenting her må endres for �
 msgid "Where to buy it"
 msgstr "Hvor du kjøper det"
 
+#: bigame-engine/bigame-ui/src/widgets/tutorial.rs
+msgid "Whether ProtonDB, Are We Anti-Cheat Yet? and Steam are asked about your games, and what of it the cards show."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:597
 msgid "Whether Turbo makes a game faster here"
 msgstr "Om Turbo gjør et spill raskere her"
@@ -7888,6 +7946,10 @@ msgstr "Mens et spill kjører, leser Big Game Mode ingenting i bakgrunnen, følg
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:205
 msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one coloured flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, grey is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
 msgstr "Mens et spill kjører: omslaget, spillstarteren, hvor lenge det har kjørt, hva ProtonDB og anti-cheat-listen sier om det, og ett farget flagg per funksjon (profil, planlegger, effekt, Gamescope, oppskalering, bildegenerering, MangoHud, vkBasalt, bildegrense). Grønt er i kraft, gult er konfigurert, men ikke sett i spillet, grått er av eller utilgjengelig. Opprett profil vises når spillet ikke har noen; Vis Turbo-rapporten åpner den under Arkiv."
+
+#: bigame-engine/bigame-ui/src/widgets/tutorial.rs
+msgid "While a game runs: what is in force for it, read as the page is shown."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:482
 msgid "Why"
@@ -9534,10 +9596,6 @@ msgstr "spillet kan laste DLL-ene sine fra en annen mappe enn den kjørbare file
 msgid "the game must ship AMD's FidelityFX API (FSR 3.1 or newer); it does not"
 msgstr "spillet må ha AMDs FidelityFX-API (FSR 3.1 eller nyere); det har det ikke"
 
-#: bigame-engine/bigame-core/src/benchmark/measure.rs:311
-msgid "the game rendered too few frames to measure: it may have closed, or not started through MangoHud"
-msgstr "spillet viste for få bilder til å måle: det kan ha blitt lukket, eller ikke startet gjennom MangoHud"
-
 #: bigame-engine/bigame-core/src/graphics/report.rs:532
 msgid "the game ships Direct3D 12 libraries (%s); it may also have a DX11 renderer"
 msgstr "spillet har Direct3D 12-biblioteker (%s); det kan også ha en DX11-renderer"
@@ -9934,9 +9992,9 @@ msgstr "variabel oppdateringsfrekvens er bedt om"
 msgid "vkBasalt configuration"
 msgstr "vkBasalt-konfigurasjon"
 
-#: bigame-engine/bigame-ui/src/widgets/launch.rs:256
-msgid "vkBasalt draws its effects over the finished image of every Vulkan game (and Proton games, through DXVK and VKD3D). It reads the file below."
-msgstr "vkBasalt tegner effektene sine over det ferdige bildet i hvert Vulkan-spill (og Proton-spill, via DXVK og VKD3D). Den leser filen nedenfor."
+#: bigame-engine/bigame-ui/src/widgets/launch.rs
+msgid "vkBasalt draws its effects over the finished image of a Vulkan game (and of a Proton game, through DXVK and VKD3D). Its look comes from one file for every game: ~/.config/vkBasalt/vkBasalt.conf."
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/rules.rs:507
 msgid "vkBasalt has to run in the game: loaded by Gamescope it sharpens Gamescope's already upscaled output a second time, and Gamescope takes it out of the game; Big Game Mode keeps it in the game"
