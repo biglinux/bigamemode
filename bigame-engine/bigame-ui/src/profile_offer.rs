@@ -316,8 +316,8 @@ async fn recommendation_for(process: &str) -> Option<(GameIdentity, Recommendati
 struct Created {
     /// falcond reports it active; if not, it will at the game's next start.
     active: bool,
-    /// Why the one it replaces is still there, if it is.
-    left: Option<anyhow::Error>,
+    /// Why those it replaces are still there, if any is.
+    left: Vec<anyhow::Error>,
 }
 
 fn save_and_verify(rec: &Recommendation, agreed: Agreed) -> anyhow::Result<Created> {
@@ -362,12 +362,12 @@ fn create_for(app: &adw::Application, process: &str) {
             },
         };
         let (title, body) = match outcome {
-            Saved::Done(Created { left: Some(e), .. }) => {
-                tracing::warn!(profile = %rec.name, error = %format!("{e:#}"), "the replaced profile is still there");
+            Saved::Done(Created { left, .. }) if !left.is_empty() => {
+                tracing::warn!(profile = %rec.name, errors = ?left, "the replaced profile is still there");
+                let left: Vec<String> = left.iter().map(crate::i18n::error_text).collect();
                 (
                     i18n("Profile created"),
-                    i18n("The old profile is still there: %s")
-                        .replace("%s", &crate::i18n::error_text(&e)),
+                    i18n("The old profile is still there: %s").replace("%s", &left.join("\n")),
                 )
             }
             Saved::Done(Created { active: true, .. }) => {
@@ -487,7 +487,7 @@ fn decision_row(
 }
 
 /// Bring the application's window to the front, hidden in the tray or not.
-fn show_window(app: &adw::Application) -> Option<gtk4::Window> {
+pub fn show_window(app: &adw::Application) -> Option<gtk4::Window> {
     let window = app
         .active_window()
         .or_else(|| app.windows().into_iter().next())?;

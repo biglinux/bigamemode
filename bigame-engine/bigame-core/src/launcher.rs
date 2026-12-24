@@ -144,7 +144,7 @@ impl LaunchPlan {
     #[must_use]
     pub fn for_process(command: &[String], process: &str) -> Option<Self> {
         let (program, args) = command.split_first()?;
-        let profile = crate::profiles::load(process).ok();
+        let profile = crate::profiles::for_process(process);
         let mode = profile
             .as_ref()
             .map_or(gamescope::Mode::Auto, |p| p.gamescope_mode);

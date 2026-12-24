@@ -4801,6 +4801,14 @@ msgid "Open Tuning"
 msgstr "Открыть «Тонкую настройку»"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again to see what it holds now; what you changed here is lost. Or save over it, and what changed in it is lost."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
 msgstr ""
 
@@ -5949,6 +5957,18 @@ msgstr "Сохранить и запустить"
 msgid "Save diagnostics"
 msgstr "Сохранить диагностику"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again, and the game has this profile once more."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save over it"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1105
 msgid "Save the profile first?"
 msgstr "Сначала сохранить профиль?"
@@ -6638,6 +6658,10 @@ msgstr "Файл, в котором Heroic хранит настройки эт�
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "Файл в том виде, в каком вы его оставили, или пример vkBasalt, если файла нет. Выбор этого варианта после стиля возвращает ваш файл."
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:53
 msgid "The first of each is discarded. More runs show smaller differences."
 msgstr "Первый запуск каждого вида не учитывается. Чем больше запусков, тем меньшие различия видны."
@@ -7091,6 +7115,18 @@ msgstr "Здесь измеряется, как быстро каждый рез
 msgid "This needs an AMD X3D processor (5800X3D, 7800X3D, 9800X3D…). Nothing to do: it is a hardware feature, not a fault."
 msgstr "Для этого нужен процессор AMD X3D (5800X3D, 7800X3D, 9800X3D…). Делать ничего не нужно: это аппаратная особенность, а не неисправность."
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This profile cannot be opened"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was changed after it was opened here"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was deleted after it was opened here"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:75
 msgid "Three presets, Fastest, Quiet and Pretty; only Quiet caps the frame rate, at a rate that fits the screen (half of 160 Hz is 80), and never in a game that generates frames"
 msgstr "Три пресета: Быстро, Тихо и Красиво; только Тихо ограничивает частоту кадров, причём под экран (половина от 160 Гц — это 80), и никогда в игре, которая генерирует кадры"
@@ -7499,10 +7535,6 @@ msgstr "Используется, когда размер рендеринга �
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:207
 msgid "V-Cache"
 msgstr "V-Cache"
-
-#: bigame-engine/bigame-core/src/profiles.rs:253
-msgid "VCache mode set but AMD 3D V-Cache not detected"
-msgstr "Режим VCache задан, но AMD 3D V-Cache не обнаружен"
 
 #: bigame-engine/bigame-core/src/graphics/report.rs:513
 msgid "VKD3D-Proton's cache (vkd3d-proton.cache) is in the game's folder: it has run with Direct3D 12 here"
@@ -8086,6 +8118,10 @@ msgstr "У вашего процессора 3D V-Cache есть на одном
 msgid "Your profile %s is applied by falcond"
 msgstr "Ваш профиль %s применён falcond"
 
+#: bigame-engine/bigame-core/src/health.rs
+msgid "Your profiles"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/backend.rs:260
 msgid "a 64-bit game; this one is 32-bit"
 msgstr "64-битная игра; эта игра 32-битная"
@@ -8339,6 +8375,10 @@ msgstr "falcond обращается к scx_loader при запуске игр�
 
 #: bigame-core/src/config.rs
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:440
@@ -8666,10 +8706,6 @@ msgstr "отложено, пока игра запущена"
 #: bigame-engine/bigame-core/src/graphics/plan.rs:836
 msgid "if the game crashes with it, OptiScaler's wiki suggests %s under [SystemSettings] in the game's Engine.ini"
 msgstr "если игра с ним вылетает, вики OptiScaler советует добавить %s в раздел [SystemSettings] файла Engine.ini игры"
-
-#: bigame-engine/bigame-core/src/profiles.rs:835
-msgid "imported profile has no name"
-msgstr "у импортированного профиля нет имени"
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:383
 msgid "in the game's environment"

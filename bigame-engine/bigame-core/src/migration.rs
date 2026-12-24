@@ -117,13 +117,8 @@ pub enum Action {
 
 /// `key = value` pairs of a profile, in order, comments dropped.
 fn fields(content: &str) -> Vec<(String, String)> {
-    content
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .filter_map(|l| {
-            let (k, v) = l.split_once('=')?;
-            Some((k.trim().to_owned(), v.trim().to_owned()))
-        })
+    crate::assignments::loose(content)
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect()
 }
 
@@ -173,8 +168,12 @@ pub fn plan_file(file: &Path, content: &str, installed: &[DetectedGame]) -> Acti
         .filter(|(k, v)| SCRIPT_FIELDS.contains(&k.as_str()) && !v.trim_matches('"').is_empty())
         .collect();
     let process = looks_like_process(&name, installed);
-    let same_file = process && stem(file) == name;
-    if !same_file && !scripts.is_empty() {
+    let kept = if process && stem(file) == name {
+        crate::assignments::kept_lines(&name, content)
+    } else {
+        Vec::new()
+    };
+    if !scripts.iter().all(|(k, v)| kept.contains(&(k, v))) {
         return Action::ByHand {
             file: file.to_path_buf(),
             why: Text::with(
@@ -511,6 +510,12 @@ mod tests {
         );
         assert!(matches!(
             planned("/p/u/Counter-Strike.conf"),
+            Action::ByHand { .. }
+        ));
+        // The helper takes no line from a file falcond may read otherwise.
+        let with_table = format!("{content}[gamescope]\nenabled = true\n");
+        assert!(matches!(
+            plan_file(Path::new("/p/u/cs2.conf"), &with_table, &installed),
             Action::ByHand { .. }
         ));
     }

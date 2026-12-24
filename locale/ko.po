@@ -4765,6 +4765,14 @@ msgid "Open Tuning"
 msgstr "조정 열기"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again to see what it holds now; what you changed here is lost. Or save over it, and what changed in it is lost."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
 msgstr ""
 
@@ -5913,6 +5921,18 @@ msgstr "저장하고 실행"
 msgid "Save diagnostics"
 msgstr "진단 정보 저장"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again, and the game has this profile once more."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save over it"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1105
 msgid "Save the profile first?"
 msgstr "먼저 프로필을 저장할까요?"
@@ -6602,6 +6622,10 @@ msgstr "Heroic이 이 게임의 설정을 보관하는 파일입니다. 저장�
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "사용자가 남겨 둔 그대로의 파일, 없으면 vkBasalt의 예제 파일입니다. 스타일을 고른 뒤 이것을 선택하면 내 파일이 돌아옵니다."
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:53
 msgid "The first of each is discarded. More runs show smaller differences."
 msgstr "종류별 첫 실행은 제외됩니다. 실행이 많을수록 더 작은 차이가 드러납니다."
@@ -7051,6 +7075,18 @@ msgstr "각 리졸버가 조회에 얼마나 빨리 응답하는지 측정합니
 msgid "This needs an AMD X3D processor (5800X3D, 7800X3D, 9800X3D…). Nothing to do: it is a hardware feature, not a fault."
 msgstr "AMD X3D 프로세서(5800X3D, 7800X3D, 9800X3D…)가 필요합니다. 조치할 것은 없습니다: 결함이 아니라 하드웨어 기능입니다."
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This profile cannot be opened"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was changed after it was opened here"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was deleted after it was opened here"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:75
 msgid "Three presets, Fastest, Quiet and Pretty; only Quiet caps the frame rate, at a rate that fits the screen (half of 160 Hz is 80), and never in a game that generates frames"
 msgstr "세 가지 프리셋, ‘가장 빠르게’, ‘조용하게’, ‘예쁘게’. ‘조용하게’만 프레임률을 제한하며, 화면에 맞는 값(160 Hz의 절반은 80)으로 제한하고, 프레임을 생성하는 게임에서는 절대 제한하지 않습니다"
@@ -7459,10 +7495,6 @@ msgstr "렌더링 크기가 출력 크기보다 작을 때 사용됩니다"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:207
 msgid "V-Cache"
 msgstr "V-Cache"
-
-#: bigame-engine/bigame-core/src/profiles.rs:253
-msgid "VCache mode set but AMD 3D V-Cache not detected"
-msgstr "VCache 모드가 설정되었지만 AMD 3D V-Cache가 감지되지 않았습니다"
 
 #: bigame-engine/bigame-core/src/graphics/report.rs:513
 msgid "VKD3D-Proton's cache (vkd3d-proton.cache) is in the game's folder: it has run with Direct3D 12 here"
@@ -8044,6 +8076,10 @@ msgstr "이 프로세서는 CCD 중 하나에 3D V-Cache가 있습니다. 이 �
 msgid "Your profile %s is applied by falcond"
 msgstr "falcond가 사용자 프로필 %s을(를) 적용했습니다"
 
+#: bigame-engine/bigame-core/src/health.rs
+msgid "Your profiles"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/backend.rs:260
 msgid "a 64-bit game; this one is 32-bit"
 msgstr "64비트 게임 (이 게임은 32비트)"
@@ -8297,6 +8333,10 @@ msgstr "falcond는 게임이 시작될 때 scx_loader에 요청합니다. 실패
 
 #: bigame-core/src/config.rs
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:440
@@ -8622,10 +8662,6 @@ msgstr "게임이 실행되는 동안 보류됨"
 #: bigame-engine/bigame-core/src/graphics/plan.rs:836
 msgid "if the game crashes with it, OptiScaler's wiki suggests %s under [SystemSettings] in the game's Engine.ini"
 msgstr "이것 때문에 게임이 충돌하면, OptiScaler 위키에서는 게임의 Engine.ini [SystemSettings] 아래에 %s을(를) 추가하라고 안내합니다"
-
-#: bigame-engine/bigame-core/src/profiles.rs:835
-msgid "imported profile has no name"
-msgstr "가져온 프로필에 이름이 없습니다"
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:383
 msgid "in the game's environment"
