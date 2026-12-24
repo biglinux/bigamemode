@@ -459,7 +459,16 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
     let update = gtk4::Button::builder()
         .label(i18n("Refresh Cached Information"))
         .valign(gtk4::Align::Center)
+        .sensitive(crate::game_info::wants_any(current))
         .build();
+    {
+        let update = update.downgrade();
+        settings::follow_game_info(move |s| {
+            if let Some(update) = update.upgrade() {
+                update.set_sensitive(crate::game_info::wants_any(s));
+            }
+        });
+    }
     update.connect_clicked(|b| {
         if crate::game_watch::current().is_some() {
             crate::widgets::toast::show(
@@ -468,8 +477,15 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
             );
             return;
         }
-        crate::game_info::update_library();
-        crate::widgets::toast::show(b, &i18n("Asking the sources again…"));
+        let b = b.clone();
+        glib::spawn_future_local(async move {
+            let text = if crate::game_info::update_library().await {
+                i18n("Asking the sources again…")
+            } else {
+                i18n("No games found")
+            };
+            crate::widgets::toast::show(&b, &text);
+        });
     });
     let clear = gtk4::Button::builder()
         .label(i18n("Clear Downloaded Metadata"))

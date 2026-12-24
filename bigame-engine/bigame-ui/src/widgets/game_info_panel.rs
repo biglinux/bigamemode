@@ -66,7 +66,9 @@ pub fn add(page: &layout::Page, game: &GameRef) {
     }
     {
         let game = game.clone();
-        update.connect_clicked(move |_| crate::game_info::request(vec![game.clone()], true));
+        update.connect_clicked(move |_| {
+            crate::game_info::request(vec![game.clone()], true);
+        });
     }
     let weak = Rc::downgrade(&panel);
     crate::game_info::subscribe(move |snap, _| {
