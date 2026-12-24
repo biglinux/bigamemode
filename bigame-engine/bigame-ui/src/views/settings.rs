@@ -563,6 +563,14 @@ fn save_ping_target(target: String) {
     }
 }
 
+/// What to do with each of the user's profiles, as its file is now.
+fn plan_migration() -> Vec<bigame_core::migration::Action> {
+    bigame_core::migration::plan(
+        bigame_core::profiles::user_dir(),
+        &bigame_core::games::detect_all(),
+    )
+}
+
 /// Build the Settings page.
 #[must_use]
 #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
@@ -640,14 +648,9 @@ pub fn build() -> gtk4::Widget {
         let migrate = migrate.clone();
         let button = migrate_button.clone();
         glib::spawn_future_local(async move {
-            let plan = gio::spawn_blocking(|| {
-                bigame_core::migration::plan(
-                    bigame_core::profiles::user_dir(),
-                    &bigame_core::games::detect_all(),
-                )
-            })
-            .await
-            .unwrap_or_default();
+            let plan = gio::spawn_blocking(plan_migration)
+                .await
+                .unwrap_or_default();
             let fixable = plan
                 .iter()
                 .filter(|a| {
@@ -670,7 +673,6 @@ pub fn build() -> gtk4::Widget {
             button.set_visible(true);
             let migrate = migrate.clone();
             button.connect_clicked(move |b| {
-                let plan = plan.clone();
                 let migrate = migrate.clone();
                 let b = b.clone();
                 glib::spawn_future_local(async move {
@@ -682,7 +684,8 @@ pub fn build() -> gtk4::Widget {
                                 bigame_core::error::UserError::plain(N_("HOME is not set"))
                             })?;
                         bigame_core::migration::apply(
-                            &plan,
+                            // The files as they are at this moment.
+                            &plan_migration(),
                             bigame_core::profiles::user_dir(),
                             &state,
                         )
