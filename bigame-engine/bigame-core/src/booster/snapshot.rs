@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::knob::{Knob, NotAccepted, Verification};
+use super::knob::{Knob, Machine, NotAccepted, Verification};
 use super::plan::Plan;
 use crate::text::{N_, Text};
 
@@ -92,12 +92,17 @@ impl Snapshot {
     /// it was changed by someone else since, and keeps that value. All of
     /// them are read before the first write: a power profile put back moves
     /// the governor and the EPP by itself.
-    pub async fn restore_applied(&self, plan: &Plan, knob_ids: &[String]) -> Vec<RestoreOutcome> {
+    pub(super) async fn restore_applied(
+        &self,
+        plan: &Plan,
+        knob_ids: &[String],
+        machine: &impl Machine,
+    ) -> Vec<RestoreOutcome> {
         let entries: Vec<(&Captured, Option<String>)> = knob_ids
             .iter()
             .rev()
             .filter_map(|id| self.entries.get(id))
-            .map(|entry| (entry, changed_since(entry, plan, entry.knob.read())))
+            .map(|entry| (entry, changed_since(entry, plan, machine.read(&entry.knob))))
             .collect();
         let mut out = Vec::new();
         for (entry, theirs) in entries {
@@ -107,61 +112,48 @@ impl Snapshot {
                     target: entry.value.clone().unwrap_or_default(),
                     status: RestoreStatus::Kept { current },
                 },
-                None => self.restore_one(entry).await,
+                None => restore_one(entry, machine).await,
             });
         }
         out
     }
+}
 
-    /// Restoration is best-effort per knob and never stops early: one knob
-    /// failing must not strand the rest of the system in Booster state. Every
-    /// outcome is reported so the caller can tell the user exactly what could
-    /// not be put back.
-    async fn restore_one(&self, entry: &Captured) -> RestoreOutcome {
-        {
-            let Some(want) = entry.value.as_deref() else {
-                return RestoreOutcome {
-                    knob: entry.knob.clone(),
-                    target: String::new(),
-                    status: RestoreStatus::Failed {
-                        error: Text::plain(N_("no baseline was captured for this knob")),
-                    },
-                };
-            };
-            let current = entry.knob.read();
-            if current.as_deref() == Some(want) {
-                return RestoreOutcome {
-                    knob: entry.knob.clone(),
-                    target: want.to_owned(),
-                    status: RestoreStatus::AlreadyCorrect,
-                };
-            }
-            let status = match entry.knob.write(want).await {
-                Ok(()) => match entry.knob.verify(want) {
-                    Verification::Confirmed => RestoreStatus::Restored,
-                    Verification::Mismatch { actual } => RestoreStatus::Failed {
-                        error: Text::with(
-                            N_("wrote %s but the knob reads %s"),
-                            [format!("{want:?}"), format!("{actual:?}")],
-                        ),
-                    },
-                    Verification::Unreadable => RestoreStatus::Failed {
-                        error: Text::plain(N_("value could not be read back")),
-                    },
-                },
-                Err(e) => RestoreStatus::Failed {
-                    error: match e.downcast_ref::<NotAccepted>() {
-                        Some(refused) => refused.0.clone(),
-                        None => crate::error::describe(&e),
-                    },
-                },
-            };
-            RestoreOutcome {
-                knob: entry.knob.clone(),
-                target: want.to_owned(),
-                status,
-            }
+/// Put one knob back. Restoration never stops early: one knob failing must not
+/// strand the rest of the system in Booster state, so a failure is an outcome.
+async fn restore_one(entry: &Captured, machine: &impl Machine) -> RestoreOutcome {
+    let status = match entry.value.as_deref() {
+        None => RestoreStatus::Failed {
+            error: Text::plain(N_("no baseline was captured for this knob")),
+        },
+        Some(want) if machine.read(&entry.knob).as_deref() == Some(want) => {
+            RestoreStatus::AlreadyCorrect
         }
+        Some(want) => match machine.write(&entry.knob, want).await {
+            Ok(()) => match machine.verify(&entry.knob, want) {
+                Verification::Confirmed => RestoreStatus::Restored,
+                Verification::Mismatch { actual } => RestoreStatus::Failed {
+                    error: Text::with(
+                        N_("wrote %s but the knob reads %s"),
+                        [format!("{want:?}"), format!("{actual:?}")],
+                    ),
+                },
+                Verification::Unreadable => RestoreStatus::Failed {
+                    error: Text::plain(N_("value could not be read back")),
+                },
+            },
+            Err(e) => RestoreStatus::Failed {
+                error: match e.downcast_ref::<NotAccepted>() {
+                    Some(refused) => refused.0.clone(),
+                    None => crate::error::describe(&e),
+                },
+            },
+        },
+    };
+    RestoreOutcome {
+        knob: entry.knob.clone(),
+        target: entry.value.clone().unwrap_or_default(),
+        status,
     }
 }
 
@@ -224,6 +216,7 @@ impl RestoreStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::booster::knob::bench::Bench;
 
     fn snapshot_of(pairs: &[(Knob, Option<&str>)]) -> Snapshot {
         Snapshot {
@@ -306,87 +299,98 @@ mod tests {
         assert!(snap.taken_at > 0);
     }
 
+    fn applied(knobs: &[Knob]) -> Vec<String> {
+        knobs.iter().map(Knob::id).collect()
+    }
+
     #[tokio::test]
-    async fn restore_touches_only_the_knobs_that_were_applied() {
-        // A snapshot captures broadly so the report can be informative, but
-        // rollback must write back only what was actually changed. Restoring
-        // an untouched knob is a new change, not a restoration.
+    async fn only_applied_knobs_are_written() {
         let snap = snapshot_of(&[
             (Knob::PowerProfile, Some("power-saver")),
             (Knob::CpuEpp, Some("power")),
-            (
-                Knob::GpuDpmLevel {
-                    card: "card999".into(),
-                },
-                Some("auto"),
-            ),
         ]);
+        let machine = Bench::holding(&[
+            (Knob::PowerProfile, "performance"),
+            (Knob::CpuEpp, "performance"),
+        ]);
+        let none = snap.restore_applied(&Plan::default(), &[], &machine).await;
+        assert!(none.is_empty());
 
-        // Nothing was applied, so nothing may be written.
-        assert!(snap.restore_applied(&Plan::default(), &[]).await.is_empty());
-
-        // Only the named knob is considered.
-        let only_gpu = snap
-            .restore_applied(
-                &Plan::default(),
-                &[Knob::GpuDpmLevel {
-                    card: "card999".into(),
-                }
-                .id()],
-            )
+        snap.restore_applied(&Plan::default(), &applied(&[Knob::CpuEpp]), &machine)
             .await;
-        assert_eq!(only_gpu.len(), 1);
-        assert_eq!(only_gpu[0].knob.id(), "gpu_dpm_level:card999");
-    }
-
-    #[tokio::test]
-    async fn restore_runs_in_reverse_application_order() {
-        // Knobs depend on one another — a power profile drives the governor and
-        // the EPP — so the last thing changed is the first thing put back.
-        let snap = snapshot_of(&[
-            (
-                Knob::GpuDpmLevel {
-                    card: "card999".into(),
-                },
-                Some("auto"),
-            ),
-            (
-                Knob::GpuDpmLevel {
-                    card: "card998".into(),
-                },
-                Some("auto"),
-            ),
-        ]);
-        let applied = vec![
-            Knob::GpuDpmLevel {
-                card: "card999".into(),
-            }
-            .id(),
-            Knob::GpuDpmLevel {
-                card: "card998".into(),
-            }
-            .id(),
-        ];
-        let order: Vec<String> = snap
-            .restore_applied(&Plan::default(), &applied)
-            .await
-            .iter()
-            .map(|o| o.knob.id())
-            .collect();
         assert_eq!(
-            order,
-            vec!["gpu_dpm_level:card998", "gpu_dpm_level:card999"]
+            *machine.written.borrow(),
+            [(Knob::CpuEpp, "power".to_owned())]
         );
     }
 
     #[tokio::test]
-    async fn restore_ignores_ids_that_were_never_captured() {
+    async fn the_last_change_is_put_back_first() {
+        // A power profile drives the governor.
+        let order = [Knob::PowerProfile, Knob::CpuGovernor];
+        let snap = snapshot_of(&[
+            (Knob::PowerProfile, Some("balanced")),
+            (Knob::CpuGovernor, Some("powersave")),
+        ]);
+        let machine = Bench::holding(&[
+            (Knob::PowerProfile, "performance"),
+            (Knob::CpuGovernor, "performance"),
+        ]);
+        snap.restore_applied(&Plan::default(), &applied(&order), &machine)
+            .await;
+        let written: Vec<Knob> = machine
+            .written
+            .borrow()
+            .iter()
+            .map(|w| w.0.clone())
+            .collect();
+        assert_eq!(written, [Knob::CpuGovernor, Knob::PowerProfile]);
+    }
+
+    #[tokio::test]
+    async fn an_uncaptured_knob_is_ignored() {
         let snap = snapshot_of(&[(Knob::PowerProfile, Some("balanced"))]);
-        assert!(
-            snap.restore_applied(&Plan::default(), &["cpu_governor".to_owned()])
+        let machine = Bench::holding(&[(Knob::CpuGovernor, "performance")]);
+        let outcomes = snap
+            .restore_applied(&Plan::default(), &applied(&[Knob::CpuGovernor]), &machine)
+            .await;
+        assert!(outcomes.is_empty());
+        assert!(machine.written.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_knob_not_seen_back_is_a_failure() {
+        let ids = applied(&[Knob::PowerProfile]);
+        let failed = |outcomes: Vec<RestoreOutcome>| {
+            matches!(outcomes[0].status, RestoreStatus::Failed { .. })
+        };
+        // No baseline.
+        let unread = snapshot_of(&[(Knob::PowerProfile, None)]);
+        let machine = Bench::holding(&[(Knob::PowerProfile, "performance")]);
+        assert!(failed(
+            unread
+                .restore_applied(&Plan::default(), &ids, &machine)
                 .await
-                .is_empty()
-        );
+        ));
+        assert!(machine.written.borrow().is_empty());
+
+        let snap = snapshot_of(&[(Knob::PowerProfile, Some("balanced"))]);
+        // The write is accepted and changes nothing.
+        let deaf = Bench {
+            deaf: vec![Knob::PowerProfile],
+            ..Bench::holding(&[(Knob::PowerProfile, "performance")])
+        };
+        assert!(failed(
+            snap.restore_applied(&Plan::default(), &ids, &deaf).await
+        ));
+        // It is accepted and cannot be read back.
+        let mute = Bench {
+            deaf: vec![Knob::PowerProfile],
+            ..Bench::default()
+        };
+        assert!(failed(
+            snap.restore_applied(&Plan::default(), &ids, &mute).await
+        ));
     }
 
     #[test]

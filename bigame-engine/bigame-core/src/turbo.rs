@@ -106,15 +106,23 @@ pub struct SchedulerBefore {
 const BOOSTED: &str = "performance";
 
 impl BeforeTurbo {
-    /// The record, while there is one that can be read.
-    #[must_use]
-    pub fn load() -> Option<Self> {
-        let text = std::fs::read_to_string(BEFORE_RECORD).ok()?;
-        serde_json::from_str(&text)
-            .inspect_err(|e| {
-                tracing::warn!(error = %e, "the record of what ran before Turbo is unreadable");
-            })
-            .ok()
+    /// The record, when there is one.
+    ///
+    /// # Errors
+    /// `InvalidData` when it is damaged, or the error that kept it from being
+    /// read.
+    pub fn load() -> std::io::Result<Option<Self>> {
+        Self::load_from(std::path::Path::new(BEFORE_RECORD))
+    }
+
+    fn load_from(path: &std::path::Path) -> std::io::Result<Option<Self>> {
+        let bytes = match std::fs::read(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            read => read?,
+        };
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
     /// Whether the machine restarted since the record was taken.
@@ -568,7 +576,7 @@ fn booster_failed(report: &mut Report, error: &anyhow::Error) {
         Text::plain(N_("Booster")),
         Section::Failed,
         "Booster",
-        Text::raw(format!("{error:#}")),
+        crate::error::describe(error),
     );
 }
 
@@ -1191,19 +1199,29 @@ pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
 
     // falcond first: its snapshot of a running game sits on top of Booster's.
     // Uninstalled since, what it left changed is still the helper's to undo.
-    if caps.falcond_installed || BeforeTurbo::load().is_some() {
+    if caps.falcond_installed || std::path::Path::new(BEFORE_RECORD).exists() {
         progress(Step::SwitchingBackend);
         // Without falcond, Turbo has nothing of it to report as put back.
         let governed = read_backend().is_none_or(|unit| backend_governs(&unit));
         let power_due = tokio::task::spawn_blocking(|| {
             let current = crate::dbus::power_profile_get();
-            BeforeTurbo::load()?
-                .power_due(current.as_deref())
-                .map(str::to_owned)
+            let before = BeforeTurbo::load()?;
+            std::io::Result::Ok(before.and_then(|before| {
+                let due = before.power_due(current.as_deref());
+                due.map(str::to_owned)
+            }))
         })
         .await
-        .ok()
-        .flatten();
+        .unwrap_or_else(|e| Err(e.into()));
+        let power_due = power_due.unwrap_or_else(|e| {
+            report.push_knob(
+                Knob::PowerProfile.title_text(),
+                Section::Failed,
+                "falcond",
+                record_unread(&e),
+            );
+            None
+        });
         let result = async {
             let proxy = crate::dbus_client::daemon_proxy().await?;
             anyhow::Ok(proxy.set_game_backend(false).await?)
@@ -1287,11 +1305,31 @@ async fn restore_booster(report: &mut Report) {
 
 // ── What falcond leaves behind ──────────────────────────────────────────────
 
+/// Why what falcond left cannot be told. The helper keeps a damaged record in
+/// the same folder.
+fn record_unread(error: &std::io::Error) -> Text {
+    if error.kind() != std::io::ErrorKind::InvalidData {
+        return Text::raw(format!("{BEFORE_RECORD}: {error}"));
+    }
+    let folder = std::path::Path::new(BEFORE_RECORD).parent();
+    Text::with(
+        N_(
+            "the record of what was in force before Turbo is damaged, so whether it is back is not known; the record is kept in %s",
+        ),
+        [folder
+            .unwrap_or(std::path::Path::new("/"))
+            .display()
+            .to_string()],
+    )
+}
+
 /// Say what of falcond's was put back, and what is not back yet. `power_due`
 /// is the power profile that had to come back.
 async fn note_put_back(report: &mut Report, power_due: Option<String>) {
     let read = tokio::task::spawn_blocking(|| {
-        let left = BeforeTurbo::load().map_or_else(Vec::new, |before| before.still_left());
+        // One that cannot be read was reported before falcond was stopped.
+        let before = BeforeTurbo::load().ok().flatten();
+        let left = before.map_or_else(Vec::new, |before| before.still_left());
         (crate::dbus::power_profile_get(), left)
     });
     let Ok((power, left)) = read.await else {
@@ -1416,6 +1454,33 @@ mod tests {
         ] {
             assert_eq!(undone(recorded, current), None, "{why}");
         }
+    }
+
+    #[test]
+    fn a_damaged_record_is_not_a_missing_one() {
+        let dir = std::env::temp_dir().join(format!("bigame_before_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("before-turbo.json");
+        let kind = |read: std::io::Result<Option<BeforeTurbo>>| read.map_err(|e| e.kind());
+
+        assert_eq!(kind(BeforeTurbo::load_from(&path)), Ok(None));
+        for damaged in [b"{\"power\": ".as_slice(), b"", b"\xff"] {
+            std::fs::write(&path, damaged).unwrap();
+            assert_eq!(
+                kind(BeforeTurbo::load_from(&path)),
+                Err(std::io::ErrorKind::InvalidData)
+            );
+        }
+        let record = BeforeTurbo {
+            kernel_started: Some(7),
+            ..BeforeTurbo::default()
+        };
+        std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        assert_eq!(kind(BeforeTurbo::load_from(&path)), Ok(Some(record)));
+        // Read as a file, a folder fails otherwise than by its content.
+        let unread = kind(BeforeTurbo::load_from(&dir)).unwrap_err();
+        assert_ne!(unread, std::io::ErrorKind::InvalidData);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
