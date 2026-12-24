@@ -124,6 +124,39 @@ pub fn load_from(folder: &Path, name: &str) -> Result<GameSettings> {
     }
 }
 
+/// Load the settings for `name` from `folder` to change and save them. A
+/// damaged file is set aside beside itself, under the path returned, and the
+/// settings start from the defaults.
+///
+/// # Errors
+/// Returns an error if the file cannot be read, or not set aside: saving
+/// then would write over what it holds.
+pub fn load_to_change_from(folder: &Path, name: &str) -> Result<(GameSettings, Option<PathBuf>)> {
+    let error = match load_from(folder, name) {
+        Ok(settings) => return Ok((settings, None)),
+        Err(e) => e,
+    };
+    let damaged = error.is::<toml::de::Error>()
+        || error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::InvalidData);
+    if !damaged {
+        return Err(error);
+    }
+    let file = path_in(folder, name)?;
+    // An earlier one is kept: it may hold the only record of what is in the
+    // game's launchers.
+    let bad = |n: u32| folder.join(format!("{name}.toml.bad{n}"));
+    let mut n = 1;
+    while bad(n).exists() {
+        n += 1;
+    }
+    let aside = bad(n);
+    std::fs::rename(&file, &aside).with_context(|| format!("set aside {}", file.display()))?;
+    tracing::warn!(file = %aside.display(), error = %format!("{error:#}"), "a game's damaged settings file was set aside");
+    Ok((GameSettings::default(), Some(aside)))
+}
+
 /// Save the settings for `name`, atomically.
 ///
 /// # Errors
@@ -176,6 +209,38 @@ mod tests {
             load_from(d, "bad").is_err(),
             "a broken file is reported, not replaced"
         );
+    }
+
+    #[test]
+    fn damaged_settings_are_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let file = d.join("SOTTR.exe.toml");
+        assert_eq!(
+            load_to_change_from(d, "SOTTR.exe").unwrap(),
+            (GameSettings::default(), None)
+        );
+        for (damage, aside) in [
+            (&b"mangohud = "[..], "SOTTR.exe.toml.bad1"),
+            (&b"mangohud = \"\xff\""[..], "SOTTR.exe.toml.bad2"),
+        ] {
+            std::fs::write(&file, damage).unwrap();
+            assert_eq!(
+                load_to_change_from(d, "SOTTR.exe").unwrap(),
+                (GameSettings::default(), Some(d.join(aside)))
+            );
+            assert_eq!(std::fs::read(d.join(aside)).unwrap(), damage);
+            assert!(!file.exists());
+        }
+    }
+
+    #[test]
+    fn unreadable_settings_stay_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("SOTTR.exe.toml");
+        std::fs::create_dir(&file).unwrap();
+        assert!(load_to_change_from(dir.path(), "SOTTR.exe").is_err());
+        assert!(file.is_dir());
     }
 
     #[test]

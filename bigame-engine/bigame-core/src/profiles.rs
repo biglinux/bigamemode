@@ -363,30 +363,75 @@ pub fn index() -> Vec<ProfileRef> {
 fn index_in(dirs: &[(&Path, bool)]) -> Vec<ProfileRef> {
     let mut refs: Vec<ProfileRef> = Vec::new();
     for &(dir, system) in dirs {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|e| e != "conf") {
-                continue;
+        for found in refs_in(dir, system).unwrap_or_default() {
+            if !refs.iter().any(|r| r.matches(&found.name)) {
+                refs.push(found);
             }
-            let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
-                continue;
-            };
-            let name = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|c| crate::running::profile_name_field(&c))
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| stem.clone());
-            if refs.iter().any(|r| r.name.eq_ignore_ascii_case(&name)) {
-                continue;
-            }
-            refs.push(ProfileRef { stem, name, system });
         }
     }
     refs.sort_by(|a, b| a.stem.cmp(&b.stem));
     refs
+}
+
+/// Every profile file in `dir`, two for the same process included.
+fn refs_in(dir: &Path, system: bool) -> std::io::Result<Vec<ProfileRef>> {
+    let mut refs = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|e| e != "conf") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        let name = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|c| crate::running::profile_name_field(&c))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| stem.clone());
+        refs.push(ProfileRef { stem, name, system });
+    }
+    Ok(refs)
+}
+
+/// The file of the user's profile for `process`, if there is one: what a new
+/// one for it would replace.
+#[must_use]
+pub fn existing(process: &str) -> Option<String> {
+    others_in(user_dir(), process, None)
+        .ok()?
+        .into_iter()
+        .next()
+        .map(|r| r.stem)
+}
+
+/// Whether falcond ships a profile for `process`, which applies when the
+/// user has none.
+#[must_use]
+pub fn shipped(process: &str) -> bool {
+    refs_in(Path::new(SYSTEM_PROFILES_DIR), true)
+        .is_ok_and(|refs| refs.iter().any(|r| r.matches(process)))
+}
+
+/// Whether the profile [`load`] reads for `stem` is a file of the user's.
+#[must_use]
+pub fn is_users(stem: &str) -> bool {
+    user_path(stem).exists()
+}
+
+/// Whether the helper takes `name` as a profile's: its own rule
+/// (`validate::profile_name` in bigame-daemon), to ask before offering what
+/// it would refuse.
+#[must_use]
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.trim() == name
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ._-+".contains(c))
 }
 
 /// Load a profile by name. Checks user dir first, then system.
@@ -399,17 +444,40 @@ pub fn load(name: &str) -> Result<GameProfile> {
     let path = resolve_path(name);
     let content = std::fs::read_to_string(&path)
         .with_context(|| format!("read profile: {}", path.display()))?;
-    // Try TOML first (backwards compat)
-    if let Ok(p) = toml::from_str::<GameProfile>(&content) {
-        return Ok(p);
+    Ok(parse_profile(&content))
+}
+
+fn parse_profile(content: &str) -> GameProfile {
+    parse_profile_toml(content).unwrap_or_else(|_| parse_profile_otter_conf(content))
+}
+
+/// Parse a profile that is TOML: an export, an older version's file, or one
+/// of falcond's with no bare word in it. Keys this build does not know go to
+/// `extra`, as in [`parse_profile_otter_conf`].
+fn parse_profile_toml(content: &str) -> Result<GameProfile, toml::de::Error> {
+    let mut p: GameProfile = toml::from_str(content)?;
+    let keys: toml::Table = toml::from_str(content)?;
+    // From the text, not from the parsed value: the helper takes such a key
+    // only with the value written as it is in the file.
+    let before_tables: Vec<&str> = content
+        .lines()
+        .take_while(|l| !l.trim_start().starts_with('['))
+        .collect();
+    for (key, value) in parse_profile_otter_conf(&before_tables.join("\n")).extra {
+        if keys.contains_key(&key) {
+            p.extra.entry(key).or_insert(value);
+        }
     }
-    // Fall back to otter_conf key=value parsing
-    Ok(parse_profile_otter_conf(&content))
+    Ok(p)
 }
 
 /// Parse a profile from `otter_conf` format (bare identifiers for enums).
 fn parse_profile_otter_conf(content: &str) -> GameProfile {
-    let mut p = GameProfile::default();
+    // What falcond takes a missing key for, unlike a new profile's default.
+    let mut p = GameProfile {
+        performance_mode: false,
+        ..GameProfile::default()
+    };
     for line in content.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -526,56 +594,241 @@ fn serialize_profile_otter_conf(profile: &GameProfile) -> String {
     out
 }
 
-/// Save a profile to the user directory via D-Bus.
-///
-/// Synchronous on purpose: it uses the blocking proxy throughout, and an
-/// `async fn` that never awaits invites `let _ = profiles::delete(&name)` in a
-/// blocking closure, which builds a future, drops it and deletes nothing. A
-/// function that cannot suspend should not claim it might.
-///
-/// # Errors
-/// Returns an error if serialization or the D-Bus call fails.
-pub fn save(profile: &GameProfile) -> Result<()> {
-    save_file(profile)?;
-
-    // Sync FG parameters to ~/.config/lsfg-vk/conf.toml (best-effort).
-    // Do not fail profile save if lsfg-vk config is invalid/incompatible.
-    // This keeps profile creation reliable even when external FG config is broken.
-    if let Err(e) = crate::fg::write_profile(
-        &profile.name,
-        profile.fg_multiplier,
-        profile.fg_flow_scale,
-        profile.fg_perf_mode,
-        profile.fg_hdr,
-        profile.fg_present_mode,
-    ) {
-        tracing::warn!(
-            profile = %profile.name,
-            error = %e,
-            "failed to sync lsfg-vk profile; profile save will continue"
-        );
-    }
-
-    // The profile's `cpu_governor` is deliberately NOT applied here.
-    //
-    // It is a *per-game* setting, and falcond applies it when the game starts.
-    // Writing it at save time would change the governor system-wide,
-    // immediately, with no record of the previous value and no way back.
-    Ok(())
+/// What the person agreed that a save may lose. One that would lose more
+/// writes nothing and fails with the reason, for the caller to ask.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Agreed {
+    /// The profile the user has for the game already ([`ProfileExists`]).
+    pub replace: bool,
+    /// The lines that cannot go to a new file ([`LinesLeftOut`]).
+    pub leave_lines_out: bool,
 }
 
-/// Save only the profile file, through the privileged helper, which reloads
-/// falcond. [`crate::optimization::GameOptimization::save`] writes lsfg-vk
-/// and `MangoHud` itself and reports each.
+/// The `T` that caused `err`, if one did.
+#[must_use]
+pub fn refusal<T: std::error::Error + 'static>(err: &anyhow::Error) -> Option<&T> {
+    err.chain().find_map(|e| e.downcast_ref())
+}
+
+/// Why a save was refused: the user has a profile for the game that the save
+/// did not start from.
+#[derive(Debug)]
+pub struct ProfileExists {
+    /// The stem of its file: what [`load`] takes.
+    pub stem: String,
+}
+
+impl std::fmt::Display for ProfileExists {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.stem)
+    }
+}
+
+impl std::error::Error for ProfileExists {}
+
+/// Why a save was refused: these lines of the profile, a script or a setting
+/// this build does not know, are not in the file it writes, and the helper
+/// lets no one add them there.
+#[derive(Debug)]
+pub struct LinesLeftOut(pub Vec<String>);
+
+impl std::fmt::Display for LinesLeftOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.join("; "))
+    }
+}
+
+impl std::error::Error for LinesLeftOut {}
+
+/// Who writes the user's profile files: the privileged helper.
+trait Writer {
+    fn write(&self, name: &str, content: &str) -> Result<()>;
+    fn remove(&self, stem: &str) -> Result<()>;
+}
+
+/// The helper, which reloads falcond after each change. Reached through the
+/// blocking proxy: the callers' threads have no Tokio reactor.
+struct Helper;
+
+impl Writer for Helper {
+    fn write(&self, name: &str, content: &str) -> Result<()> {
+        Ok(crate::dbus_client::daemon_proxy_blocking()?.save_profile(name, content)?)
+    }
+
+    fn remove(&self, stem: &str) -> Result<()> {
+        Ok(crate::dbus_client::daemon_proxy_blocking()?.delete_profile(stem)?)
+    }
+}
+
+/// Save `profile` under its name, through the helper. `opened` is the user's
+/// file it was read from; `None` for a new one.
+///
+/// The file it was read from, and any it replaces, go once it is written.
+/// Returns why one of them is still there, if one is. Lines left out, as
+/// `agreed`, are taken out of `profile` too.
 ///
 /// # Errors
-/// Returns an error if the D-Bus call fails or the helper refuses.
-pub fn save_file(profile: &GameProfile) -> Result<()> {
-    let content = serialize_profile_otter_conf(profile);
-    // Blocking proxy: no Tokio reactor in GTK main-thread flows.
-    let proxy = crate::dbus_client::daemon_proxy_blocking()?;
-    proxy.save_profile(&profile.name, &content)?;
-    Ok(())
+/// Returns an error caused by [`ProfileExists`] or [`LinesLeftOut`] when that
+/// was not `agreed`, or one of the helper's; then nothing was written.
+pub fn save_file(
+    profile: &mut GameProfile,
+    opened: Option<&str>,
+    agreed: Agreed,
+) -> Result<Option<anyhow::Error>> {
+    save_profile_in(user_dir(), &Helper, profile, opened, agreed)
+}
+
+fn save_profile_in(
+    dir: &Path,
+    writer: &impl Writer,
+    profile: &mut GameProfile,
+    opened: Option<&str>,
+    agreed: Agreed,
+) -> Result<Option<anyhow::Error>> {
+    let there = std::fs::read_to_string(dir.join(format!("{}.conf", profile.name)))
+        .map(|content| parse_profile(&content))
+        .ok()
+        .filter(|there| there.name == profile.name);
+    let mut kept = profile.clone();
+    let left_out = take_lines_left_out(&mut kept, there.as_ref());
+    if !left_out.is_empty() && !agreed.leave_lines_out {
+        return Err(
+            UserError::plain(N_("A new file cannot take every line of this profile"))
+                .caused_by(LinesLeftOut(left_out))
+                .into(),
+        );
+    }
+    let content = serialize_profile_otter_conf(&kept);
+    let left = save_in(dir, writer, &kept.name, &content, opened, agreed)?;
+    *profile = kept;
+    Ok(left)
+}
+
+/// Take out of `profile` the lines the helper accepts only over a file that
+/// has them already, when `there`, the profile in the file it is saved to,
+/// does not. Returns them.
+fn take_lines_left_out(profile: &mut GameProfile, there: Option<&GameProfile>) -> Vec<String> {
+    let mut left_out = Vec::new();
+    for (key, script, has) in [
+        (
+            "start_script",
+            &mut profile.start_script,
+            there.and_then(|t| t.start_script.as_ref()),
+        ),
+        (
+            "stop_script",
+            &mut profile.stop_script,
+            there.and_then(|t| t.stop_script.as_ref()),
+        ),
+    ] {
+        if let Some(command) = script.take_if(|s| !s.is_empty() && has != Some(s)) {
+            left_out.push(format!("{key} = \"{command}\""));
+        }
+    }
+    profile.extra.retain(|key, value| {
+        let taken = PROTON_PROTECTIONS.contains(&key.as_str())
+            || there.is_some_and(|t| t.extra.get(key) == Some(value));
+        if !taken {
+            left_out.push(format!("{key} = {value}"));
+        }
+        taken
+    });
+    left_out
+}
+
+/// Save a recommended profile, new for its game, as [`save_file`] does.
+///
+/// # Errors
+/// As [`save_file`].
+pub fn save_recommended(
+    rec: &crate::recommend::Recommendation,
+    agreed: Agreed,
+) -> Result<Option<anyhow::Error>> {
+    save_in(
+        user_dir(),
+        &Helper,
+        &rec.name,
+        &rec.to_falcond(),
+        None,
+        agreed,
+    )
+}
+
+fn save_in(
+    dir: &Path,
+    writer: &impl Writer,
+    name: &str,
+    content: &str,
+    opened: Option<&str>,
+    agreed: Agreed,
+) -> Result<Option<anyhow::Error>> {
+    anyhow::ensure!(
+        valid_name(name),
+        UserError::plain(N_(
+            "A profile's name takes only letters without accents, digits, spaces and . _ - +"
+        ))
+    );
+    let others = others_in(dir, name, opened)?;
+    if !agreed.replace {
+        refuse_existing(name, &others)?;
+    }
+    writer.write(name, content)?;
+    let replaced = others.iter().filter(|r| r.matches(name));
+    let mut left = None;
+    for old in replaced
+        .map(|r| r.stem.as_str())
+        .chain(opened)
+        .filter(|stem| *stem != name)
+    {
+        if let Err(e) = writer.remove(old) {
+            left = Some(
+                UserError::with(N_("%s could not be removed"), [format!("{old}.conf")])
+                    .caused_by(e)
+                    .into(),
+            );
+        }
+    }
+    Ok(left)
+}
+
+/// Refuse a save under `name` as [`save_file`] does, where there is no
+/// falcond to write a file for.
+///
+/// # Errors
+/// Returns an error caused by [`ProfileExists`] when there is one.
+pub fn ensure_new(name: &str, opened: Option<&str>) -> Result<()> {
+    refuse_existing(name, &others_in(user_dir(), name, opened)?)
+}
+
+fn refuse_existing(name: &str, others: &[ProfileRef]) -> Result<()> {
+    let Some(there) = others.first() else {
+        return Ok(());
+    };
+    let stem = there.stem.clone();
+    Err(
+        UserError::with(N_("You already have a profile for %s"), [name])
+            .caused_by(ProfileExists { stem })
+            .into(),
+    )
+}
+
+/// The user's profiles in `dir` for the game `name`, by `name` field or file
+/// name, ignoring case, without the one the save started from. None when that
+/// one is the very file it writes: a save again is not a new profile.
+fn others_in(dir: &Path, name: &str, opened: Option<&str>) -> Result<Vec<ProfileRef>> {
+    if opened == Some(name) {
+        return Ok(Vec::new());
+    }
+    let refs = match refs_in(dir, false) {
+        Ok(refs) => refs,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e).with_context(|| format!("read {}", dir.display())),
+    };
+    Ok(refs
+        .into_iter()
+        .filter(|r| r.matches(name) || r.stem.eq_ignore_ascii_case(name))
+        .filter(|r| Some(r.stem.as_str()) != opened)
+        .collect())
 }
 
 /// What deleting a profile did in the game's launchers. `None` (or empty)
@@ -650,12 +903,14 @@ impl Deleted {
     }
 }
 
-/// Delete a user profile by name via D-Bus, with what Big Game Mode wrote
-/// for the game into its launchers, and say what was left there: with Steam
-/// or Heroic open, it stays until the game's launch settings are written
-/// again with that launcher closed.
+/// Delete the user's profile in file `name` via D-Bus, with what Big Game
+/// Mode wrote for the game into its launchers, and say what was left there:
+/// with Steam or Heroic open, it stays until the game's launch settings are
+/// written again with that launcher closed.
 ///
-/// Synchronous for the same reason as [`save`].
+/// Synchronous on purpose: an `async fn` that never awaits invites
+/// `let _ = profiles::delete(&name)` in a blocking closure, which builds a
+/// future, drops it and deletes nothing.
 ///
 /// # Errors
 /// Returns an error if the profile does not exist or the D-Bus call fails;
@@ -674,17 +929,19 @@ pub fn delete(name: &str) -> Result<Deleted> {
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| name.to_owned());
 
-    let proxy = crate::dbus_client::daemon_proxy_blocking()?;
-    // The helper reloads falcond itself, through systemd.
-    proxy.delete_profile(name)?;
+    Helper.remove(name)?;
+    Ok(forget(&process))
+}
 
-    // lsfg-vk's entry for the game goes too. The profile is gone already,
-    // so a failure here is logged rather than reported as a failed delete.
-    if let Err(e) = crate::fg::delete_profile(name) {
-        tracing::warn!(profile = %name, error = %format!("{e:#}"), "the profile is deleted, but its lsfg-vk entry is still there");
+/// Take out what Big Game Mode wrote for `process`, whose profile is gone:
+/// lsfg-vk's entry, and what its launchers hold.
+pub(crate) fn forget(process: &str) -> Deleted {
+    // The profile is gone already, so a failure here is logged rather than
+    // reported as a failed delete.
+    if let Err(e) = crate::fg::delete_profile(process) {
+        tracing::warn!(process, error = %format!("{e:#}"), "the profile is gone, but its lsfg-vk entry is still there");
     }
-
-    Ok(remove_from_launchers(&process))
+    remove_from_launchers(process)
 }
 
 /// Take out of the game's launchers what Big Game Mode wrote there for it,
@@ -748,8 +1005,9 @@ fn remove_from_launchers(process: &str) -> Deleted {
     deleted
 }
 
-/// Resolve profile path: user dir first, then system.
-fn resolve_path(name: &str) -> PathBuf {
+/// The file [`load`] reads for `name`: the user's first, then falcond's.
+#[must_use]
+pub fn resolve_path(name: &str) -> PathBuf {
     let user = user_path(name);
     if user.exists() {
         return user;
@@ -771,7 +1029,7 @@ fn system_path(name: &str) -> PathBuf {
 /// Returns error if the profile cannot be loaded or the target path is unwritable.
 pub fn export(name: &str, dest: &Path) -> Result<()> {
     let profile = load(name)?;
-    let ai = crate::game_settings::load(name)
+    let ai = crate::game_settings::load(&profile.name)
         .map(|s| s.ai_graphics)
         .unwrap_or_default();
     let content = export_text(&profile, &ai)?;
@@ -827,33 +1085,286 @@ pub fn imported_ai_graphics(
         .ai_graphics)
 }
 
-/// Import a profile from a local TOML file into the user profiles directory.
+/// Import a profile from a local file, an export or one in falcond's own
+/// format, saved as [`crate::optimization::GameOptimization::save`] does.
 ///
 /// # Errors
-/// Returns error if the file is unreadable, contains invalid TOML, or `DBus` write fails.
-pub fn import(src: &Path) -> Result<String> {
+/// Returns an error if the file is unreadable, is no profile or names no
+/// game, and as the save does.
+pub fn import(src: &Path, agreed: Agreed) -> Result<crate::optimization::SaveReport> {
     let content =
         std::fs::read_to_string(src).with_context(|| format!("read import: {}", src.display()))?;
-    let profile: GameProfile = toml::from_str(&content)
-        .map_err(|e| UserError::plain(N_("parse imported profile TOML")).caused_by(e))?;
+    let (profile, ai) = parse_import(&content)?;
+    crate::optimization::GameOptimization::imported(profile).save_with_ai(ai, agreed)
+}
+
+/// The profile in an import file, and its AI Graphics choices if it has them.
+fn parse_import(
+    content: &str,
+) -> Result<(
+    GameProfile,
+    Option<crate::graphics::config::AiGraphicsConfig>,
+)> {
+    let (profile, ai) = match parse_profile_toml(content) {
+        Ok(profile) => (profile, imported_ai_graphics(content)?),
+        // Only TOML has tables: read line by line, their keys would pass for
+        // the profile's.
+        Err(e) if content.lines().any(|l| l.trim_start().starts_with('[')) => {
+            return Err(UserError::plain(N_("parse imported profile TOML"))
+                .caused_by(e)
+                .into());
+        }
+        Err(_) => (parse_profile_otter_conf(content), None),
+    };
     anyhow::ensure!(
         !profile.name.is_empty(),
         UserError::plain(N_("imported profile has no name"))
     );
-    let name = profile.name.clone();
-    let ai = imported_ai_graphics(&content)?;
-    save(&profile)?;
-    if let Some(ai) = ai {
-        let mut settings = crate::game_settings::load(&name).unwrap_or_default();
-        settings.ai_graphics = ai;
-        crate::game_settings::save(&name, &settings)?;
-    }
-    Ok(name)
+    Ok((profile, ai))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes as the helper does, without its checks and falcond's reload.
+    struct Folder<'a>(&'a Path);
+
+    impl Writer for Folder<'_> {
+        fn write(&self, name: &str, content: &str) -> Result<()> {
+            Ok(std::fs::write(
+                self.0.join(format!("{name}.conf")),
+                content,
+            )?)
+        }
+
+        fn remove(&self, stem: &str) -> Result<()> {
+            Ok(std::fs::remove_file(self.0.join(format!("{stem}.conf")))?)
+        }
+    }
+
+    const REPLACE: Agreed = Agreed {
+        replace: true,
+        leave_lines_out: false,
+    };
+
+    /// The files of `dir`, sorted, with what each holds.
+    fn files(dir: &Path) -> Vec<(String, String)> {
+        let mut all: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| {
+                let e = e.unwrap();
+                (
+                    e.file_name().into_string().unwrap(),
+                    std::fs::read_to_string(e.path()).unwrap(),
+                )
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    fn save_new(dir: &Path, name: &str, agreed: Agreed) -> Result<Option<anyhow::Error>> {
+        save_in(dir, &Folder(dir), name, "new", None, agreed)
+    }
+
+    #[test]
+    fn existing_profile_refuses_a_new_one() {
+        for (there, holds, new) in [
+            ("Game.exe", "name = \"Game.exe\"\n", "Game.exe"),
+            ("Game.exe", "name = \"Game.exe\"\n", "game.EXE"),
+            ("The Game", "name = \"Game.exe\"\n", "Game.exe"),
+            ("Game.exe", "name = \"other.exe\"\n", "Game.exe"),
+            ("game.exe", "damaged", "Game.exe"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = dir.path();
+            std::fs::write(d.join(format!("{there}.conf")), holds).unwrap();
+            let before = files(d);
+            let refused = save_new(d, new, Agreed::default()).unwrap_err();
+            assert_eq!(
+                refusal::<ProfileExists>(&refused).map(|e| e.stem.as_str()),
+                Some(there),
+                "{new}"
+            );
+            assert_eq!(files(d), before, "{new}");
+        }
+    }
+
+    #[test]
+    fn replacing_leaves_one_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("The Game.conf"), "name = \"GAME.exe\"\n").unwrap();
+        std::fs::write(d.join("other.exe.conf"), "name = \"other.exe\"\n").unwrap();
+        assert!(save_new(d, "Game.exe", REPLACE).unwrap().is_none());
+        assert_eq!(
+            files(d),
+            [
+                ("Game.exe.conf".to_owned(), "new".to_owned()),
+                (
+                    "other.exe.conf".to_owned(),
+                    "name = \"other.exe\"\n".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn saving_an_opened_profile_moves_it() {
+        // What the file is named, and the name it is saved under: the same, a
+        // file named otherwise, and two renames.
+        for (stem, name) in [
+            ("Game.exe", "Game.exe"),
+            ("The Game", "Game.exe"),
+            ("Game.exe", "game.exe"),
+            ("Game.exe", "other.exe"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let d = dir.path();
+            std::fs::write(d.join(format!("{stem}.conf")), "name = \"Game.exe\"\n").unwrap();
+            let left = save_in(d, &Folder(d), name, "new", Some(stem), Agreed::default()).unwrap();
+            assert!(left.is_none());
+            assert_eq!(files(d), [(format!("{name}.conf"), "new".to_owned())]);
+        }
+    }
+
+    #[test]
+    fn renaming_over_another_profile_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for name in ["a.exe", "b.exe"] {
+            std::fs::write(d.join(format!("{name}.conf")), format!("name = {name}\n")).unwrap();
+        }
+        let before = files(d);
+        let refused = save_in(
+            d,
+            &Folder(d),
+            "b.exe",
+            "new",
+            Some("a.exe"),
+            Agreed::default(),
+        )
+        .unwrap_err();
+        assert!(refusal::<ProfileExists>(&refused).is_some());
+        assert_eq!(files(d), before);
+    }
+
+    #[test]
+    fn a_new_file_drops_lines_only_when_agreed() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let own = ["start_script = \"/opt/x\"", "new_key = 5"];
+        let text = format!(
+            "name = \"Game.exe\"\nscx_sched = lavd\ndmem_protect = true\n{}\n",
+            own.join("\n")
+        );
+        std::fs::write(d.join("The Game.conf"), &text).unwrap();
+        let before = files(d);
+        let mut profile = parse_profile(&text);
+        let mut save =
+            |agreed| save_profile_in(d, &Folder(d), &mut profile, Some("The Game"), agreed);
+        let refused = save(Agreed::default()).unwrap_err();
+        assert_eq!(refusal::<LinesLeftOut>(&refused).unwrap().0, own);
+        assert_eq!(files(d), before);
+
+        let left = save(Agreed {
+            leave_lines_out: true,
+            ..Agreed::default()
+        });
+        assert!(left.unwrap().is_none());
+        let after = files(d);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].0, "Game.exe.conf");
+        assert!(after[0].1.contains("dmem_protect = true\n"));
+        for line in own {
+            assert!(!after[0].1.contains(line), "{}", after[0].1);
+        }
+        assert_eq!(profile.start_script, None);
+    }
+
+    #[test]
+    fn lines_the_file_has_are_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let file = d.join("Game.exe.conf");
+        let text = "name = \"Game.exe\"\nstart_script = \"/opt/x\"\nnew_key = 5\n";
+        std::fs::write(&file, text).unwrap();
+        let mut profile = parse_profile(text);
+        profile.idle_inhibit = true;
+        let save = |profile: &mut GameProfile| {
+            save_profile_in(d, &Folder(d), profile, Some("Game.exe"), Agreed::default())
+        };
+        save(&mut profile).unwrap();
+        let written = std::fs::read_to_string(&file).unwrap();
+        for line in [
+            "idle_inhibit = true",
+            "start_script = \"/opt/x\"",
+            "new_key = 5",
+        ] {
+            assert!(written.lines().any(|l| l == line), "{written}");
+        }
+        profile.extra.insert("new_key".into(), "6".into());
+        assert!(save(&mut profile).is_err());
+    }
+
+    #[test]
+    fn unusable_names_are_refused() {
+        // bigame-daemon's rule, whose own tests hold the same cases.
+        for name in ["", " a", "a ", ".a", "a..b", "a/b", "Pok\u{e9}mon", "a(1)"] {
+            assert!(!valid_name(name), "{name:?}");
+            let dir = tempfile::tempdir().unwrap();
+            assert!(save_new(dir.path(), name, REPLACE).is_err());
+            assert!(files(dir.path()).is_empty(), "{name:?}");
+        }
+        for name in ["Game.exe", "7 Days+.x86_64", "a-b_c", &"a".repeat(128)] {
+            assert!(valid_name(name), "{name:?}");
+        }
+        assert!(!valid_name(&"a".repeat(129)));
+    }
+
+    #[test]
+    fn a_profile_in_falconds_format_imports() {
+        let shipped = "name = \"cs2\"\nscx_sched = lavd\nperformance_mode = true\n";
+        let (profile, ai) = parse_import(shipped).unwrap();
+        assert_eq!(profile.name, "cs2");
+        assert_eq!(profile.scx_sched, "lavd");
+        assert!(ai.is_none());
+        assert!(parse_import("scx_sched = lavd\n").is_err(), "no name");
+        assert!(parse_import("name = \"x\"\n[ai_graphics]\nmode = bare\n").is_err());
+    }
+
+    #[test]
+    fn unknown_keys_of_a_toml_profile_are_kept() {
+        let own = [
+            "dmem_protect = false",
+            "new_key = 5",
+            "new_path = \"/opt/a b\"",
+            "new_mask = 0x1F",
+        ];
+        let text = format!(
+            "name = \"g.exe\"\nperformance_mode = true\nstart_script = \"/opt/x\"\n{}\n\n[gamescope]\nenabled = true\nother = 1\n",
+            own.join("\n")
+        );
+        let mut profile = parse_profile_toml(&text).unwrap();
+        keep_proton_protections(&mut profile);
+        let written = serialize_profile_otter_conf(&profile);
+        let lines: Vec<&str> = written.lines().collect();
+        for line in own.iter().chain(&["start_script = \"/opt/x\""]) {
+            assert_eq!(
+                lines.iter().filter(|l| *l == line).count(),
+                1,
+                "{line} in {written}"
+            );
+        }
+        assert!(!written.contains("other"), "a table's key: {written}");
+    }
+
+    #[test]
+    fn missing_performance_mode_reads_as_off() {
+        // falcond's own default for the key (its Profile.zig).
+        assert!(!parse_profile_otter_conf("name = \"x\"\nscx_sched = lavd\n").performance_mode);
+    }
 
     #[test]
     fn a_proton_games_profile_keeps_falconds_protections() {
