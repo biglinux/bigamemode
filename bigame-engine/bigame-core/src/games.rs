@@ -179,6 +179,16 @@ impl DetectedGame {
         !self.executables.is_empty()
     }
 
+    /// The name of the script a menu game is started by. It is no profile key,
+    /// but the program it starts often has its name.
+    #[must_use]
+    pub fn menu_script(&self) -> Option<&str> {
+        if self.has_real_executable() || self.source != Source::Native {
+            return None;
+        }
+        self.launch_file.as_deref()?.file_name()?.to_str()
+    }
+
     /// What makes this game the same game as another: its Steam or Flatpak
     /// id, its install directory, the file that starts it — and, failing all
     /// of those, its title within one launcher.
@@ -1142,8 +1152,11 @@ pub fn menu_games_in(
                 };
                 let found = if via_shell && in_folder.is_absolute() && in_folder.is_file() {
                     Some(in_folder)
-                } else {
+                } else if launched.contains('/') {
                     resolve_program(&in_folder.to_string_lossy(), path_dirs)
+                } else {
+                    // The shell looks in `PATH` too.
+                    resolve_program(&launched, path_dirs)
                 };
                 let Some(program_path) = found else {
                     tracing::debug!(entry = %path.display(), program = %game.program, "ignoring menu entry: program not found");
@@ -3315,7 +3328,12 @@ mod tests {
         write(&apps.join("a.desktop"), entry(false).as_bytes());
         write(&apps.join("b.desktop"), entry(true).as_bytes());
 
-        let games: Vec<DetectedGame> = menu_games_in(&[apps], &[], &[])
+        // A shell finds a bare name in PATH, wherever it starts.
+        let by_name = entry(false).replace("bin/run -x", "sh -c \"port\"");
+        write(&apps.join("c.desktop"), by_name.as_bytes());
+        write_executable(&root.join("path/port"), b"#!/bin/sh\n");
+
+        let games: Vec<DetectedGame> = menu_games_in(&[apps], &[root.join("path")], &[])
             .into_iter()
             .map(DetectedGame::from)
             .collect();
@@ -3330,6 +3348,7 @@ mod tests {
             )
         );
         assert_eq!(games[1].launch_command, None, "no terminal to draw in");
+        assert_eq!(games[2].launch_file, Some(root.join("path/port")));
         let _ = fs::remove_dir_all(&root);
     }
 
