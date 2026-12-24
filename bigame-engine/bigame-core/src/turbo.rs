@@ -40,7 +40,6 @@ use crate::booster::knob::Knob;
 use crate::booster::plan::Skipped;
 use crate::booster::report::Report as BoosterReport;
 use crate::capabilities::Capabilities;
-use crate::hardware::{Chassis, Hardware};
 use crate::text::{Arg, N_, Text};
 
 /// The unit Turbo switches.
@@ -458,8 +457,6 @@ pub enum Section {
 pub enum Kind {
     /// falcond's per-game optimization as a whole.
     GameBackend,
-    /// Which of falcond's profile sets is loaded.
-    ProfileSet,
     /// Feral `GameMode`.
     GameMode,
     /// The sched-ext scheduler.
@@ -503,7 +500,15 @@ pub struct Report {
     /// Unix time.
     pub at: u64,
     /// Everything that was considered, in order.
+    #[serde(deserialize_with = "known_items")]
     pub items: Vec<Item>,
+}
+
+/// The items this build knows: a report another version kept can hold others.
+fn known_items<'de, D: serde::Deserializer<'de>>(items: D) -> Result<Vec<Item>, D::Error> {
+    let items = Vec::<serde_json::Value>::deserialize(items)?;
+    let known = items.into_iter().map(serde_json::from_value);
+    Ok(known.filter_map(Result::ok).collect())
 }
 
 impl Report {
@@ -579,8 +584,6 @@ fn booster_failed(report: &mut Report, error: &anyhow::Error) {
 pub enum Step {
     /// Reading hardware and tools.
     Detecting,
-    /// Correcting which of falcond's profile sets it loads.
-    ConfiguringProfiles,
     /// Starting or stopping per-game optimization.
     SwitchingBackend,
     /// Running the Booster's global plan.
@@ -590,20 +593,6 @@ pub enum Step {
 }
 
 // ── Transitions ──────────────────────────────────────────────────────────────
-
-/// The profile set falcond should load on this machine, if the current one
-/// is clearly wrong.
-///
-/// Narrow on purpose: only the one mismatch with an unambiguous answer is
-/// corrected. falcond's `handheld` profiles run games in power-saving mode
-/// (`perf=false`, `scx_lavd` with the `power` property); on anything that is
-/// not a handheld that is the wrong set. `htpc` is left alone — a desktop may
-/// well be one — and so is anything a person chose on a real handheld.
-#[must_use]
-pub fn corrected_profile_mode(chassis: Chassis, current: &str) -> Option<&'static str> {
-    (current == "handheld" && matches!(chassis, Chassis::Desktop | Chassis::Laptop))
-        .then_some("none")
-}
 
 /// Turn Turbo on.
 ///
@@ -615,7 +604,6 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
     // The preset chosen when Turbo was asked for, whatever changes meanwhile.
     let preset = crate::turbo_preset::chosen();
     progress(Step::Detecting);
-    let hardware = Hardware::detect();
     let caps = Capabilities::detect();
     let mut report = Report {
         turned_on: true,
@@ -641,7 +629,7 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
     let mut running = true;
     let mut backend = caps.falcond_usable;
     if caps.falcond_usable {
-        running = enable_backend(&hardware, &mut report, &mut progress).await;
+        running = enable_backend(&mut report, &mut progress).await;
         if !running && crate::falcond_compat::crashes_here() {
             // It crashed on this processor just now, and the helper
             // recorded it: Turbo goes on without it, as without falcond.
@@ -817,47 +805,7 @@ async fn backend_active() -> bool {
 /// Enable and start falcond, and say so in the report. Returns whether it
 /// runs afterwards: a start that reported an error may still have brought it
 /// up, and one that did not leaves Turbo off.
-async fn enable_backend<F: FnMut(Step)>(
-    hardware: &Hardware,
-    report: &mut Report,
-    progress: &mut F,
-) -> bool {
-    // Profile set first, so falcond starts with the right one rather than
-    // loading the wrong set and reloading.
-    if let Ok(mut config) = crate::config::read()
-        && let Some(fixed) = corrected_profile_mode(hardware.chassis, &config.profile_mode)
-    {
-        progress(Step::ConfiguringProfiles);
-        let before = config.profile_mode.clone();
-        config.profile_mode = fixed.to_owned();
-        match crate::config::write(&config).await {
-            Ok(()) if crate::config::read().is_ok_and(|c| c.profile_mode == fixed) => report.push(
-                Kind::ProfileSet,
-                Section::Verified,
-                "Big Game Mode",
-                Text::with(
-                    N_(
-                        "%s → %s: the handheld profiles run games in power-saving mode, \
-                            and this machine is not a handheld",
-                    ),
-                    [Arg::Raw(before), Arg::Text(desktop_set())],
-                ),
-            ),
-            Ok(()) => report.push(
-                Kind::ProfileSet,
-                Section::Failed,
-                "Big Game Mode",
-                Text::plain(N_("the configuration was written but reads back unchanged")),
-            ),
-            Err(e) => report.push(
-                Kind::ProfileSet,
-                Section::Failed,
-                "Big Game Mode",
-                crate::error::describe(&e),
-            ),
-        }
-    }
-
+async fn enable_backend<F: FnMut(Step)>(report: &mut Report, progress: &mut F) -> bool {
     progress(Step::SwitchingBackend);
     let result = async {
         let proxy = crate::dbus_client::daemon_proxy().await?;
@@ -1583,21 +1531,17 @@ mod tests {
     }
 
     #[test]
-    fn handheld_profiles_are_corrected_only_off_handhelds() {
-        assert_eq!(
-            corrected_profile_mode(Chassis::Desktop, "handheld"),
-            Some("none")
-        );
-        assert_eq!(
-            corrected_profile_mode(Chassis::Laptop, "handheld"),
-            Some("none")
-        );
-        // A handheld keeps its handheld set, and nothing else is second-guessed.
-        assert_eq!(corrected_profile_mode(Chassis::Handheld, "handheld"), None);
-        assert_eq!(corrected_profile_mode(Chassis::Desktop, "htpc"), None);
-        assert_eq!(corrected_profile_mode(Chassis::Desktop, "none"), None);
-        // Unknown hardware is not guessed at.
-        assert_eq!(corrected_profile_mode(Chassis::Unknown, "handheld"), None);
+    fn another_versions_report_still_reads() {
+        // As 3.1.0 kept one after changing falcond's profile set.
+        let kept = r#"{"turned_on": true, "at": 7, "items": [
+            {"kind": {"kind": "profile_set"}, "section": "verified",
+             "owner": "Big Game Mode", "detail": "handheld to desktop"},
+            {"kind": {"kind": "game_backend"}, "section": "verified",
+             "owner": "falcond", "detail": "running"}]}"#;
+        let report: Report = serde_json::from_str(kept).unwrap();
+        assert!(report.turned_on);
+        let kinds: Vec<Kind> = report.items.into_iter().map(|item| item.kind).collect();
+        assert_eq!(kinds, [Kind::GameBackend]);
     }
 
     #[test]
