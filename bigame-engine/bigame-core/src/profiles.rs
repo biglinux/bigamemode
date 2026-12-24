@@ -448,14 +448,32 @@ pub fn load(name: &str) -> Result<GameProfile> {
 }
 
 /// Parse a profile that is TOML: an export, an older version's file, or one
-/// of falcond's with no bare word in it.
+/// of falcond's with no bare word in it. Keys this build does not know go to
+/// `extra`, as in [`parse_profile_otter_conf`].
 fn parse_profile_toml(content: &str) -> Result<GameProfile, toml::de::Error> {
-    toml::from_str(content)
+    let mut p: GameProfile = toml::from_str(content)?;
+    let keys: toml::Table = toml::from_str(content)?;
+    // From the text, not from the parsed value: the helper takes such a key
+    // only with the value written as it is in the file.
+    let before_tables: Vec<&str> = content
+        .lines()
+        .take_while(|l| !l.trim_start().starts_with('['))
+        .collect();
+    for (key, value) in parse_profile_otter_conf(&before_tables.join("\n")).extra {
+        if keys.contains_key(&key) {
+            p.extra.entry(key).or_insert(value);
+        }
+    }
+    Ok(p)
 }
 
 /// Parse a profile from `otter_conf` format (bare identifiers for enums).
 fn parse_profile_otter_conf(content: &str) -> GameProfile {
-    let mut p = GameProfile::default();
+    // What falcond takes a missing key for, unlike a new profile's default.
+    let mut p = GameProfile {
+        performance_mode: false,
+        ..GameProfile::default()
+    };
     for line in content.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -1180,6 +1198,38 @@ mod tests {
         assert!(ai.is_none());
         assert!(parse_import("scx_sched = lavd\n").is_err(), "no name");
         assert!(parse_import("name = \"x\"\n[ai_graphics]\nmode = bare\n").is_err());
+    }
+
+    #[test]
+    fn unknown_keys_of_a_toml_profile_are_kept() {
+        let own = [
+            "dmem_protect = false",
+            "new_key = 5",
+            "new_path = \"/opt/a b\"",
+            "new_mask = 0x1F",
+        ];
+        let text = format!(
+            "name = \"g.exe\"\nperformance_mode = true\nstart_script = \"/opt/x\"\n{}\n\n[gamescope]\nenabled = true\nother = 1\n",
+            own.join("\n")
+        );
+        let mut profile = parse_profile_toml(&text).unwrap();
+        keep_proton_protections(&mut profile);
+        let written = serialize_profile_otter_conf(&profile);
+        let lines: Vec<&str> = written.lines().collect();
+        for line in own.iter().chain(&["start_script = \"/opt/x\""]) {
+            assert_eq!(
+                lines.iter().filter(|l| *l == line).count(),
+                1,
+                "{line} in {written}"
+            );
+        }
+        assert!(!written.contains("other"), "a table's key: {written}");
+    }
+
+    #[test]
+    fn missing_performance_mode_reads_as_off() {
+        // falcond's own default for the key (its Profile.zig).
+        assert!(!parse_profile_otter_conf("name = \"x\"\nscx_sched = lavd\n").performance_mode);
     }
 
     #[test]
