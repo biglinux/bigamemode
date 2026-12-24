@@ -346,17 +346,31 @@ fn scheduler_chatter(source: Source, message: &str) -> bool {
     }
 }
 
-/// Whether `text` holds one of `words` whole, and not counted as none ("0
-/// errors", "no warnings").
+/// Whether `before` ends by counting none of `word`: "no warnings", "0 errors",
+/// "3 passed, 0 failed". "GPU 0 failed" names a device.
+fn counted_none(before: &str, word: &str, after: &str) -> bool {
+    let Some(before) = before.strip_suffix(' ') else {
+        return false;
+    };
+    let count = before.rfind([' ', ',', '(']).map_or(0, |at| at + 1);
+    let (clause, count) = before.split_at(count);
+    match count {
+        "no" => true,
+        "0" if word.ends_with('s') => true,
+        "0" => !clause.trim_end().ends_with(char::is_alphanumeric) && !after.starts_with(' '),
+        _ => false,
+    }
+}
+
+/// Whether `text` holds one of `words` whole, and not counted as none.
 fn says(text: &str, words: &[&str]) -> bool {
     let in_word = |c: char| c.is_alphanumeric() || c == '_';
     words.iter().any(|word| {
         text.match_indices(word).any(|(at, _)| {
-            let before = &text[..at];
-            let none = before.strip_suffix(' ').is_some_and(|counted| {
-                matches!(counted.rsplit(|c| !in_word(c)).next(), Some("0" | "no"))
-            });
-            !none && !before.ends_with(in_word) && !text[at + word.len()..].starts_with(in_word)
+            let (before, after) = (&text[..at], &text[at + word.len()..]);
+            !before.ends_with(in_word)
+                && !after.starts_with(in_word)
+                && !counted_none(before, word, after)
         })
     })
 }
@@ -1816,6 +1830,15 @@ mod tests {
             ("0 errors, 0 failed", Level::Info),
             ("10 errors, 0 failed", Level::Error),
             ("no warnings", Level::Info),
+            ("done (0 errors, 0 warnings)", Level::Info),
+            ("5 passed; 0 failed; 1 ignored", Level::Info),
+            ("no error was found", Level::Info),
+            // A device and a version, not a count.
+            ("GPU 0 error: hang", Level::Error),
+            ("GPU 0 failed", Level::Error),
+            ("vkBasalt 0.3.2.0 failed", Level::Error),
+            ("layer 1.1.0 failed to attach", Level::Error),
+            ("0 failed to attach", Level::Error),
             ("2 warnings", Level::Warning),
         ] {
             assert_eq!(classify(Some(6), message), level, "{message}");
