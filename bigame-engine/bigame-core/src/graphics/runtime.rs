@@ -16,7 +16,7 @@ use super::optiscaler::{LogFindings, read_log};
 use super::transaction::{FileState, verify};
 
 /// How long a game may run before a missing DLL counts as "not detected".
-const GRACE: Duration = Duration::from_secs(45);
+pub const GRACE: Duration = Duration::from_secs(45);
 
 /// What AI Graphics is doing for a game right now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

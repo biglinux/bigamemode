@@ -223,9 +223,13 @@ pub fn ask_conflict(
 }
 
 /// Start a sentence with a capital: the matrix writes its reasons as
-/// clauses.
+/// clauses. A file name in front (`dxgi.dll`) keeps its letters.
 #[must_use]
 pub fn sentence(s: &str) -> String {
+    let first = s.split_whitespace().next().unwrap_or_default();
+    if first.trim_end_matches(['.', '…']).contains('.') {
+        return s.to_owned();
+    }
     let mut c = s.chars();
     c.next()
         .map(|f| f.to_uppercase().chain(c).collect())

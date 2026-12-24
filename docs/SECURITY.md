@@ -262,7 +262,8 @@ directories only, ≤ 1 GiB). Nothing downloaded is executed by Big Game Mode.
 - Any failure rolls back. An apply interrupted by a crash or power loss is
   rolled back the next time the application starts.
 - Removal follows the manifest and the hashes, never file names:
-  - a file changed by someone else is left alone;
+  - a file changed by someone else is left alone unless the user asks for it
+    to be replaced, and then a copy of it is kept;
   - an edited configuration is kept as a copy;
   - a file deleted by a game update gets its original back;
   - a damaged backup is never restored.

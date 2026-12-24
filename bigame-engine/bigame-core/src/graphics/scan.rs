@@ -338,7 +338,8 @@ fn has_ext(name: &str, ext: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
-fn component_kind(file_lower: &str) -> Option<ComponentKind> {
+/// What the file `file_lower`, a lower-case name, is by its name alone.
+pub(super) fn component_kind(file_lower: &str) -> Option<ComponentKind> {
     use ComponentKind as K;
     Some(match file_lower {
         "nvngx_dlss.dll" => K::DlssSuperResolution,

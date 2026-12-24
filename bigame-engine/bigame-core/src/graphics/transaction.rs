@@ -21,7 +21,8 @@
 //!
 //! Removal trusts the manifest and the hashes, never file names: a file is
 //! taken out only if it is still exactly what was placed. A *binary* that has
-//! changed since belongs to whatever changed it and is left alone; a *config*
+//! changed since belongs to whatever changed it and is replaced only when the
+//! user asks ([`Changed::Replace`]), a copy of it kept; a *config*
 //! that has changed is Big Game Mode's own file with the user's edits in it, so
 //! the edited copy is kept before the file is removed.
 
@@ -78,10 +79,34 @@ pub enum FileOutcome {
     /// A config the user (or its tool) edited: the edited copy was kept at
     /// the second path before the file was removed or restored.
     EditedCopyKept(PathBuf, PathBuf),
+    /// A binary that changed since it was placed, taken out as
+    /// [`Changed::Replace`] asks: a copy of it was kept at the second path.
+    ChangedCopyKept(PathBuf, PathBuf),
     /// The folder of a file that replaced one of the game's is not in the
     /// game any more: the original has nowhere to go back to, and its copy
     /// is kept at the second path.
     OriginalKept(PathBuf, PathBuf),
+}
+
+/// What becomes of a binary in the game that is not the one placed there: it
+/// may be another program's, so the user is asked first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Changed {
+    /// It stays as it is.
+    Leave,
+    /// A copy of it is kept, and what belongs there takes its place.
+    Replace,
+}
+
+/// What [`repair_files`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Repaired {
+    /// The files put back.
+    pub placed: Vec<PathBuf>,
+    /// The binaries that are not the ones placed, and were left alone.
+    pub changed: Vec<PathBuf>,
+    /// Where the copies of the replaced ones are.
+    pub copies: Vec<PathBuf>,
 }
 
 /// What [`verify`] found for one file.
@@ -509,7 +534,7 @@ pub fn apply(
     })();
     if let Err(e) = placed {
         tracing::warn!(target: "graphics", game = game_key, error = %e, "apply failed; rolling back");
-        rollback(state_dir, &m).context("rollback after a failed apply")?;
+        rollback(state_dir, &m, Changed::Leave).context("rollback after a failed apply")?;
         return Err(UserError::plain(N_("apply failed and was rolled back"))
             .caused_by(e)
             .into());
@@ -524,9 +549,16 @@ pub fn apply(
 }
 
 /// Put back the file `e` records in the game at `root`, or take it out when
-/// it replaced none. A configuration with the user's edits is first copied
-/// into `edited`, a folder under `state_dir`.
-fn put_back(state_dir: &Path, root: &Path, e: &Entry, edited: &Path) -> Result<FileOutcome> {
+/// it replaced none. A configuration with the user's edits, and a changed
+/// binary that is to be replaced, are first copied into `edited`, a folder
+/// under `state_dir`.
+fn put_back(
+    state_dir: &Path,
+    root: &Path,
+    e: &Entry,
+    edited: &Path,
+    changed: Changed,
+) -> Result<FileOutcome> {
     let (target, found) = found_at(root, &e.path)?;
     let original = e.replaced.as_ref();
     let current = match found {
@@ -571,21 +603,37 @@ fn put_back(state_dir: &Path, root: &Path, e: &Entry, edited: &Path) -> Result<F
             FileOutcome::Removed(e.path.clone())
         });
     }
-    match e.kind {
-        FileKind::Binary => {
-            tracing::warn!(target: "graphics", file = %target.display(),
-                "changed since it was installed; left in place");
-            Ok(FileOutcome::KeptChanged(e.path.clone()))
-        }
-        FileKind::Config => {
-            let keep = edited.join(&e.path);
-            std::fs::create_dir_all(keep.parent().context("no parent")?)?;
-            std::fs::copy(&target, &keep)?;
-            sync_copy(&keep, state_dir)?;
-            restore_or_remove(&target, original)?;
-            Ok(FileOutcome::EditedCopyKept(e.path.clone(), keep))
-        }
+    if (e.kind, changed) == (FileKind::Binary, Changed::Leave) {
+        tracing::warn!(target: "graphics", file = %target.display(),
+            "changed since it was installed; left in place");
+        return Ok(FileOutcome::KeptChanged(e.path.clone()));
     }
+    let keep = keep_copy(state_dir, &target, &e.path, edited)?;
+    restore_or_remove(&target, original)?;
+    Ok(match e.kind {
+        FileKind::Binary => FileOutcome::ChangedCopyKept(e.path.clone(), keep),
+        FileKind::Config => FileOutcome::EditedCopyKept(e.path.clone(), keep),
+    })
+}
+
+/// Copy `target`, the game's file `rel`, into `edited`, a folder under
+/// `state_dir`, and return where the copy is once it is on disk.
+fn keep_copy(state_dir: &Path, target: &Path, rel: &Path, edited: &Path) -> Result<PathBuf> {
+    let keep = edited.join(rel);
+    std::fs::create_dir_all(keep.parent().context("no parent")?)?;
+    std::fs::copy(target, &keep)?;
+    sync_copy(&keep, state_dir)?;
+    Ok(keep)
+}
+
+/// A new folder for the copies one change to the game `key` keeps, named
+/// apart from any other's: two in the same second would otherwise write over
+/// each other's copies.
+fn edited_folder(state_dir: &Path, key: &str) -> PathBuf {
+    Manifest::backup_dir(state_dir, key).join(manifest::unique_name(&format!(
+        "edited-{}-",
+        crate::unix_now()
+    )))
 }
 
 /// Take the run-time file `rel` out of the game `m` is for, its last content
@@ -628,8 +676,13 @@ fn record_what_is_left(
             .save(state_dir)?;
         }
         // The configured payload copies are only needed while installed
-        // (Repair and Apply read the staged ini).
-        let _ = std::fs::remove_dir_all(state_dir.join(&m.game_key).join("staging"));
+        // (Repair and Apply read the staged ini); one a crash left goes too.
+        let game = std::fs::read_dir(state_dir.join(&m.game_key));
+        for dir in game.into_iter().flatten().flatten() {
+            if dir.file_name().to_string_lossy().starts_with("staging") {
+                let _ = std::fs::remove_dir_all(dir.path());
+            }
+        }
         return Ok(());
     }
     let left = entries.iter().map(|e| &e.path).chain(&generated);
@@ -654,10 +707,10 @@ fn record_what_is_left(
 /// Used for failed and interrupted applies, and by [`remove`]. For each
 /// entry: a file that is exactly what was placed is taken out and the
 /// original put back; a missing file gets its original back; a changed
-/// binary — or a link, or anything that is not a plain file — is left
-/// alone; a changed config is kept as a copy first. What is left alone, or
-/// has no folder in the game to go back to, keeps its original's backup,
-/// listed in [`kept`].
+/// binary goes as `changed` says; a link, or anything that is not a plain
+/// file, is left alone; a changed config is kept as a copy first. What is
+/// left alone, or has no folder in the game to go back to, keeps its
+/// original's backup, listed in [`kept`].
 ///
 /// A manifest that still has game settings to put back is not deleted: it is
 /// saved with its files gone from it, so the settings do not lose their
@@ -670,7 +723,7 @@ fn record_what_is_left(
 /// drive is not mounted: every file would read as missing, and nothing
 /// would be undone), or a file cannot be restored or removed; every other
 /// file is put back all the same.
-pub fn rollback(state_dir: &Path, m: &Manifest) -> Result<Vec<FileOutcome>> {
+pub fn rollback(state_dir: &Path, m: &Manifest, changed: Changed) -> Result<Vec<FileOutcome>> {
     let files_recorded = !m.entries.is_empty() || !m.generated.is_empty();
     if files_recorded && !m.install_root.is_dir() {
         bail!(UserError::with(
@@ -692,14 +745,9 @@ pub fn rollback(state_dir: &Path, m: &Manifest) -> Result<Vec<FileOutcome>> {
     let mut left = Vec::new();
     let mut generated_left = Vec::new();
     let mut failed: Vec<(&Path, anyhow::Error)> = Vec::new();
-    // One folder for every edited config this rollback keeps, named apart
-    // from any other rollback's: two in the same second would otherwise
-    // write over each other's copies.
-    let edited_root = Manifest::backup_dir(state_dir, &m.game_key).join(manifest::unique_name(
-        &format!("edited-{}-", crate::unix_now()),
-    ));
+    let edited_root = edited_folder(state_dir, &m.game_key);
     for e in &m.entries {
-        let outcome = match put_back(state_dir, &m.install_root, e, &edited_root) {
+        let outcome = match put_back(state_dir, &m.install_root, e, &edited_root, changed) {
             Ok(outcome) => outcome,
             Err(error) => {
                 tracing::warn!(target: "graphics", file = %e.path.display(),
@@ -719,7 +767,7 @@ pub fn rollback(state_dir: &Path, m: &Manifest) -> Result<Vec<FileOutcome>> {
             FileOutcome::OriginalKept(_, copy) => {
                 kept_now.push((e.path.clone(), copy.clone()));
             }
-            FileOutcome::EditedCopyKept(_, copy) => {
+            FileOutcome::EditedCopyKept(_, copy) | FileOutcome::ChangedCopyKept(_, copy) => {
                 kept_now.push((e.path.clone(), copy.clone()));
                 spent.extend(&e.replaced);
                 touch(&e.path);
@@ -905,7 +953,7 @@ pub fn remove(state_dir: &Path, game_key: &str) -> Result<Vec<FileOutcome>> {
     let m = Manifest::load(state_dir, game_key)?.ok_or_else(|| {
         UserError::with(N_("Big Game Mode has installed nothing in %s"), [game_key])
     })?;
-    rollback(state_dir, &m)
+    rollback(state_dir, &m, Changed::Leave)
 }
 
 /// Roll back every manifest left in [`State::Applying`] — applies cut short by
@@ -936,7 +984,7 @@ pub fn recover(state_dir: &Path) -> Result<Vec<(String, Result<Vec<FileOutcome>>
             && m.state == State::Applying
         {
             tracing::warn!(target: "graphics", game = %key, "interrupted apply found; rolling back");
-            done.push((key, rollback(state_dir, &m)));
+            done.push((key, rollback(state_dir, &m, Changed::Leave)));
         }
     }
     Ok(done)
@@ -1003,7 +1051,7 @@ fn with_hash_cache<R>(f: impl FnOnce(&mut HashCache) -> R) -> R {
 
 /// Check every file of `m` against what was placed. One that is there but
 /// cannot be read, or became a link, is not what was placed: it is
-/// [`FileState::Changed`], which [`repair_missing`] leaves alone.
+/// [`FileState::Changed`].
 #[must_use]
 pub fn verify(m: &Manifest) -> Vec<(PathBuf, FileState)> {
     m.entries
@@ -1021,15 +1069,38 @@ pub fn verify(m: &Manifest) -> Vec<(PathBuf, FileState)> {
         .collect()
 }
 
+/// Whether the changed file at `path` is a plain file, so [`Changed::Replace`]
+/// can take its place: a link stays, whoever made it.
+fn is_replaceable(m: &Manifest, path: &Path) -> bool {
+    resolve_inside(&m.install_root, path)
+        .is_ok_and(|t| std::fs::symlink_metadata(t).is_ok_and(|md| md.is_file()))
+}
+
+/// The binaries of `m` that are not the ones placed any more and that
+/// [`Changed::Replace`] would replace.
+#[must_use]
+pub fn replaceable(m: &Manifest) -> Vec<PathBuf> {
+    verify(m)
+        .into_iter()
+        .filter(|(path, state)| *state == FileState::Changed && is_replaceable(m, path))
+        .map(|(path, _)| path)
+        .collect()
+}
+
 /// Put back files of `m` that are missing, from `payload` (the same files the
-/// install used, from Big Game Mode's cache). Changed files are not touched:
-/// a changed binary has another owner now, and a changed config holds the
-/// user's settings.
+/// install used, from Big Game Mode's cache), and with [`Changed::Replace`]
+/// the binaries that are not the ones placed, each kept as a copy first. A
+/// changed config holds the user's settings and stays; so does a link.
 ///
 /// # Errors
-/// Returns an error if a missing file cannot be placed or its payload does
-/// not match the manifest.
-pub fn repair_missing(m: &Manifest, payload: &[PlannedFile]) -> Result<Vec<PathBuf>> {
+/// Returns an error if a file cannot be placed or its payload does not match
+/// the manifest.
+pub fn repair_files(
+    state_dir: &Path,
+    m: &Manifest,
+    payload: &[PlannedFile],
+    changed: Changed,
+) -> Result<Repaired> {
     if !m.install_root.is_dir() {
         bail!(UserError::with(
             N_("the game's folder %s is not there; nothing was changed"),
@@ -1037,10 +1108,18 @@ pub fn repair_missing(m: &Manifest, payload: &[PlannedFile]) -> Result<Vec<PathB
         ));
     }
     // Everything checked before anything is placed.
+    let mut done = Repaired::default();
     let mut todo = Vec::new();
     for (path, state) in verify(m) {
-        if state != FileState::Missing {
-            continue;
+        match state {
+            FileState::Intact | FileState::Edited => continue,
+            FileState::Missing => {}
+            FileState::Changed => {
+                if changed == Changed::Leave || !is_replaceable(m, &path) {
+                    done.changed.push(path);
+                    continue;
+                }
+            }
         }
         let entry = m
             .entries
@@ -1070,10 +1149,10 @@ pub fn repair_missing(m: &Manifest, payload: &[PlannedFile]) -> Result<Vec<PathB
                 [parent.display().to_string()]
             ));
         }
-        todo.push((path, target, src.source.clone()));
+        todo.push((path, target, src.source.clone(), state));
     }
-    let mut repaired = Vec::new();
-    for (path, target, source) in todo {
+    let edited_root = edited_folder(state_dir, &m.game_key);
+    for (path, target, source, state) in todo {
         for d in m
             .created_dirs
             .iter()
@@ -1084,10 +1163,15 @@ pub fn repair_missing(m: &Manifest, payload: &[PlannedFile]) -> Result<Vec<PathB
                 std::fs::create_dir(&dir).with_context(|| format!("create {}", dir.display()))?;
             }
         }
+        if state == FileState::Changed {
+            let copy = keep_copy(state_dir, &target, &path, &edited_root)?;
+            remember_kept(state_dir, m, &[(path.clone(), copy.clone())])?;
+            done.copies.push(copy);
+        }
         place(&source, &target)?;
-        repaired.push(path);
+        done.placed.push(path);
     }
-    Ok(repaired)
+    Ok(done)
 }
 
 #[cfg(test)]
@@ -1434,11 +1518,42 @@ mod tests {
         std::fs::remove_file(fx.game.join("dxgi.dll")).unwrap();
         std::fs::write(fx.game.join("OptiScaler.ini"), b"user edit").unwrap();
         assert_eq!(
-            repair_missing(&m, &files).unwrap(),
+            repair_files(&fx.state, &m, &files, Changed::Leave)
+                .unwrap()
+                .placed,
             [PathBuf::from("dxgi.dll")]
         );
         assert_eq!(read(&fx.game.join("dxgi.dll")), b"ours");
         assert_eq!(read(&fx.game.join("OptiScaler.ini")), b"user edit");
+    }
+
+    #[test]
+    fn a_changed_binary_is_replaced_only_when_asked() {
+        let fx = fixture();
+        let dll = fx.game.join("dxgi.dll");
+        std::fs::write(&dll, b"original").unwrap();
+        let files = [planned(&fx, "dxgi.dll", b"ours", FileKind::Binary)];
+        let m = apply(&fx.state, &g(&fx), src(), &files, &[]).unwrap();
+        std::fs::write(&dll, b"reshade").unwrap();
+
+        let left = repair_files(&fx.state, &m, &files, Changed::Leave).unwrap();
+        assert_eq!(left.changed, [PathBuf::from("dxgi.dll")]);
+        assert_eq!(read(&dll), b"reshade");
+
+        let done = repair_files(&fx.state, &m, &files, Changed::Replace).unwrap();
+        assert_eq!(done.placed, [PathBuf::from("dxgi.dll")]);
+        assert_eq!(read(&dll), b"ours");
+        assert_eq!(read(&done.copies[0]), b"reshade");
+
+        std::fs::write(&dll, b"reshade 2").unwrap();
+        let out = rollback(&fx.state, &m, Changed::Replace).unwrap();
+        let [FileOutcome::ChangedCopyKept(_, copy)] = out.as_slice() else {
+            panic!("{out:?}");
+        };
+        assert_eq!(read(copy), b"reshade 2");
+        assert_eq!(read(&dll), b"original");
+        assert_eq!(kept(&fx.state).len(), 2);
+        assert!(Manifest::load(&fx.state, "g").unwrap().is_none());
     }
 
     #[test]
@@ -1548,11 +1663,11 @@ mod tests {
         // A folder of the game's gone: nothing is placed, nor made.
         std::fs::remove_dir_all(fx.game.join("bin")).unwrap();
         std::fs::remove_dir_all(fx.game.join("made")).unwrap();
-        assert!(repair_missing(&m, &files).is_err());
+        assert!(repair_files(&fx.state, &m, &files, Changed::Leave).is_err());
         assert!(!fx.game.join("bin").exists() && !fx.game.join("made").exists());
         // Its own folder is made again.
         std::fs::create_dir(fx.game.join("bin")).unwrap();
-        repair_missing(&m, &files).unwrap();
+        repair_files(&fx.state, &m, &files, Changed::Leave).unwrap();
         assert_eq!(read(&fx.game.join("made/x.dll")), b"x");
         assert_eq!(read(&fx.game.join("bin/dxgi.dll")), b"ours");
     }
@@ -1817,7 +1932,9 @@ mod tests {
         std::fs::remove_file(fx.game.join("nvngx.dll")).unwrap();
         std::os::unix::fs::symlink("/elsewhere.dll", fx.game.join("nvngx.dll")).unwrap();
         assert!(verify(&m).iter().all(|(_, s)| *s == FileState::Changed));
-        assert!(repair_missing(&m, &files).unwrap().is_empty());
+        let done = repair_files(&fx.state, &m, &files, Changed::Replace).unwrap();
+        assert!(done.placed.is_empty(), "{done:?}");
+        assert_eq!(done.changed.len(), m.entries.len());
         assert!(fx.game.join("nvngx.dll").is_symlink());
     }
 

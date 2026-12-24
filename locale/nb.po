@@ -677,6 +677,14 @@ msgstr "Et spill kjører under Turbo, men profilen er %s"
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr "Når et spill krasjer, blir det sagt, sammen med det som var i det, og det Big Game Mode la til, kan utelates fra akkurat det spillet."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
 msgid "A game without a profile of its own gets exactly these settings: this page is the Global profile, used by every game marked “Without a profile”. A game's profile replaces only what it sets; everything else still follows this page."
 msgstr "Et spill uten egen profil får nøyaktig disse innstillingene: denne siden er den globale profilen, brukt av alle spill merket «Uten profil». En spillprofil erstatter bare det den setter; alt annet følger fortsatt denne siden."
@@ -1302,9 +1310,9 @@ msgstr "Basert på den kjente nettverksalgoritmen CAKE, tilpasset for prosessore
 msgid "Basic is one line across the top, like the Steam Deck's level 2: frame rate, frame times, CPU and GPU load and power, memory and video memory. Full is a column, like its level 3: the GPU and the CPU each with load, temperature, clock and power, then memory, frame rate and frame times. Battery appears only on a laptop. A per-game MangoHud file (wine-<game>.conf) takes precedence, and a Flatpak launcher reads its own copy."
 msgstr "Grunnleggende er én linje øverst, som Steam Decks nivå 2: bildefrekvens, frametimes, CPU- og GPU-last og effekt, minne og videominne. Full er en kolonne, som nivå 3: GPU-en og CPU-en hver med last, temperatur, klokkefrekvens og effekt, deretter minne, bildefrekvens og frametimes. Batteri vises bare på en bærbar. En MangoHud-fil per spill (wine-<game>.conf) har forrang, og en Flatpak-spillstarter leser sin egen kopi."
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1009
-msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
-msgstr "Før Bruk endrer noe, sikkerhetskopieres hver fil den ville erstatte, og hver kopi kontrolleres med sin SHA-256. Et manifest registrerer hver plassert fil, og hver av dem kontrolleres på nytt etter at den er skrevet; alt som feiler, rulles tilbake med en gang. OptiScaler-nedlastingen kontrolleres mot SHA-256-en som utgivelsen publiserer. Gjenopprett spillgrafikk fjerner bare filer som fortsatt er nøyaktig det som ble plassert, og legger hver sikkerhetskopi tilbake; en fil som et annet program har endret siden, blir latt være. Ingenting endres mens spillet kjører."
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is replaced only if you say so. Nothing changes while the game runs."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Before Big Game Mode"
@@ -1555,6 +1563,10 @@ msgstr "Endre bare det dette spillet trenger. Valg som står på «Generell konf
 msgid "Change them to: %s"
 msgstr "Endre dem til: %s"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Changed or missing since they were installed; Repair can put them back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:564
 msgid "Changed, then read back from the system to confirm it took."
 msgstr "Endret, deretter lest tilbake fra systemet for å bekrefte at det tok."
@@ -1631,6 +1643,10 @@ msgstr "Velg den som skal beholdes; den andre slås av."
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:195
 msgid "Choose the upscaler and frame generation yourself."
 msgstr "Velg oppskalerer og bildegenerering selv."
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Choose the upscaler named in the steps in the game's graphics menu"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
@@ -1849,6 +1865,10 @@ msgstr "Styrt av"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:189
 msgid "Copied"
 msgstr "Kopiert"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Copies were kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:859
 msgid "Copy"
@@ -2585,13 +2605,17 @@ msgstr "Feral GameMode gjør samme jobb som falcond. Å kjøre begge ville fått
 msgid "File"
 msgstr "Fil"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:131
-msgid "Files changed since they were installed — Repair can put missing ones back"
-msgstr "Filer endret siden de ble installert — Reparer kan legge tilbake de som mangler"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files put back"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:152
 msgid "Files put back; the game's own setting is still to be put back — press Restore again"
 msgstr "Filer lagt tilbake; spillets egen innstilling gjenstår å sette tilbake — trykk Gjenopprett igjen"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files that were placed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1017
 msgid "Files that will change"
@@ -3668,6 +3692,10 @@ msgstr "Hovedutvikler"
 msgid "Learn about Schedulers"
 msgstr "Lær om planleggere"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Leave As They Are"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:199
 msgid "Leave the game's graphics as they are."
 msgstr "La spillets grafikk være som den er."
@@ -3680,6 +3708,10 @@ msgstr "Utelat dem i dette spillet"
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:152
 msgid "Leaving them out of the game's launch settings…"
 msgstr "Utelater dem fra spillets oppstartsinnstillinger…"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Left as another program made them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:336
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:165
@@ -3954,10 +3986,6 @@ msgstr "Manglende kjøretidsavhengigheter"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:24
 msgid "Missing dependency"
 msgstr "Manglende avhengighet"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2891
-msgid "Missing files put back"
-msgstr "Manglende filer lagt tilbake"
 
 #: bigame-engine/bigame-ui/src/app.rs:632
 msgid "Missing packages"
@@ -5463,6 +5491,10 @@ msgstr "ProtonDBs vurderinger er spilleres rapporter, ikke et løfte: en oppdate
 msgid "ProtonDB, Are We Anti-Cheat Yet? and Steam"
 msgstr "ProtonDB, Are We Anti-Cheat Yet? og Steam"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Put Back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/report.rs:34
 msgid "Put back"
 msgstr "Satt tilbake"
@@ -5704,9 +5736,9 @@ msgstr "Åpne %s igjen"
 msgid "Repair"
 msgstr "Reparer"
 
-#: bigame-engine/bigame-core/src/graphics/diagnose.rs:254
-msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
-msgstr "Reparer legger tilbake manglende filer; en endret programfil tilhører det som endret den"
+#: bigame-core/src/graphics/diagnose.rs
+msgid "Repair puts missing files back, and asks before it replaces one another program changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
@@ -5714,6 +5746,10 @@ msgstr "Reparer legger ingenting tilbake i dette spillet nå; Gjenopprett spillg
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Replace it"
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Replace the changed files too?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
@@ -5805,9 +5841,9 @@ msgstr "Gjenopprett spillets grafikk"
 msgid "Restore to apply"
 msgstr "Gjenopprett for å bruke"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2365
-msgid "Restored; files another program changed since were left alone"
-msgstr "Gjenopprettet; filer som et annet program har endret siden, ble latt være"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Restored; still in the game, as another program changed them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2910
 msgid "Restoring the game's own files…"
@@ -6425,6 +6461,10 @@ msgstr "Trinn %n av %t"
 msgid "Step by step"
 msgstr "Trinn for trinn"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Still changing the game's files…"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/turbo.rs:1237
 #: bigame-engine/bigame-ui/src/standing.rs:230
 msgid "Still to be restored: %s"
@@ -6501,6 +6541,10 @@ msgstr "Systeminnstillinger → Skjerm og monitor → hovedskjermen din → Adap
 #: bigame-engine/bigame-ui/src/views/settings.rs:72
 msgid "System follows the desktop's light or dark setting"
 msgstr "System følger skrivebordets lyse eller mørke innstilling"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Take Out"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:119
 #: bigame-engine/bigame-ui/src/views/settings.rs:159
@@ -7664,6 +7708,10 @@ msgstr "Hva som brukes på systemet mens et spill kjører, og hvordan hvert elem
 msgid "What is in the game's folder now, placed by Big Game Mode."
 msgstr "Det som ligger i spillets mappe nå, plassert av Big Game Mode."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "What is installed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1551
 msgid "What is left on “General configuration” follows Tuning → Display."
 msgstr "Det som står igjen på «Generell konfigurasjon», følger Justering → Skjerm."
@@ -8108,6 +8156,10 @@ msgstr "et 64-biters spill; dette er 32-biters"
 #: bigame-engine/bigame-core/src/graphics/backend.rs:252
 msgid "a Windows game under Proton or Wine; this is a native Linux game"
 msgstr "et Windows-spill under Proton eller Wine; dette er et native Linux-spill"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "a copy of the changed file was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:295
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"

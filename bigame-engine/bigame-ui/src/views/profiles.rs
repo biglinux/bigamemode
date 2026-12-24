@@ -2332,17 +2332,22 @@ fn show_card_menu(
             let target = target.clone();
             let rescan = rescan.clone();
             glib::spawn_future_local(async move {
-                let t = target.clone();
-                // The page's Restore: Big Game Mode's Wine FSR switch goes
-                // too, and what was left alone is said, not a success.
-                let result = gio::spawn_blocking(move || bigame_core::graphics::restore(&t)).await;
+                use crate::views::ai_graphics::{Undo, ask_about_changed, restoration_text};
+                let _busy = crate::app::Busy::hold();
+                let changed = ask_about_changed(&anchor, &target, Undo::Restore).await;
+                if let Some(changed) = changed {
+                    // The page's Restore: Big Game Mode's Wine FSR switch goes
+                    // too, and what was left alone is said, not a success.
+                    let restore = move || bigame_core::graphics::restore(&target, changed);
+                    let result = gio::spawn_blocking(restore).await;
+                    let text = restoration_text(result);
+                    if let Some(overlay) = toast::overlay_for(&anchor, &text) {
+                        overlay.add_toast(toast::result(&overlay, &text));
+                    }
+                    rescan();
+                }
                 RESTORING.with_borrow_mut(|r| r.remove(&key));
                 action.set_enabled(true);
-                toast::show(
-                    &anchor,
-                    &crate::views::ai_graphics::restoration_text(result),
-                );
-                rescan();
             });
         });
         group.add_action(&restore);

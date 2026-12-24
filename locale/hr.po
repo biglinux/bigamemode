@@ -694,6 +694,14 @@ msgstr "Igra radi uz Turbo, ali profil je %s"
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr "Kad se igra sruši, to se kaže, zajedno s onim što je bilo u njoj, a ono što je dodao Big Game Mode može se izostaviti samo iz te igre."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
 msgid "A game without a profile of its own gets exactly these settings: this page is the Global profile, used by every game marked “Without a profile”. A game's profile replaces only what it sets; everything else still follows this page."
 msgstr "Igra bez vlastitog profila dobiva upravo ove postavke: ova stranica je Globalni profil, koji koristi svaka igra označena „Bez profila”. Profil igre zamjenjuje samo ono što sam postavlja; sve ostalo i dalje prati ovu stranicu."
@@ -1319,9 +1327,9 @@ msgstr "Temelji se na poznatom mrežnom algoritmu CAKE, prilagođenom za proceso
 msgid "Basic is one line across the top, like the Steam Deck's level 2: frame rate, frame times, CPU and GPU load and power, memory and video memory. Full is a column, like its level 3: the GPU and the CPU each with load, temperature, clock and power, then memory, frame rate and frame times. Battery appears only on a laptop. A per-game MangoHud file (wine-<game>.conf) takes precedence, and a Flatpak launcher reads its own copy."
 msgstr "Osnovni je jedan redak na vrhu, kao razina 2 na Steam Decku: broj sličica u sekundi, vremena sličica, opterećenje i potrošnja CPU-a i GPU-a, memorija i video memorija. Potpuni je stupac, kao njegova razina 3: GPU i CPU, svaki s opterećenjem, temperaturom, taktom i potrošnjom, zatim memorija, broj sličica u sekundi i vremena sličica. Baterija se prikazuje samo na prijenosnom računalu. MangoHud datoteka za pojedinu igru (wine-<game>.conf) ima prednost, a Flatpak pokretač čita vlastitu kopiju."
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1009
-msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
-msgstr "Prije nego što Primijeni išta promijeni, svaka datoteka koju bi zamijenio sprema se u sigurnosnu kopiju, a svaka kopija provjerava se prema svom SHA-256. Manifest bilježi svaku postavljenu datoteku, a svaka se ponovno provjerava nakon zapisivanja; sve što ne prođe provjeru odmah se poništava. Preuzeti OptiScaler provjerava se prema SHA-256 koji objavljuje njegovo izdanje. Vrati grafiku igre uklanja samo datoteke koje su i dalje točno onakve kakve su postavljene i vraća svaku sigurnosnu kopiju; datoteka koju je u međuvremenu promijenio drugi program ostaje netaknuta. Ništa se ne mijenja dok igra radi."
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is replaced only if you say so. Nothing changes while the game runs."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Before Big Game Mode"
@@ -1572,6 +1580,10 @@ msgstr "Promijenite samo ono što ova igra treba. Opcije ostavljene na „Opća 
 msgid "Change them to: %s"
 msgstr "Promijenite ih u: %s"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Changed or missing since they were installed; Repair can put them back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:564
 msgid "Changed, then read back from the system to confirm it took."
 msgstr "Promijenjeno, a zatim ponovno očitano iz sustava kao potvrda da je promjena prihvaćena."
@@ -1649,6 +1661,10 @@ msgstr "Odaberite što zadržati; drugo se isključuje."
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:195
 msgid "Choose the upscaler and frame generation yourself."
 msgstr "Sami odaberite alat za povećanje rezolucije i generiranje sličica."
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Choose the upscaler named in the steps in the game's graphics menu"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
@@ -1867,6 +1883,10 @@ msgstr "Upravlja"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:189
 msgid "Copied"
 msgstr "Kopirano"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Copies were kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:859
 msgid "Copy"
@@ -2603,13 +2623,17 @@ msgstr "Feral GameMode obavlja isti posao kao falcond. Da rade oba, dva bi uprav
 msgid "File"
 msgstr "Datoteka"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:131
-msgid "Files changed since they were installed — Repair can put missing ones back"
-msgstr "Datoteke promijenjene nakon instalacije — Popravi može vratiti one koje nedostaju"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files put back"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:152
 msgid "Files put back; the game's own setting is still to be put back — press Restore again"
 msgstr "Datoteke su vraćene; vlastitu postavku igre tek treba vratiti — ponovno pritisnite Vrati"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files that were placed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1017
 msgid "Files that will change"
@@ -3686,6 +3710,10 @@ msgstr "Glavni programer"
 msgid "Learn about Schedulers"
 msgstr "Saznajte više o raspoređivačima"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Leave As They Are"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:199
 msgid "Leave the game's graphics as they are."
 msgstr "Ostavite grafiku igre kakva jest."
@@ -3698,6 +3726,10 @@ msgstr "Izostavi ih iz ove igre"
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:152
 msgid "Leaving them out of the game's launch settings…"
 msgstr "Uklanjanje iz postavki pokretanja igre…"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Left as another program made them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:336
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:165
@@ -3972,10 +4004,6 @@ msgstr "Nedostaju ovisnosti za rad"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:24
 msgid "Missing dependency"
 msgstr "Nedostaje ovisnost"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2891
-msgid "Missing files put back"
-msgstr "Datoteke koje su nedostajale vraćene su"
 
 #: bigame-engine/bigame-ui/src/app.rs:632
 msgid "Missing packages"
@@ -5481,6 +5509,10 @@ msgstr "ProtonDB ocjene izvješća su igrača, a ne jamstvo: ažuriranje igre mo
 msgid "ProtonDB, Are We Anti-Cheat Yet? and Steam"
 msgstr "ProtonDB, Are We Anti-Cheat Yet? i Steam"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Put Back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/report.rs:34
 msgid "Put back"
 msgstr "Vraćeno"
@@ -5722,9 +5754,9 @@ msgstr "Ponovno otvori %s"
 msgid "Repair"
 msgstr "Popravi"
 
-#: bigame-engine/bigame-core/src/graphics/diagnose.rs:254
-msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
-msgstr "Popravi vraća datoteke koje nedostaju; promijenjena izvršna datoteka pripada onome što ju je promijenilo"
+#: bigame-core/src/graphics/diagnose.rs
+msgid "Repair puts missing files back, and asks before it replaces one another program changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
@@ -5732,6 +5764,10 @@ msgstr "Popravi sada u ovoj igri ništa ne vraća; Vrati grafiku igre uklanja on
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Replace it"
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Replace the changed files too?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
@@ -5823,9 +5859,9 @@ msgstr "Vrati grafiku igre"
 msgid "Restore to apply"
 msgstr "Vratite za primjenu"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2365
-msgid "Restored; files another program changed since were left alone"
-msgstr "Vraćeno; datoteke koje je u međuvremenu promijenio drugi program ostavljene su netaknute"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Restored; still in the game, as another program changed them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2910
 msgid "Restoring the game's own files…"
@@ -6443,6 +6479,10 @@ msgstr "Korak %n od %t"
 msgid "Step by step"
 msgstr "Korak po korak"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Still changing the game's files…"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/turbo.rs:1237
 #: bigame-engine/bigame-ui/src/standing.rs:230
 msgid "Still to be restored: %s"
@@ -6519,6 +6559,10 @@ msgstr "Postavke sustava → Zaslon i monitor → vaš glavni zaslon → Prilago
 #: bigame-engine/bigame-ui/src/views/settings.rs:72
 msgid "System follows the desktop's light or dark setting"
 msgstr "Sustav prati svijetlu ili tamnu postavku radne površine"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Take Out"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:119
 #: bigame-engine/bigame-ui/src/views/settings.rs:159
@@ -7685,6 +7729,10 @@ msgstr "Što se primjenjuje na sustav dok igra radi i kako je svaka stavka provj
 msgid "What is in the game's folder now, placed by Big Game Mode."
 msgstr "Što je sada u mapi igre, a postavio je Big Game Mode."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "What is installed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1551
 msgid "What is left on “General configuration” follows Tuning → Display."
 msgstr "Ono što ostane na „Opća konfiguracija” prati Podešavanje → Zaslon."
@@ -8129,6 +8177,10 @@ msgstr "potrebna je 64-bitna igra; ova je 32-bitna"
 #: bigame-engine/bigame-core/src/graphics/backend.rs:252
 msgid "a Windows game under Proton or Wine; this is a native Linux game"
 msgstr "potrebna je Windows igra pod Protonom ili Wineom; ovo je izvorna Linux igra"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "a copy of the changed file was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:295
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"

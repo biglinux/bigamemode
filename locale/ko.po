@@ -660,6 +660,14 @@ msgstr "게임이 Turbo로 실행 중이지만 프로필이 %s입니다"
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr "게임이 충돌하면 그 안에 무엇이 들어 있었는지와 함께 알려 주며, Big Game Mode가 추가한 것을 그 게임에서만 뺄 수 있습니다."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
 msgid "A game without a profile of its own gets exactly these settings: this page is the Global profile, used by every game marked “Without a profile”. A game's profile replaces only what it sets; everything else still follows this page."
 msgstr "자체 프로필이 없는 게임은 정확히 이 설정을 받습니다. 이 페이지는 전역 프로필이며 ‘프로필 없음’으로 표시된 모든 게임에 사용됩니다. 게임의 프로필은 그 프로필이 설정한 항목만 대체하고, 나머지는 모두 이 페이지를 따릅니다."
@@ -1285,9 +1293,9 @@ msgstr "유명한 CAKE 네트워킹 알고리즘을 CPU에 맞게 적용한 것�
 msgid "Basic is one line across the top, like the Steam Deck's level 2: frame rate, frame times, CPU and GPU load and power, memory and video memory. Full is a column, like its level 3: the GPU and the CPU each with load, temperature, clock and power, then memory, frame rate and frame times. Battery appears only on a laptop. A per-game MangoHud file (wine-<game>.conf) takes precedence, and a Flatpak launcher reads its own copy."
 msgstr "‘기본’은 Steam Deck의 레벨 2처럼 상단에 한 줄로 표시됩니다: 프레임률, 프레임타임, CPU와 GPU 부하 및 전력, 메모리와 비디오 메모리. ‘전체’는 레벨 3처럼 한 열로 표시됩니다: GPU와 CPU 각각의 부하, 온도, 클럭, 전력, 그다음 메모리, 프레임률, 프레임타임. 배터리는 노트북에서만 표시됩니다. 게임별 MangoHud 파일(wine-<game>.conf)이 우선하며, Flatpak 런처는 자체 사본을 읽습니다."
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1009
-msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
-msgstr "적용이 무언가를 변경하기 전에, 대체할 모든 파일을 백업하고 각 사본을 SHA-256으로 검사합니다. 배치한 모든 파일은 매니페스트에 기록되고, 각 파일은 기록된 뒤 다시 검사되며, 실패한 항목은 즉시 롤백됩니다. OptiScaler 다운로드는 해당 릴리스가 게시한 SHA-256과 대조해 검사합니다. ‘게임 그래픽 복원’은 배치했을 때와 정확히 같은 파일만 제거하고 모든 백업을 되돌려 놓습니다. 그 뒤 다른 프로그램이 변경한 파일은 그대로 둡니다. 게임이 실행되는 동안에는 아무것도 변경되지 않습니다."
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is replaced only if you say so. Nothing changes while the game runs."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Before Big Game Mode"
@@ -1538,6 +1546,10 @@ msgstr "이 게임에 필요한 것만 바꾸세요. ‘공통 설정’으로 �
 msgid "Change them to: %s"
 msgstr "다음으로 변경: %s"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Changed or missing since they were installed; Repair can put them back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:564
 msgid "Changed, then read back from the system to confirm it took."
 msgstr "변경한 뒤 시스템에서 다시 읽어 적용되었는지 확인했습니다."
@@ -1613,6 +1625,10 @@ msgstr "유지할 것을 선택하세요. 다른 하나는 꺼집니다."
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:195
 msgid "Choose the upscaler and frame generation yourself."
 msgstr "업스케일러와 프레임 생성을 직접 선택합니다."
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Choose the upscaler named in the steps in the game's graphics menu"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
@@ -1831,6 +1847,10 @@ msgstr "제어 주체"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:189
 msgid "Copied"
 msgstr "복사됨"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Copies were kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:859
 msgid "Copy"
@@ -2567,13 +2587,17 @@ msgstr "Feral GameMode는 falcond와 같은 역할을 합니다. 둘 다 실행�
 msgid "File"
 msgstr "파일"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:131
-msgid "Files changed since they were installed — Repair can put missing ones back"
-msgstr "설치 이후 변경된 파일 — 복구로 누락된 파일을 되돌릴 수 있습니다"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files put back"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:152
 msgid "Files put back; the game's own setting is still to be put back — press Restore again"
 msgstr "파일을 되돌렸습니다. 게임 자체 설정은 아직 되돌려야 합니다 — 복원을 다시 누르세요"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files that were placed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1017
 msgid "Files that will change"
@@ -3650,6 +3674,10 @@ msgstr "수석 개발자"
 msgid "Learn about Schedulers"
 msgstr "스케줄러 알아보기"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Leave As They Are"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:199
 msgid "Leave the game's graphics as they are."
 msgstr "게임 그래픽을 그대로 둡니다."
@@ -3662,6 +3690,10 @@ msgstr "이 게임에서 제외"
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:152
 msgid "Leaving them out of the game's launch settings…"
 msgstr "게임의 실행 설정에서 제외하는 중…"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Left as another program made them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:336
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:165
@@ -3936,10 +3968,6 @@ msgstr "누락된 런타임 의존성"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:24
 msgid "Missing dependency"
 msgstr "누락된 의존성"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2891
-msgid "Missing files put back"
-msgstr "누락된 파일을 되돌렸습니다"
 
 #: bigame-engine/bigame-ui/src/app.rs:632
 msgid "Missing packages"
@@ -5445,6 +5473,10 @@ msgstr "ProtonDB 등급은 플레이어들의 리포트이며 보장이 아닙�
 msgid "ProtonDB, Are We Anti-Cheat Yet? and Steam"
 msgstr "ProtonDB, Are We Anti-Cheat Yet? 및 Steam"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Put Back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/report.rs:34
 msgid "Put back"
 msgstr "되돌림"
@@ -5686,9 +5718,9 @@ msgstr "%s 다시 열기"
 msgid "Repair"
 msgstr "복구"
 
-#: bigame-engine/bigame-core/src/graphics/diagnose.rs:254
-msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
-msgstr "복구하면 누락된 파일이 되돌아옵니다. 변경된 바이너리는 그것을 변경한 쪽의 책임입니다"
+#: bigame-core/src/graphics/diagnose.rs
+msgid "Repair puts missing files back, and asks before it replaces one another program changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
@@ -5696,6 +5728,10 @@ msgstr "지금은 복구가 이 게임에 되돌릴 것이 없습니다. 게임 
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Replace it"
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Replace the changed files too?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
@@ -5787,9 +5823,9 @@ msgstr "게임 그래픽 복원"
 msgid "Restore to apply"
 msgstr "복원 후 적용"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2365
-msgid "Restored; files another program changed since were left alone"
-msgstr "복원됨. 그 이후 다른 프로그램이 변경한 파일은 그대로 두었습니다"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Restored; still in the game, as another program changed them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2910
 msgid "Restoring the game's own files…"
@@ -6407,6 +6443,10 @@ msgstr "%t단계 중 %n단계"
 msgid "Step by step"
 msgstr "단계별로"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Still changing the game's files…"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/turbo.rs:1237
 #: bigame-engine/bigame-ui/src/standing.rs:230
 msgid "Still to be restored: %s"
@@ -6483,6 +6523,10 @@ msgstr "시스템 설정 → 디스플레이와 모니터 → 주 화면 → 적
 #: bigame-engine/bigame-ui/src/views/settings.rs:72
 msgid "System follows the desktop's light or dark setting"
 msgstr "시스템은 데스크톱의 밝게/어둡게 설정을 따릅니다"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Take Out"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:119
 #: bigame-engine/bigame-ui/src/views/settings.rs:159
@@ -7643,6 +7687,10 @@ msgstr "게임이 실행되는 동안 시스템에 적용되는 항목과 각 �
 msgid "What is in the game's folder now, placed by Big Game Mode."
 msgstr "현재 게임 폴더에 Big Game Mode가 배치한 항목입니다."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "What is installed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1551
 msgid "What is left on “General configuration” follows Tuning → Display."
 msgstr "‘공통 설정’으로 남겨 둔 항목은 조정 → 디스플레이를 따릅니다."
@@ -8087,6 +8135,10 @@ msgstr "64비트 게임 (이 게임은 32비트)"
 #: bigame-engine/bigame-core/src/graphics/backend.rs:252
 msgid "a Windows game under Proton or Wine; this is a native Linux game"
 msgstr "Proton 또는 Wine에서 실행되는 Windows 게임 (이 게임은 네이티브 Linux 게임)"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "a copy of the changed file was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:295
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"

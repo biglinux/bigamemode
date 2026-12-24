@@ -677,6 +677,14 @@ msgstr "Ένα παιχνίδι τρέχει υπό Turbo, αλλά το προ�
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr "Όταν ένα παιχνίδι καταρρέει, αυτό λέγεται, μαζί με ό,τι υπήρχε μέσα του, και ό,τι πρόσθεσε το Big Game Mode μπορεί να αφαιρεθεί μόνο από αυτό το παιχνίδι."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
 msgid "A game without a profile of its own gets exactly these settings: this page is the Global profile, used by every game marked “Without a profile”. A game's profile replaces only what it sets; everything else still follows this page."
 msgstr "Ένα παιχνίδι χωρίς δικό του προφίλ παίρνει ακριβώς αυτές τις ρυθμίσεις: αυτή η σελίδα είναι το Καθολικό προφίλ, που χρησιμοποιείται από κάθε παιχνίδι με την ένδειξη «Χωρίς προφίλ». Το προφίλ ενός παιχνιδιού αντικαθιστά μόνο ό,τι ορίζει· όλα τα υπόλοιπα ακολουθούν ακόμη αυτή τη σελίδα."
@@ -1302,9 +1310,9 @@ msgstr "Βασίζεται στον γνωστό αλγόριθμο δικτύο
 msgid "Basic is one line across the top, like the Steam Deck's level 2: frame rate, frame times, CPU and GPU load and power, memory and video memory. Full is a column, like its level 3: the GPU and the CPU each with load, temperature, clock and power, then memory, frame rate and frame times. Battery appears only on a laptop. A per-game MangoHud file (wine-<game>.conf) takes precedence, and a Flatpak launcher reads its own copy."
 msgstr "Το βασικό είναι μία γραμμή στο πάνω μέρος, όπως το επίπεδο 2 του Steam Deck: ρυθμός καρέ, χρόνοι καρέ, φόρτος και ισχύς CPU και GPU, μνήμη και μνήμη βίντεο. Το πλήρες είναι μια στήλη, όπως το επίπεδο 3: η GPU και η CPU, η καθεμία με φόρτο, θερμοκρασία, συχνότητα και ισχύ, και μετά μνήμη, ρυθμός καρέ και χρόνοι καρέ. Η μπαταρία εμφανίζεται μόνο σε φορητό. Ένα αρχείο MangoHud ανά παιχνίδι (wine-<game>.conf) έχει προτεραιότητα, και ένας εκκινητής Flatpak διαβάζει το δικό του αντίγραφο."
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1009
-msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
-msgstr "Πριν η Εφαρμογή αλλάξει οτιδήποτε, κάθε αρχείο που θα αντικαθιστούσε αποθηκεύεται σε αντίγραφο ασφαλείας και κάθε αντίγραφο ελέγχεται με το SHA-256 του. Ένα μανιφέστο καταγράφει κάθε αρχείο που τοποθετείται και το καθένα ελέγχεται ξανά αφού γραφτεί· ό,τι αποτύχει αναιρείται αμέσως. Η λήψη του OptiScaler ελέγχεται με το SHA-256 που δημοσιεύει η έκδοσή του. Η Επαναφορά γραφικών του παιχνιδιού αφαιρεί μόνο αρχεία που είναι ακόμη ακριβώς όπως τοποθετήθηκαν και επαναφέρει κάθε αντίγραφο ασφαλείας· ένα αρχείο που άλλαξε στο μεταξύ άλλο πρόγραμμα μένει ανέγγιχτο. Τίποτα δεν αλλάζει όσο τρέχει το παιχνίδι."
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is replaced only if you say so. Nothing changes while the game runs."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Before Big Game Mode"
@@ -1555,6 +1563,10 @@ msgstr "Αλλάξτε μόνο ό,τι χρειάζεται αυτό το πα�
 msgid "Change them to: %s"
 msgstr "Αλλαγή τους σε: %s"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Changed or missing since they were installed; Repair can put them back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:564
 msgid "Changed, then read back from the system to confirm it took."
 msgstr "Άλλαξε και μετά διαβάστηκε ξανά από το σύστημα για επιβεβαίωση."
@@ -1631,6 +1643,10 @@ msgstr "Επιλέξτε ποιο θα κρατήσετε· το άλλο απε
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:195
 msgid "Choose the upscaler and frame generation yourself."
 msgstr "Επιλέξτε μόνοι σας τον upscaler και τη δημιουργία καρέ."
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Choose the upscaler named in the steps in the game's graphics menu"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
@@ -1849,6 +1865,10 @@ msgstr "Ελέγχεται από"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:189
 msgid "Copied"
 msgstr "Αντιγράφηκε"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Copies were kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:859
 msgid "Copy"
@@ -2585,13 +2605,17 @@ msgstr "Το Feral GameMode κάνει την ίδια δουλειά με το 
 msgid "File"
 msgstr "Αρχείο"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:131
-msgid "Files changed since they were installed — Repair can put missing ones back"
-msgstr "Αρχεία που άλλαξαν από την εγκατάστασή τους — η Επιδιόρθωση μπορεί να επαναφέρει όσα λείπουν"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files put back"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:152
 msgid "Files put back; the game's own setting is still to be put back — press Restore again"
 msgstr "Τα αρχεία επαναφέρθηκαν· η ρύθμιση του ίδιου του παιχνιδιού δεν έχει επαναφερθεί ακόμη — πατήστε ξανά Επαναφορά"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files that were placed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1017
 msgid "Files that will change"
@@ -3668,6 +3692,10 @@ msgstr "Επικεφαλής προγραμματιστής"
 msgid "Learn about Schedulers"
 msgstr "Μάθετε για τους χρονοπρογραμματιστές"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Leave As They Are"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:199
 msgid "Leave the game's graphics as they are."
 msgstr "Αφήστε τα γραφικά του παιχνιδιού όπως είναι."
@@ -3680,6 +3708,10 @@ msgstr "Αφαίρεση από αυτό το παιχνίδι"
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:152
 msgid "Leaving them out of the game's launch settings…"
 msgstr "Αφαιρούνται από τις ρυθμίσεις εκκίνησης του παιχνιδιού…"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Left as another program made them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:336
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:165
@@ -3954,10 +3986,6 @@ msgstr "Λείπουν εξαρτήσεις εκτέλεσης"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:24
 msgid "Missing dependency"
 msgstr "Λείπει εξάρτηση"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2891
-msgid "Missing files put back"
-msgstr "Τα αρχεία που έλειπαν επαναφέρθηκαν"
 
 #: bigame-engine/bigame-ui/src/app.rs:632
 msgid "Missing packages"
@@ -5463,6 +5491,10 @@ msgstr "Οι βαθμολογίες του ProtonDB είναι αναφορές 
 msgid "ProtonDB, Are We Anti-Cheat Yet? and Steam"
 msgstr "ProtonDB, Are We Anti-Cheat Yet? και Steam"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Put Back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/report.rs:34
 msgid "Put back"
 msgstr "Επαναφέρθηκε"
@@ -5704,9 +5736,9 @@ msgstr "Άνοιγμα ξανά του %s"
 msgid "Repair"
 msgstr "Επιδιόρθωση"
 
-#: bigame-engine/bigame-core/src/graphics/diagnose.rs:254
-msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
-msgstr "Η Επιδιόρθωση επαναφέρει τα αρχεία που λείπουν· ένα εκτελέσιμο που άλλαξε ανήκει σε ό,τι το άλλαξε"
+#: bigame-core/src/graphics/diagnose.rs
+msgid "Repair puts missing files back, and asks before it replaces one another program changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
@@ -5714,6 +5746,10 @@ msgstr "Η Επιδιόρθωση δεν επαναφέρει τίποτα σε 
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Replace it"
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Replace the changed files too?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
@@ -5805,9 +5841,9 @@ msgstr "Επαναφορά γραφικών του παιχνιδιού"
 msgid "Restore to apply"
 msgstr "Απαιτεί επαναφορά"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2365
-msgid "Restored; files another program changed since were left alone"
-msgstr "Επαναφέρθηκε· τα αρχεία που άλλαξε από τότε άλλο πρόγραμμα δεν αγγίχτηκαν"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Restored; still in the game, as another program changed them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2910
 msgid "Restoring the game's own files…"
@@ -6425,6 +6461,10 @@ msgstr "Βήμα %n από %t"
 msgid "Step by step"
 msgstr "Βήμα βήμα"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Still changing the game's files…"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/turbo.rs:1237
 #: bigame-engine/bigame-ui/src/standing.rs:230
 msgid "Still to be restored: %s"
@@ -6501,6 +6541,10 @@ msgstr "Ρυθμίσεις συστήματος → Οθόνη και μόνιτ
 #: bigame-engine/bigame-ui/src/views/settings.rs:72
 msgid "System follows the desktop's light or dark setting"
 msgstr "Το Σύστημα ακολουθεί τη ρύθμιση ανοιχτού ή σκούρου θέματος της επιφάνειας εργασίας"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Take Out"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:119
 #: bigame-engine/bigame-ui/src/views/settings.rs:159
@@ -7664,6 +7708,10 @@ msgstr "Τι εφαρμόζεται στο σύστημα όσο τρέχει έ
 msgid "What is in the game's folder now, placed by Big Game Mode."
 msgstr "Τι υπάρχει τώρα στον φάκελο του παιχνιδιού, τοποθετημένο από το Big Game Mode."
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "What is installed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1551
 msgid "What is left on “General configuration” follows Tuning → Display."
 msgstr "Ό,τι μένει στη «Γενική διαμόρφωση» ακολουθεί το Βελτιστοποίηση → Οθόνη."
@@ -8108,6 +8156,10 @@ msgstr "παιχνίδι 64-bit· αυτό είναι 32-bit"
 #: bigame-engine/bigame-core/src/graphics/backend.rs:252
 msgid "a Windows game under Proton or Wine; this is a native Linux game"
 msgstr "παιχνίδι Windows υπό Proton ή Wine· αυτό είναι εγγενές παιχνίδι Linux"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "a copy of the changed file was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:295
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"

@@ -14,15 +14,18 @@ pub fn plain(text: &str) -> adw::Toast {
 /// Where a toast about `widget` shows: the overlay around it, or the one of
 /// the window in front once its page was left. Without either, the log says
 /// what went unsaid.
-fn overlay_for(widget: &impl IsA<gtk4::Widget>, message: &str) -> Option<adw::ToastOverlay> {
-    let overlay = find_overlay(widget).or_else(|| {
-        let app = gtk4::gio::Application::default().and_downcast::<gtk4::Application>()?;
-        in_window(&app.active_window()?)
-    });
+pub fn overlay_for(widget: &impl IsA<gtk4::Widget>, message: &str) -> Option<adw::ToastOverlay> {
+    let overlay = find_overlay(widget).or_else(in_front);
     if overlay.is_none() {
         tracing::warn!(message, "no window to say this in");
     }
     overlay
+}
+
+/// The toast overlay of the window in front.
+pub fn in_front() -> Option<adw::ToastOverlay> {
+    let app = gtk4::gio::Application::default().and_downcast::<gtk4::Application>()?;
+    in_window(&app.active_window()?)
 }
 
 /// Find the nearest `AdwToastOverlay` ancestor of a widget.
@@ -37,9 +40,17 @@ pub fn find_overlay(widget: &impl IsA<gtk4::Widget>) -> Option<adw::ToastOverlay
     None
 }
 
-/// The toast overlay in `window`: for a caller with no widget inside it.
+/// The toast overlay in `window`: for a caller with no widget inside it. One
+/// in the dialog open there comes first; a dialog being closed is still among
+/// the window's widgets, and takes its toasts with it.
 pub fn in_window(window: &gtk4::Window) -> Option<adw::ToastOverlay> {
-    let mut left = vec![window.child()?];
+    let mut left: Vec<_> = match window.downcast_ref::<adw::ApplicationWindow>() {
+        Some(window) => {
+            let dialog = window.visible_dialog().and_then(|dialog| dialog.child());
+            window.content().into_iter().chain(dialog).collect()
+        }
+        None => window.child().into_iter().collect(),
+    };
     while let Some(w) = left.pop() {
         if let Some(overlay) = w.downcast_ref::<adw::ToastOverlay>() {
             return Some(overlay.clone());
@@ -99,17 +110,38 @@ pub fn error(widget: &impl IsA<gtk4::Widget>, message: &str, details: &str) {
     toast.set_timeout(8);
     toast.set_priority(adw::ToastPriority::High);
     if !details.is_empty() {
-        toast.set_button_label(Some(&crate::i18n::i18n("Details")));
-        let (heading, body) = (message.to_owned(), details.to_owned());
-        let anchor = overlay.clone();
-        toast.connect_button_clicked(move |_| {
-            let dialog = adw::AlertDialog::builder()
-                .heading(&heading)
-                .body(&body)
-                .build();
-            dialog.add_response("close", &crate::i18n::i18n("Close"));
-            dialog.present(Some(&anchor));
-        });
+        add_details(&toast, &overlay, message, details);
     }
     overlay.add_toast(toast);
+}
+
+/// Characters one line of a toast holds in the main window; the rest is cut.
+const LINE: usize = 80;
+
+/// A toast for `overlay` that says what a change did. A text longer than a
+/// toast's one line, as one that names files is, stays until it is read, with
+/// *Details* to see it whole.
+#[must_use]
+pub fn result(overlay: &adw::ToastOverlay, text: &str) -> adw::Toast {
+    let toast = plain(text);
+    if text.chars().count() > LINE {
+        toast.set_timeout(0);
+        add_details(&toast, overlay, &crate::i18n::i18n("Details"), text);
+    }
+    toast
+}
+
+/// Give `toast` a *Details* button that shows `body` in a dialog.
+fn add_details(toast: &adw::Toast, overlay: &adw::ToastOverlay, heading: &str, body: &str) {
+    toast.set_button_label(Some(&crate::i18n::i18n("Details")));
+    let (heading, body) = (heading.to_owned(), body.to_owned());
+    let anchor = overlay.downgrade();
+    toast.connect_button_clicked(move |_| {
+        let dialog = adw::AlertDialog::builder()
+            .heading(&heading)
+            .body(&body)
+            .build();
+        dialog.add_response("close", &crate::i18n::i18n("Close"));
+        dialog.present(anchor.upgrade().as_ref());
+    });
 }

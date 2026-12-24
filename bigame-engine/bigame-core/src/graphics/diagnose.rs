@@ -255,7 +255,7 @@ pub fn diagnose(a: &Analysis) -> Vec<Finding> {
                 ],
             ),
             Some(Text::plain(N_(
-                "Repair puts missing files back; a changed binary belongs to whatever changed it",
+                "Repair puts missing files back, and asks before it replaces one another program changed",
             ))),
         )),
         Status::Starting => out.push(f(
