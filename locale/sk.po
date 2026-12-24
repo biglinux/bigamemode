@@ -1376,6 +1376,10 @@ msgstr "Big Game Mode sa pýta ProtonDB na hodnotenie každej hry zo Steamu, raz
 msgid "Big Game Mode asks it to quit, as closing its window would (SIGTERM). Anything you have not saved in it may be lost. A program that ignores the request keeps running: nothing forces it."
 msgstr "Big Game Mode ho požiada o ukončenie, rovnako ako by to urobilo zatvorenie jeho okna (SIGTERM). Čokoľvek, čo v ňom nemáte uložené, sa môže stratiť. Program, ktorý žiadosť ignoruje, pobeží ďalej: nič ho nenúti."
 
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode túto hru spustiť nemôže a jej spúšťač od Big Game Mode nepreberá žiadne nastavenia spustenia: Wine FSR z Ladenia dostane z prostredia relácie a žiadny vkBasalt, ten sa dostane len k hrám, ktoré spúšťa Steam alebo Big Game Mode."
@@ -1965,6 +1969,10 @@ msgstr "DNS sa nepodarilo zmeniť"
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1226
 msgid "Could not change vkBasalt's file"
 msgstr "Súbor vkBasalt sa nepodarilo zmeniť"
+
+#: bigame-engine/bigame-ui/src/views/settings.rs
+msgid "Could not clear the downloaded game information"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:343
 msgid "Could not create the profile"
@@ -4534,6 +4542,10 @@ msgstr "Neodporúča sa"
 msgid "Not reported"
 msgstr "Nehlási sa"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Not running"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
 msgstr "Nenastavené"
@@ -6076,6 +6088,10 @@ msgstr "Uložte a potom spustite hru tlačidlom Spustiť (Turbo) alebo z jej vla
 msgid "Saved, but falcond does not run with these settings"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/tuning.rs
+msgid "Saved, but games get it only after you log in again"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:107
 msgid "Saved, but the session environment could not be updated: games started now do not get the change until you log in again"
 msgstr "Uložené, ale prostredie relácie sa nepodarilo aktualizovať: hry spustené teraz zmenu nedostanú, kým sa znova neprihlásite"
@@ -7047,10 +7063,6 @@ msgstr "Vydanie, s ktorým bol Big Game Mode otestovaný, overené podľa SHA-25
 msgid "The render size takes effect once an output size is chosen, here or in Tuning."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/settings.rs:267
-msgid "The resolvers the DNS comparison in Optimization measures"
-msgstr "Resolvery DNS, ktoré meria porovnanie DNS na stránke Optimalizácia"
-
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:183
 msgid "The result is artifacts, added latency and unpredictable behavior."
 msgstr "Výsledkom sú artefakty, pridaná latencia a nepredvídateľné správanie."
@@ -7812,6 +7824,10 @@ msgid "What is left on “General configuration” follows Tuning: Wine FSR from
 msgstr "Čo zostane na „Všeobecná konfigurácia“, sa riadi Ladením: Wine FSR z prostredia relácie, vkBasalt v hrách, ktoré spúšťa Steam alebo Big Game Mode."
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "What is left on “General configuration” follows Tuning: vkBasalt in the games Steam or Big Game Mode starts."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
 msgid "What is left on “General configuration” keeps Heroic's own settings for this game."
 msgstr ""
 
@@ -7977,7 +7993,7 @@ msgid "While a game runs, Big Game Mode reads nothing behind it, watches only fo
 msgstr "Kým hra beží, Big Game Mode za jej chrbtom nič nečíta, sleduje len zatvorenie hry a jeho čítanie z disku počká na hru"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:205
-msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one coloured flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, grey is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
+msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one colored flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, gray is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
 msgstr "Kým hra beží: jej obal, spúšťač, ako dlho beží, čo o nej hovorí ProtonDB a zoznam anti-cheatov a jeden farebný štítok pre každú funkciu (profil, plánovač, napájanie, Gamescope, zvýšenie rozlíšenia, generovanie snímok, MangoHud, vkBasalt, obmedzenie snímok). Zelená znamená, že platí, žltá, že je nakonfigurované, ale v hre to nie je vidieť, sivá, že je vypnuté alebo nedostupné. Vytvoriť profil sa objaví, keď hra žiadny nemá; Zobraziť správu Turbo ju otvorí na stránke Archív."
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs

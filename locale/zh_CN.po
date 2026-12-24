@@ -1342,6 +1342,10 @@ msgstr "Big Game Mode 会向 ProtonDB 查询每款 Steam 游戏的评级，为�
 msgid "Big Game Mode asks it to quit, as closing its window would (SIGTERM). Anything you have not saved in it may be lost. A program that ignores the request keeps running: nothing forces it."
 msgstr "Big Game Mode 会请求它退出，就像关闭它的窗口一样（SIGTERM）。其中未保存的内容可能会丢失。忽略该请求的程序会继续运行：不会强制结束。"
 
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode 无法启动此游戏，其启动器也不从 Big Game Mode 获取启动设置：它从会话环境中获得“调优”的 Wine FSR，但不会获得 vkBasalt——vkBasalt 只作用于由 Steam 或 Big Game Mode 启动的游戏。"
@@ -1929,6 +1933,10 @@ msgstr "无法更改 DNS"
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1226
 msgid "Could not change vkBasalt's file"
 msgstr "无法更改 vkBasalt 的文件"
+
+#: bigame-engine/bigame-ui/src/views/settings.rs
+msgid "Could not clear the downloaded game information"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:343
 msgid "Could not create the profile"
@@ -4498,6 +4506,10 @@ msgstr "不推荐"
 msgid "Not reported"
 msgstr "未报告"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Not running"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
 msgstr "未设置"
@@ -6040,6 +6052,10 @@ msgstr "保存，然后通过“启动（Turbo）”或游戏自己的启动器�
 msgid "Saved, but falcond does not run with these settings"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/tuning.rs
+msgid "Saved, but games get it only after you log in again"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:107
 msgid "Saved, but the session environment could not be updated: games started now do not get the change until you log in again"
 msgstr "已保存，但无法更新会话环境：现在启动的游戏要到你重新登录后才会获得此更改"
@@ -7009,10 +7025,6 @@ msgstr "Big Game Mode 测试时使用的版本，会与其记录的 SHA-256 进�
 msgid "The render size takes effect once an output size is chosen, here or in Tuning."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/settings.rs:267
-msgid "The resolvers the DNS comparison in Optimization measures"
-msgstr "“优化”中的 DNS 对比所测量的解析器"
-
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:183
 msgid "The result is artifacts, added latency and unpredictable behavior."
 msgstr "结果是画面瑕疵、延迟增加以及不可预测的行为。"
@@ -7770,6 +7782,10 @@ msgid "What is left on “General configuration” follows Tuning: Wine FSR from
 msgstr "保留为“通用配置”的项目遵循“调优”：Wine FSR 来自会话环境，vkBasalt 作用于由 Steam 或 Big Game Mode 启动的游戏。"
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs
+msgid "What is left on “General configuration” follows Tuning: vkBasalt in the games Steam or Big Game Mode starts."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/game_fields.rs
 msgid "What is left on “General configuration” keeps Heroic's own settings for this game."
 msgstr ""
 
@@ -7935,7 +7951,7 @@ msgid "While a game runs, Big Game Mode reads nothing behind it, watches only fo
 msgstr "游戏运行时，Big Game Mode 不会在后台读取任何内容，只监视游戏何时关闭，其磁盘读取也会让位于游戏"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:205
-msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one coloured flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, grey is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
+msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one colored flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, gray is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
 msgstr "游戏运行时：封面、启动器、已运行时长、ProtonDB 和反作弊列表对它的评价，以及每项功能一个彩色标志（配置文件、调度器、功耗、Gamescope、超分辨率、帧生成、MangoHud、vkBasalt、帧率上限）。绿色表示已生效，黄色表示已配置但未在游戏中看到，灰色表示关闭或不可用。游戏没有配置文件时会出现“创建配置文件”；“查看 Turbo 报告”会在“记录”中打开报告。"
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs
