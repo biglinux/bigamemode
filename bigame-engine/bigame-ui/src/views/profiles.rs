@@ -1224,7 +1224,8 @@ impl Editor {
 
     /// Go back, asking first what becomes of changes that are not saved.
     /// Returns whether the person let the page go. Does nothing while a save
-    /// runs: it may yet be refused.
+    /// runs: it may yet be refused. A save that leaves a part unwritten keeps
+    /// the page, which says what to do for it.
     async fn leave(&self) -> bool {
         let Some(nav) = self.nav().filter(|_| !self.is_saving()) else {
             return false;
@@ -1232,7 +1233,7 @@ impl Editor {
         if self.unsaved() {
             match ui::ask_unsaved(&nav).await.as_str() {
                 "save" => {
-                    if !self.save_shown().await {
+                    if !self.save_shown().await || self.saved.borrow().is_partly_saved() {
                         return false;
                     }
                 }

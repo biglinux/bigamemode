@@ -75,6 +75,11 @@ fn runs_gamescope(words: &[&str]) -> bool {
         .any(|w| *w == "gamescope" || w.ends_with("/gamescope"))
 }
 
+/// Whether `seq` is somewhere in `words`.
+fn holds(words: &[&str], seq: &[&str]) -> bool {
+    !seq.is_empty() && words.windows(seq.len()).any(|w| w == seq)
+}
+
 /// Take the first run of `seq` out of `words`; whether there was one.
 fn take_out(words: &mut Vec<&str>, seq: &[&str]) -> bool {
     if seq.is_empty() {
@@ -231,7 +236,11 @@ const WINE_FSR_OFF: &str = "WINE_FULLSCREEN_FSR=0";
 /// back, when the game's settings cannot be read or saved, or when the
 /// Flatpak Steam has no Gamescope for a wrapper that needs one.
 pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
-    let apps = steam_apps(process);
+    let apps = if wanted == Wanted::default() {
+        written_apps(process)?
+    } else {
+        steam_apps(process)
+    };
     if apps.is_empty() {
         return Ok(Applied::NotSteam);
     }
@@ -387,10 +396,7 @@ fn plan(
             }
             let next = launch_options(&with_env, previous.gamescope, wanted.gamescope.as_deref());
             if let Some(seg) = wanted.gamescope.as_deref() {
-                if option_words(&next)
-                    .windows(option_words(seg).len())
-                    .any(|w| w == option_words(seg))
-                {
+                if holds(&option_words(&next), &option_words(seg)) {
                     plan.segment_written = true;
                 } else {
                     plan.theirs = true;
@@ -444,6 +450,57 @@ pub(crate) fn steam_apps(process: &str) -> Vec<String> {
         .filter(|g| g.profile_key() == process && g.source == crate::games::Source::Steam)
         .filter_map(|g| g.app_id)
         .collect()
+}
+
+/// The app ids of the Steam games whose launch options hold what was written
+/// for `process`: the games known by it or, when there is none (the game's
+/// program was renamed, or the game is gone), those recorded for it that no
+/// other profile has written to since.
+///
+/// # Errors
+/// Returns an error when a record or the game's settings cannot be read.
+pub(crate) fn written_apps(process: &str) -> Result<Vec<String>> {
+    let apps = steam_apps(process);
+    if !apps.is_empty() {
+        return Ok(apps);
+    }
+    let records: EnvRecords = crate::mangohud::read_record(&env_record_path())?;
+    let mut recorded = crate::mangohud::recorded_apps(process)?;
+    recorded.extend(records.get(process).into_iter().flat_map(app_ids));
+    let segment = crate::game_settings::load(process)?.steam_gamescope;
+    let users = crate::steam::users(&crate::paths::home_dir());
+    let holds_segment = |app: &str| {
+        let Some(segment) = segment.as_deref().map(option_words) else {
+            return false;
+        };
+        users
+            .iter()
+            .filter_map(|user| crate::steam::launch_options(&user.config, app))
+            .any(|options| holds(&option_words(&options), &segment))
+    };
+    for game in crate::games::detect_all() {
+        let Some(app) = game
+            .app_id
+            .as_ref()
+            .filter(|_| game.source == crate::games::Source::Steam)
+        else {
+            continue;
+        };
+        let is_anothers = crate::game_settings::load(game.profile_key()).map_or(true, |own| {
+            own.has_launch_options() || own.mangohud != crate::mangohud::Mode::Off
+        });
+        if is_anothers {
+            recorded.remove(app);
+        } else if holds_segment(app) {
+            recorded.insert(app.clone());
+        }
+    }
+    Ok(recorded.into_iter().collect())
+}
+
+/// The apps `inserted` has words for, in any account.
+pub(crate) fn app_ids(inserted: &Inserted) -> impl Iterator<Item = String> + '_ {
+    inserted.values().flat_map(|apps| apps.keys().cloned())
 }
 
 /// Turn Wine FSR off for the game whose process is `process` in its Steam

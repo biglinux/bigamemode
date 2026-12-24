@@ -46,7 +46,7 @@ pub const FALCOND_FIELDS: &[&str] = &[
 
 /// What falcond runs with a game. The helper takes them only as the file it
 /// replaces has them, so a profile with one keeps its file name.
-const SCRIPT_FIELDS: &[&str] = &["start_script", "stop_script"];
+pub(crate) const SCRIPT_FIELDS: &[&str] = &["start_script", "stop_script"];
 
 /// Fields only an older Big Game Mode wrote, which nothing applies: their
 /// presence identifies a file to migrate. (`gamescope` was a table.)
@@ -117,7 +117,7 @@ pub enum Action {
 
 /// `key = value` pairs of a profile, in order, comments dropped.
 fn fields(content: &str) -> Vec<(String, String)> {
-    crate::assignments::loose(content)
+    crate::config::profile_settings(content)
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect()
 }

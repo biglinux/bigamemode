@@ -290,6 +290,30 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The value of a profile's `key`, whose `=` was just read, as written.
+    fn profile_value(&mut self, key: &str) -> &'a str {
+        use crate::migration::{FALCOND_FIELDS, SCRIPT_FIELDS};
+        let after_equals = self.at;
+        self.skip_gaps();
+        let start = self.at;
+        if !self.word().is_empty() && self.is_after_key() {
+            self.at = after_equals;
+            return "";
+        }
+        self.at = start;
+        let is_falconds = FALCOND_FIELDS.contains(&key) || SCRIPT_FIELDS.contains(&key);
+        if self.rest().starts_with('"') && !self.skip_string() {
+            self.at += line_length(self.rest());
+        } else if is_falconds {
+            self.word();
+            self.skip_leftover();
+        } else {
+            // falcond skips the whole line of a key it does not know.
+            self.at += line_length(without_comment(self.rest()));
+        }
+        self.text[start..self.at].trim_end()
+    }
+
     /// Skip one setting of a profile; `false` when falcond stops at it.
     fn skip_profile_setting(&mut self, schedulers: &[String]) -> bool {
         use crate::optimization::{SCHEDULER_MODES, VCACHE_MODES, find};
@@ -358,6 +382,16 @@ impl<'a> Reader<'a> {
             return is_closed;
         }
     }
+}
+
+/// The first line of `text`, up to its comment.
+fn without_comment(text: &str) -> &str {
+    let mut is_quoted = false;
+    let end = text.find(|c| {
+        is_quoted ^= c == '"';
+        c == '\n' || c == '#' && !is_quoted
+    });
+    &text[..end.unwrap_or(text.len())]
 }
 
 fn line_length(text: &str) -> usize {
@@ -443,6 +477,34 @@ fn line_at(content: &str, at: usize) -> (usize, &str) {
     let line = before.rfind('\n').map_or(0, |end| end + 1);
     let end = before.len() + line_length(from);
     (before.matches('\n').count() + 1, content[line..end].trim())
+}
+
+/// The settings of the profile `content`, each its key and its value as
+/// written, found where falcond finds them: another may follow on the same
+/// line, and a value may be on the next. A key given twice comes twice:
+/// falcond uses the last. What falcond would stop at is passed over, and a
+/// key with no value has an empty one.
+pub(crate) fn profile_settings(content: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut reader = Reader {
+        text: content,
+        at: 0,
+    };
+    std::iter::from_fn(move || {
+        loop {
+            reader.skip_gaps();
+            let first = reader.rest().chars().next()?;
+            let key = reader.word();
+            if key.is_empty() {
+                reader.at += first.len_utf8();
+                continue;
+            }
+            if reader.is_after_key() {
+                reader.skip_gaps();
+                reader.at += 1;
+                return Some((key, reader.profile_value(key)));
+            }
+        }
+    })
 }
 
 /// The number and text of the line falcond stops at in `profile`, the text of
@@ -608,6 +670,48 @@ fn write(settings: &[(&str, String)]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profiles_settings_are_found_where_falcond_finds_them() {
+        for (text, settings) in [
+            (
+                "# name = \"no\"\nname = \"C# Game\" # note\nperformance_mode = true # on\n\nword\n",
+                &[("name", "\"C# Game\""), ("performance_mode", "true")][..],
+            ),
+            (
+                "name = \"a\" scx_sched = lavd idle_inhibit = true\nvcache_mode =\n  # x\n  freq\n",
+                &[
+                    ("name", "\"a\""),
+                    ("scx_sched", "lavd"),
+                    ("idle_inhibit", "true"),
+                    ("vcache_mode", "freq"),
+                ],
+            ),
+            (
+                "scx_sched =\nscx_sched_props = gaming\r\nfg_hdr = a b = c # d\n",
+                &[
+                    ("scx_sched", ""),
+                    ("scx_sched_props", "gaming"),
+                    ("fg_hdr", "a b = c"),
+                ],
+            ),
+            (
+                "scx_sched = la.vd vcache_mode = none\nstart_script = \"/x \\\" y\"\nname = \"open\n",
+                &[
+                    ("scx_sched", "la.vd"),
+                    ("vcache_mode", "none"),
+                    ("start_script", "\"/x \\\" y\""),
+                    ("name", "\"open"),
+                ],
+            ),
+        ] {
+            assert_eq!(
+                profile_settings(text).collect::<Vec<_>>(),
+                settings,
+                "{text}"
+            );
+        }
+    }
 
     #[test]
     fn a_file_without_a_setting_has_its_default() {

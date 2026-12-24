@@ -528,7 +528,9 @@ fn parse_profile(content: &str, shipped: Option<&Path>) -> Result<GameProfile> {
         let text = std::fs::read_to_string(dir.join(format!("{stem}.conf"))).ok()?;
         parse_profile(&text, None).ok()
     });
-    let given: Vec<&str> = assignments::loose(content).map(|(key, _)| key).collect();
+    let given: Vec<&str> = crate::config::profile_settings(content)
+        .map(|(key, _)| key)
+        .collect();
     take_missing(
         &mut profile,
         &given,
@@ -601,7 +603,7 @@ fn parse_profile_toml(content: &str) -> Result<GameProfile, toml::de::Error> {
 /// Parse a profile from `otter_conf` format (bare identifiers for enums).
 fn parse_profile_otter_conf(content: &str) -> GameProfile {
     let mut p = GameProfile::default();
-    for (key, raw) in assignments::loose(content) {
+    for (key, raw) in crate::config::profile_settings(content) {
         let val = raw.trim_matches('"');
         match key {
             "name" => p.name = val.to_string(),
@@ -868,12 +870,31 @@ fn still_there<'a>(dir: &Path, file: &'a ProfileFile, agreed: Agreed) -> Result<
         .into())
 }
 
-/// Take out of `profile` the lines the helper accepts only over a file that
-/// has them already, when `replaced`, the text of the file it is saved to,
-/// does not. Returns them.
+/// Take out of `profile` the lines the helper takes from no one, and those it
+/// takes only over a file that has them already when `replaced`, the text of
+/// the file it is saved to, does not. Returns them.
 fn take_lines_left_out(profile: &mut GameProfile, replaced: &str) -> Vec<String> {
     let kept = assignments::kept_lines(&profile.name, replaced);
     let mut left_out = Vec::new();
+    let defaults = falcond_defaults();
+    for (key, value, default) in [
+        ("scx_sched", &mut profile.scx_sched, defaults.scx_sched),
+        (
+            "scx_sched_props",
+            &mut profile.scx_sched_props,
+            defaults.scx_sched_props,
+        ),
+        (
+            "vcache_mode",
+            &mut profile.vcache_mode,
+            defaults.vcache_mode,
+        ),
+    ] {
+        if !assignments::is_bare_word(value) {
+            left_out.push(format!("{key} = {value}"));
+            *value = default;
+        }
+    }
     let mut is_taken = |key: &str, written: &str| {
         let is_taken = kept.contains(&(key, written));
         if !is_taken {
@@ -1057,8 +1078,8 @@ impl Deleted {
 
 /// Delete the user's profile in file `name` via D-Bus, with what Big Game
 /// Mode wrote for the game into its launchers, and say what was left there:
-/// with Steam or Heroic open, it stays until the game's launch settings are
-/// written again with that launcher closed.
+/// with Steam or Heroic open, it stays until a Turbo switch finds that
+/// launcher closed (`crate::turbo_preset::follow_owed`).
 ///
 /// Synchronous on purpose: an `async fn` that never awaits invites
 /// `let _ = profiles::delete(&name)` in a blocking closure, which builds a
@@ -1097,6 +1118,7 @@ pub(crate) fn remove_from_launchers(process: &str) -> Deleted {
     let mut deleted = Deleted::default();
     let mut mangohud = crate::mangohud::Mode::Off;
     let mut fsr4 = false;
+    let apps = crate::steam_gamescope::written_apps(process);
     // Cleared first: Heroic's path writes what is saved for the game, and
     // Tuning's refresh would put them back into Steam's and Heroic's settings
     // for a game with no profile.
@@ -1110,7 +1132,9 @@ pub(crate) fn remove_from_launchers(process: &str) -> Deleted {
         settings.heroic_fsr4_upgrade = false;
     });
     deleted.settings = cleared.err();
-    if mangohud != crate::mangohud::Mode::Off {
+    // A try before this one may have saved Off with the word still there.
+    let has_word = crate::mangohud::recorded_apps(process).is_ok_and(|apps| !apps.is_empty());
+    if mangohud != crate::mangohud::Mode::Off || has_word {
         // An open Steam keeps its options in memory, and the program may end
         // before the word is out: it then comes out with Turbo's launcher
         // follow-up (`crate::turbo_preset::follow_owed`).
@@ -1124,16 +1148,22 @@ pub(crate) fn remove_from_launchers(process: &str) -> Deleted {
     // Only where it recorded adding it: with no record, a variable in the
     // options may be the user's own.
     if fsr4 {
-        deleted.fsr4 = crate::steam_gamescope::steam_apps(process)
-            .iter()
-            .map(|app| crate::graphics::fsr4_upgrade::apply(process, Some(app), false))
-            .collect();
+        deleted.fsr4 = match apps {
+            Ok(apps) => apps
+                .iter()
+                .map(|app| crate::graphics::fsr4_upgrade::apply(process, Some(app), false))
+                .collect(),
+            Err(e) => vec![Err(e)],
+        };
     }
     deleted.heroic = Some(crate::heroic_launch::apply(
         process,
         |_| crate::heroic_launch::Wanted::default(),
         |_| {},
     ));
+    if deleted.steam_running() || deleted.heroic_running().is_some() {
+        crate::turbo_preset::mark_launchers_owed();
+    }
     deleted
 }
 
@@ -1227,7 +1257,8 @@ pub fn import(src: &Path, agreed: Agreed) -> Result<crate::optimization::SaveRep
     let content =
         std::fs::read_to_string(src).with_context(|| format!("read import: {}", src.display()))?;
     let (profile, ai) = parse_import(&content, &shipped_dir())?;
-    let gives_frames = assignments::loose(&content).any(|(key, _)| key == "fg_multiplier");
+    let gives_frames =
+        crate::config::profile_settings(&content).any(|(key, _)| key == "fg_multiplier");
     crate::optimization::GameOptimization::imported(profile, gives_frames).save_with_ai(ai, agreed)
 }
 
@@ -1389,7 +1420,11 @@ mod tests {
     fn a_new_file_drops_lines_only_when_agreed() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        let own = ["start_script = \"/opt/x\"", "new_key = 5"];
+        let own = [
+            "scx_sched_props = a,b",
+            "start_script = \"/opt/x\"",
+            "new_key = 5",
+        ];
         let text = format!(
             "name = \"Game.exe\"\nscx_sched = lavd\ndmem_protect = true\n{}\n",
             own.join("\n")

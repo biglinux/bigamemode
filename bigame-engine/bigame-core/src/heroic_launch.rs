@@ -648,11 +648,24 @@ pub fn calls_wrapper(config_dir: &Path, app_name: &str, wrapper: &str) -> bool {
 /// The Heroic games whose process is `process`.
 #[must_use]
 pub fn targets(process: &str) -> Vec<Target> {
+    targets_where(|game, _| game.profile_key() == process)
+}
+
+/// The Heroic games in `recorded` that no other profile has written to since:
+/// where what was written for a game is when its program was renamed.
+fn recorded_targets(recorded: &[Written]) -> Vec<Target> {
+    targets_where(|game, target| {
+        let file = target.file();
+        recorded
+            .iter()
+            .any(|written| Path::new(&written.file) == file)
+            && crate::game_settings::load(game.profile_key()).is_ok_and(|s| s.heroic.is_empty())
+    })
+}
+
+fn targets_where(is_wanted: impl Fn(&crate::games::DetectedGame, &Target) -> bool) -> Vec<Target> {
     let mut out: Vec<Target> = Vec::new();
     for g in crate::games::detect_all() {
-        if g.profile_key() != process {
-            continue;
-        }
         let Some(
             reference @ crate::games::LauncherRef::Heroic {
                 app_name,
@@ -670,7 +683,7 @@ pub fn targets(process: &str) -> Vec<Target> {
                 flatpak: reference.flatpak_id().is_some(),
             },
         };
-        if !out.iter().any(|o| o.file() == t.file()) {
+        if is_wanted(&g, &t) && !out.contains(&t) {
             out.push(t);
         }
     }
@@ -724,7 +737,11 @@ pub fn apply(
     wanted: impl Fn(&Target) -> Wanted,
     choice: impl FnOnce(&mut GameSettings),
 ) -> Result<Applied> {
-    let targets = targets(process);
+    let mut targets = targets(process);
+    if targets.is_empty() {
+        targets = recorded_targets(&crate::game_settings::load(process)?.heroic);
+        targets.retain(|target| wanted(target) == Wanted::default());
+    }
     if targets.is_empty() {
         return Ok(Applied::NotHeroic);
     }

@@ -66,6 +66,14 @@ pub struct GameSettings {
     pub heroic: Vec<crate::heroic_launch::Written>,
 }
 
+impl GameSettings {
+    /// Whether the game's Steam launch options were last asked to hold
+    /// Gamescope or a variable from Big Game Mode.
+    pub(crate) fn has_launch_options(&self) -> bool {
+        self.steam_gamescope.is_some() || self.steam_env.is_some() || self.steam_wine_fsr_off
+    }
+}
+
 /// The folder the per-game files are in.
 #[must_use]
 pub fn dir() -> PathBuf {

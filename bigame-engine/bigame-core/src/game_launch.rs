@@ -88,6 +88,26 @@ fn zero_is_none(size: Size) -> Size {
 }
 
 impl GameLaunch {
+    /// These settings, with `other`'s where they leave one to Tuning.
+    #[must_use]
+    pub(crate) fn or(self, other: Self) -> Self {
+        Self {
+            render: self.render.or(other.render),
+            output: self.output.or(other.output),
+            filter: self.filter.or(other.filter),
+            sharpness: self.sharpness.or(other.sharpness),
+            frame_limit: if self.frame_limit == 0 {
+                other.frame_limit
+            } else {
+                self.frame_limit
+            },
+            wine_fsr: self.wine_fsr.or(other.wine_fsr),
+            wine_fsr_mode: self.wine_fsr_mode.or(other.wine_fsr_mode),
+            vkbasalt: self.vkbasalt.or(other.vkbasalt),
+            fsr4_upgrade_off: self.fsr4_upgrade_off || other.fsr4_upgrade_off,
+        }
+    }
+
     /// Whether everything follows Tuning.
     #[must_use]
     pub fn is_empty(&self) -> bool {
