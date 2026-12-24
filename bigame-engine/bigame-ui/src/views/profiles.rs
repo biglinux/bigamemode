@@ -56,6 +56,19 @@ pub fn open(stem: &str) {
     }
 }
 
+/// [`open`], for the profile that applies to `process`.
+pub async fn open_for(process: String) {
+    let found = gio::spawn_blocking(move || {
+        bigame_core::profiles::index()
+            .into_iter()
+            .find(|r| r.matches(&process))
+    })
+    .await;
+    if let Ok(Some(profile)) = found {
+        open(&profile.stem);
+    }
+}
+
 /// Build the Profiles view with navigation stack.
 #[must_use]
 pub fn build() -> adw::NavigationView {
