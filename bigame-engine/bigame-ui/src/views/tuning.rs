@@ -130,18 +130,26 @@ fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     });
 }
 
-/// What a toast says when the launch settings were saved but the running
-/// session could not be brought to them.
-#[must_use]
-pub fn session_not_updated() -> String {
-    i18n(
+/// The launch settings were saved, but `e` kept the running session from
+/// being brought to them.
+pub fn session_not_updated(anchor: &gtk4::Widget, e: &anyhow::Error) {
+    let what = i18n(
         "Saved, but the session environment could not be updated: games started now do not get the change until you log in again",
-    )
+    );
+    crate::widgets::toast::error(
+        anchor,
+        &i18n("Saved, but games get it only after you log in again"),
+        &format!("{what}\n{}", error_text(e)),
+    );
 }
 
-/// falcond's file was written, but falcond does not run with it.
-pub fn falcond_not_running() -> String {
-    i18n("Saved, but falcond does not run with these settings")
+/// falcond's file was written, but `e` keeps falcond from running with it.
+pub fn falcond_not_running(anchor: &gtk4::Widget, e: &anyhow::Error) {
+    crate::widgets::toast::error(
+        anchor,
+        &i18n("Saved, but falcond does not run with these settings"),
+        &error_text(e),
+    );
 }
 
 /// One configuration's writes: at most one in flight, and whatever was
@@ -214,8 +222,8 @@ struct Saver<T> {
     anchor: RefCell<Option<gtk4::Widget>>,
     write: Write<T>,
     failed: &'static str,
-    /// What to say of a write that is in the file and not in force.
-    partly: fn() -> String,
+    /// Say that a write is in the file and not in force.
+    partly: fn(&gtk4::Widget, &anyhow::Error),
     /// Run after every successful write.
     written: Option<fn(&gtk4::Widget)>,
 }
@@ -225,7 +233,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
         value: T,
         write: Write<T>,
         failed: &'static str,
-        partly: fn() -> String,
+        partly: fn(&gtk4::Widget, &anyhow::Error),
         written: Option<fn(&gtk4::Widget)>,
     ) -> Rc<Self> {
         Rc::new(Self {
@@ -322,7 +330,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
                     }
                     if let Some(anchor) = &anchor {
                         if let Some(e) = partly {
-                            crate::widgets::toast::error(anchor, &(me.partly)(), &error_text(&e));
+                            (me.partly)(anchor, &e);
                         }
                         if let Some(written) = me.written {
                             written(anchor);

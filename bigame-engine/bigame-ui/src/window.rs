@@ -708,11 +708,7 @@ fn report_restore(overlay: &adw::ToastOverlay, done: Option<Restored>) -> bool {
         }
         Ok(Some(e)) => {
             ok = false;
-            widgets::toast::error(
-                overlay,
-                &views::tuning::falcond_not_running(),
-                &error_text(e),
-            );
+            views::tuning::falcond_not_running(overlay.upcast_ref(), e);
         }
         Ok(None) => {}
     }
@@ -727,11 +723,7 @@ fn report_restore(overlay: &adw::ToastOverlay, done: Option<Restored>) -> bool {
         }
         Ok(Some(e)) => {
             ok = false;
-            widgets::toast::error(
-                overlay,
-                &views::tuning::session_not_updated(),
-                &error_text(e),
-            );
+            views::tuning::session_not_updated(overlay.upcast_ref(), e);
         }
         Ok(None) => {}
     }
