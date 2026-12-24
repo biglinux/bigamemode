@@ -254,8 +254,9 @@ pub fn fresh_log(exe_dir: &Path, age: Duration) -> Option<String> {
     written_since(&exe_dir.join("OptiScaler.log"), age)
 }
 
-/// The end of the log at `path`, if it was written after a process that has
-/// been running for `age` started: an older one describes another run.
+/// The two [`ends`] of the log at `path`, if it was written after a process
+/// that has been running for `age` started: an older one describes another
+/// run.
 pub(super) fn written_since(path: &Path, age: Duration) -> Option<String> {
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;
     let started = SystemTime::now().checked_sub(age)?;
@@ -263,22 +264,25 @@ pub(super) fn written_since(path: &Path, age: Duration) -> Option<String> {
     if modified + Duration::from_secs(2) < started {
         return None;
     }
-    // The log can grow large at trace level; the last megabyte says what is
-    // happening now, and only that much is read.
-    tail(path, 1 << 20)
+    // The log can grow large at trace level: its start says what was loaded,
+    // its end what is happening now.
+    ends(path, 1 << 20)
 }
 
-/// The last `limit` bytes of the file at `path`, as text: a character cut
-/// in two at the start is replaced, not an error.
-fn tail(path: &Path, limit: u64) -> Option<String> {
+/// The first and the last `limit` bytes of the file at `path`, as text, or
+/// all of a file no longer than both: a character cut in two is replaced,
+/// not an error.
+fn ends(path: &Path, limit: u64) -> Option<String> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    if len > limit {
+    let mut bytes = Vec::new();
+    if len > 2 * limit {
+        file.by_ref().take(limit).read_to_end(&mut bytes).ok()?;
+        bytes.push(b'\n');
         file.seek(SeekFrom::Start(len - limit)).ok()?;
     }
-    let mut bytes = Vec::new();
-    file.take(limit).read_to_end(&mut bytes).ok()?;
+    file.take(2 * limit).read_to_end(&mut bytes).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -313,16 +317,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_end_of_a_long_log_is_read() {
-        let dir = std::env::temp_dir().join(format!("bigame_tail_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("OptiScaler.log");
-        std::fs::write(&path, "é".repeat(10) + "the end").unwrap();
+    fn both_ends_of_a_long_log_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("OptiScaler.log");
+        let log = "started ".to_owned() + &"é".repeat(10) + "the end";
+        std::fs::write(&path, &log).unwrap();
         // Cut inside a two-byte character: replaced, the rest kept.
-        let text = tail(&path, 8).unwrap();
-        assert!(text.ends_with("the end"), "{text}");
-        assert_eq!(tail(&path, 1 << 20).unwrap(), "é".repeat(10) + "the end");
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(ends(&path, 8).unwrap(), "started \n\u{fffd}the end");
+        assert_eq!(ends(&path, 18).unwrap(), log);
     }
     use crate::graphics::manifest::{Entry, FileKind, SCHEMA, Source, State, sha256_bytes};
 

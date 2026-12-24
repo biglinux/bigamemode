@@ -28,9 +28,11 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::error::UserError;
 use crate::game_settings::GameSettings;
 use crate::launcher_change::{Begun, For, LauncherChange, OwnFile, Turn};
 use crate::steam::{COMMAND, is_command, option_words};
+use crate::text::N_;
 
 /// The variable Valve's Proton and Proton-EM read.
 pub const VARIABLE: &str = "FSR4_UPGRADE=1";
@@ -121,7 +123,7 @@ pub enum Applied {
 ///
 /// # Errors
 /// Returns an error if Steam's or Heroic's configuration cannot be written
-/// or verified.
+/// or verified, or when Steam has no account here to switch it on in.
 pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
     use crate::heroic_launch::Applied as H;
     let Some(app) = app_id else {
@@ -150,6 +152,11 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
             .into_iter()
             .map(|u| (u.id, u.config))
             .collect();
+    if on && accounts.is_empty() {
+        anyhow::bail!(UserError::plain(N_(
+            "Steam has no account on this computer yet: open Steam and sign in first"
+        )));
+    }
     let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
         return Ok(Applied::SteamRunning);
     };

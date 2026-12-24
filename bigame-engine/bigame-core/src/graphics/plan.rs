@@ -798,7 +798,6 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
         frame_gen,
         nvidia: vendor == GpuVendor::Nvidia,
         dlss: dlss_runs,
-        watermark: false,
         game_xess,
     };
     let output_name = match want_output {

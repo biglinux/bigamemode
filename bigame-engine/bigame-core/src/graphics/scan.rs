@@ -785,11 +785,12 @@ fn file_key(path: &Path) -> Option<FileKey> {
         .then(|| (path.to_path_buf(), m.len(), m.modified().ok()))
 }
 
-/// `value` for `path`, computed once per version of the file.
+/// `value` for `path`, computed once per version of the file; `None`, and
+/// computed again next time, when it cannot be read.
 fn cached<T: Clone>(
     cache: &Mutex<Option<HashMap<FileKey, T>>>,
     path: &Path,
-    compute: impl FnOnce(&FileKey) -> T,
+    compute: impl FnOnce(&FileKey) -> std::io::Result<T>,
 ) -> Option<T> {
     let key = file_key(path)?;
     if let Some(v) = cache
@@ -802,7 +803,7 @@ fn cached<T: Clone>(
     }
     // Computed without the lock: reading a large file must not hold up
     // another thread asking about a different one.
-    let value = compute(&key);
+    let value = compute(&key).ok()?;
     cache
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -845,7 +846,10 @@ fn wide_strings_with(bytes: &[u8], needle: &str) -> Vec<String> {
     let wide: Vec<u8> = needle.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let printable = |b: &[u8]| b.len() == 2 && b[1] == 0 && (0x20..0x7f).contains(&b[0]);
     let mut out = Vec::new();
-    for hit in memchr::memmem::find_iter(bytes, &wide) {
+    let finder = memchr::memmem::Finder::new(&wide);
+    let mut from = 0;
+    while let Some(at) = finder.find(&bytes[from..]) {
+        let hit = from + at;
         let mut start = hit;
         while start >= 2 && printable(&bytes[start - 2..start]) {
             start -= 2;
@@ -863,6 +867,7 @@ fn wide_strings_with(bytes: &[u8], needle: &str) -> Vec<String> {
         if !out.contains(&s) {
             out.push(s);
         }
+        from = end;
     }
     out
 }
@@ -923,17 +928,15 @@ struct BootstrapStrings {
 }
 
 /// The [`BootstrapStrings`] of the file at `full`, read once per version;
-/// `None` when it is not a plain file. Only what the file says is kept: which
-/// of its paths exist changes while the game installs.
+/// `None` when it is not a plain file that can be read. Only what the file
+/// says is kept: which of its paths exist changes while the game installs.
 fn bootstrap_strings(full: &Path) -> Option<BootstrapStrings> {
     static CACHE: Mutex<Option<HashMap<FileKey, BootstrapStrings>>> = Mutex::new(None);
     cached(&CACHE, full, |(_, len, _)| {
         if *len > BOOTSTRAP_MAX {
-            return BootstrapStrings::default();
+            return Ok(BootstrapStrings::default());
         }
-        let Ok(bytes) = pe::read_prefix(full, BOOTSTRAP_MAX) else {
-            return BootstrapStrings::default();
-        };
+        let bytes = pe::read_prefix(full, BOOTSTRAP_MAX)?;
         let is_bootstrap = pe::contains_marker(&bytes, "BootstrapPackagedGame");
         // Hogwarts Legacy's bootstrap starts
         // `Phoenix\Binaries\Win64\HogwartsLegacy.exe`: without the
@@ -945,10 +948,10 @@ fn bootstrap_strings(full: &Path) -> Option<BootstrapStrings> {
                 s.ends_with("-shipping.exe") || is_bootstrap && has_ext(&s, "exe")
             })
             .collect();
-        BootstrapStrings {
+        Ok(BootstrapStrings {
             is_bootstrap,
             paths,
-        }
+        })
     })
 }
 
@@ -1001,7 +1004,7 @@ pub fn built_in_markers(bytes: &[u8]) -> Vec<BuiltIn> {
 
 /// [`built_in_markers`] for a file on disk, read in pieces (an executable
 /// can be larger than is worth holding in memory), once per version;
-/// `None` when there is no such file.
+/// `None` when there is no such file or it cannot be read.
 fn built_in_in_file(path: &Path) -> Option<Vec<BuiltIn>> {
     use std::io::Read as _;
     static CACHE: Mutex<Option<HashMap<FileKey, Vec<BuiltIn>>>> = Mutex::new(None);
@@ -1012,16 +1015,13 @@ fn built_in_in_file(path: &Path) -> Option<Vec<BuiltIn>> {
             .map(|(m, _)| m.len())
             .max()
             .unwrap_or(0);
-        let Ok(file) = std::fs::File::open(path) else {
-            return Vec::new();
-        };
-        let mut file = file.take(BUILT_IN_READ_LIMIT);
+        let mut file = std::fs::File::open(path)?.take(BUILT_IN_READ_LIMIT);
         let mut found = Vec::new();
         let mut buf = Vec::with_capacity(PIECE + overlap);
         loop {
             let kept = buf.len();
             buf.resize(kept + PIECE, 0);
-            let n = file.read(&mut buf[kept..]).unwrap_or(0);
+            let n = file.read(&mut buf[kept..])?;
             buf.truncate(kept + n);
             found.extend(built_in_markers(&buf));
             if n == 0 {
@@ -1034,7 +1034,7 @@ fn built_in_in_file(path: &Path) -> Option<Vec<BuiltIn>> {
         }
         found.sort_unstable();
         found.dedup();
-        found
+        Ok(found)
     })
 }
 
@@ -1597,6 +1597,24 @@ mod tests {
         std::fs::write(&path, &bytes).unwrap();
         assert_eq!(built_in_in_file(&path), Some(vec![BuiltIn::Fsr2]));
         assert_eq!(built_in_in_file(&dir.path().join("none.exe")), None);
+    }
+
+    #[test]
+    fn an_unreadable_executable_is_read_again() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Game.exe");
+        std::fs::write(&path, b"ffxFsr2ContextCreate").unwrap();
+        mode(&path, 0o000);
+        // Root reads it anyway.
+        if std::fs::File::open(&path).is_err() {
+            assert_eq!(built_in_in_file(&path), None);
+        }
+        mode(&path, 0o600);
+        assert_eq!(built_in_in_file(&path), Some(vec![BuiltIn::Fsr2]));
     }
 
     #[test]
