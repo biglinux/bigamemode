@@ -194,6 +194,10 @@ msgstr "%s은(는) 관리자 비밀번호 없이 변경할 수 있지만, falcon
 msgid "%s cannot be changed now: this machine or its service does not answer"
 msgstr "지금은 %s을(를) 변경할 수 없습니다: 이 컴퓨터 또는 해당 서비스가 응답하지 않습니다"
 
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "%s cannot be read or is not a file, so it cannot be replaced; nothing was changed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/profile_offer.rs:177
 msgid "%s closed"
 msgstr "%s 종료됨"
@@ -665,7 +669,7 @@ msgid "A game update or another program changed these files since they were inst
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update."
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the files Big Game Mode replaced go back, which can be too old after a game update."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
@@ -9446,6 +9450,10 @@ msgstr "실행 파일이 32비트이고 Direct3D 12 게임은 64비트입니다.
 msgid "the executable links %s"
 msgstr "실행 파일이 %s을(를) 링크함"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "the file that was there before was kept in %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/plan.rs
 msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
 msgstr ""
@@ -9539,10 +9547,6 @@ msgstr "게임의 Wine prefix가 아직 사용 중입니다. 게임을 완전히
 #: bigame-engine/bigame-core/src/graphics/rules.rs:71
 msgid "the game's XeSS"
 msgstr "게임의 XeSS"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "the game's earlier file was kept in %s"
-msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:873
 msgid "the game's executable was not found"

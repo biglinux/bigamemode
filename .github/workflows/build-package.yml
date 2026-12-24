@@ -28,8 +28,9 @@ concurrency:
   # github.workflow is the caller's name when package-check.yml calls this
   # one, so a pull request's check never queues behind a push of its branch.
   group: build-package-${{ github.workflow }}-${{ github.ref }}
-  # A newer commit on a pull request makes the older check moot. Pushes are
-  # never cancelled: each successful one is built by the BigLinux builders.
+  # A newer commit on a pull request makes the older check moot. A push never
+  # stops the run in progress, but GitHub keeps only the newest one waiting:
+  # of three quick pushes, the middle one is neither checked nor built.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
