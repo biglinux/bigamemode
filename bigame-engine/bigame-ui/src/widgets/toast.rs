@@ -15,6 +15,21 @@ pub fn find_overlay(widget: &impl IsA<gtk4::Widget>) -> Option<adw::ToastOverlay
     None
 }
 
+/// The toast overlay in `window`: for a caller with no widget inside it.
+pub fn in_window(window: &gtk4::Window) -> Option<adw::ToastOverlay> {
+    let mut left = vec![window.child()?];
+    while let Some(w) = left.pop() {
+        if let Some(overlay) = w.downcast_ref::<adw::ToastOverlay>() {
+            return Some(overlay.clone());
+        }
+        left.extend(std::iter::successors(
+            w.first_child(),
+            gtk4::prelude::WidgetExt::next_sibling,
+        ));
+    }
+    None
+}
+
 /// Show a toast message by searching for the nearest `ToastOverlay`.
 pub fn show(widget: &impl IsA<gtk4::Widget>, message: &str) {
     if let Some(overlay) = find_overlay(widget) {
