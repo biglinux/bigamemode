@@ -158,7 +158,12 @@ fn item_row(item: &Item) -> adw::ActionRow {
 fn live_group() -> Option<adw::PreferencesGroup> {
     let game = crate::game_watch::current()?;
     let group = adw::PreferencesGroup::new();
-    group.set_title(&format!("{} · {}", i18n("Right now"), game.display_name));
+    // A group's title is always markup.
+    group.set_title(&gtk4::glib::markup_escape_text(&format!(
+        "{} · {}",
+        i18n("Right now"),
+        game.display_name
+    )));
     let add = |title: String, value: &str| {
         let row = adw::ActionRow::builder()
             .title(title)

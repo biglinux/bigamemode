@@ -182,6 +182,7 @@ fn busy_row(
     after: &Rc<dyn Fn()>,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(&process.name)
         .subtitle(format!(
             "{} · {} MiB · {}",
@@ -287,6 +288,7 @@ fn paused_row(
     after: &Rc<dyn Fn()>,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(&target.name)
         .subtitle(i18n(
             "Paused by Big Game Mode — frozen, using no CPU, until you resume it.",
@@ -517,6 +519,7 @@ fn build_broken_row(entry: &BrokenOption) -> adw::ActionRow {
         ),
     };
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(&entry.title)
         .subtitle(
             what.replace("%p", &entry.program)
