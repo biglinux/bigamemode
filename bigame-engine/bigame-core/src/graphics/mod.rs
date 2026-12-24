@@ -1379,9 +1379,14 @@ fn update_in(
     match apply_release(state, target, o, &new_cached, &exe_dir, &carry) {
         Ok(mut m) => {
             m.previous = Some(old.source);
-            m.save(state)?;
+            if let Err(e) = m.save(state) {
+                // Only the version to go back to is lost with it.
+                tracing::warn!(target: "graphics", game = %target.process,
+                    error = %format!("{e:#}"), "the previous version was not recorded");
+                m.previous = None;
+            }
             tracing::info!(target: "graphics", game = %target.process, version = %to.version,
-                "OptiScaler updated; the previous version is kept to go back to");
+                "OptiScaler updated");
             Ok(m)
         }
         Err(e) => {
