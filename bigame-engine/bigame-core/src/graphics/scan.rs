@@ -756,58 +756,78 @@ fn wide_strings_with(bytes: &[u8], needle: &str) -> Vec<String> {
 /// game's folder. A bootstrap whose path cannot be read falls back to the
 /// one `<Project>/Binaries/Win64/*-Shipping.exe` beside it.
 fn follow_bootstrap(root: &Path, exe: &Path) -> Option<PathBuf> {
-    static CACHE: Mutex<Option<HashMap<FileKey, Option<PathBuf>>>> = Mutex::new(None);
     let full = root.join(exe);
     let exe_dir = exe.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
     let base = root.join(&exe_dir);
-    cached(&CACHE, &full, |(_, len, _)| {
-        if *len > BOOTSTRAP_MAX {
-            return None;
+    let read = bootstrap_strings(&full)?;
+    if let Some(rel) = read.paths.iter().find_map(|s| resolve_ci(&base, s)) {
+        return Some(exe_dir.join(rel));
+    }
+    if !read.is_bootstrap {
+        return None;
+    }
+    let mut found = Vec::new();
+    for project in std::fs::read_dir(&base).ok()?.flatten() {
+        let name = project.file_name().to_string_lossy().into_owned();
+        if name.eq_ignore_ascii_case("Engine") || !project.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
         }
-        let bytes = pe::read_prefix(&full, BOOTSTRAP_MAX).ok()?;
-        let bootstrap = pe::contains_marker(&bytes, "BootstrapPackagedGame");
+        let Some(bin) = resolve_ci(&base, &format!("{name}/Binaries/Win64")) else {
+            continue;
+        };
+        for f in std::fs::read_dir(base.join(&bin))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let n = f.file_name().to_string_lossy().into_owned();
+            if n.to_ascii_lowercase().ends_with("-shipping.exe")
+                && f.file_type().is_ok_and(|t| t.is_file())
+            {
+                found.push(bin.join(n));
+            }
+        }
+    }
+    (found.len() == 1).then(|| exe_dir.join(found.remove(0)))
+}
+
+/// What a file that may be a bootstrap says.
+#[derive(Clone, Default)]
+struct BootstrapStrings {
+    /// It carries the bootstrap program's own name.
+    is_bootstrap: bool,
+    /// The paths of the game it may start, as written in it.
+    paths: Vec<String>,
+}
+
+/// The [`BootstrapStrings`] of the file at `full`, read once per version;
+/// `None` when it is not a plain file. Only what the file says is kept: which
+/// of its paths exist changes while the game installs.
+fn bootstrap_strings(full: &Path) -> Option<BootstrapStrings> {
+    static CACHE: Mutex<Option<HashMap<FileKey, BootstrapStrings>>> = Mutex::new(None);
+    cached(&CACHE, full, |(_, len, _)| {
+        if *len > BOOTSTRAP_MAX {
+            return BootstrapStrings::default();
+        }
+        let Ok(bytes) = pe::read_prefix(full, BOOTSTRAP_MAX) else {
+            return BootstrapStrings::default();
+        };
+        let is_bootstrap = pe::contains_marker(&bytes, "BootstrapPackagedGame");
         // Hogwarts Legacy's bootstrap starts
         // `Phoenix\Binaries\Win64\HogwartsLegacy.exe`: without the
         // bootstrap's own name in the file, only a `-Shipping.exe` is taken.
-        let named = wide_strings_with(&bytes, "\\Binaries\\")
+        let paths = wide_strings_with(&bytes, "\\Binaries\\")
             .into_iter()
             .filter(|s| {
                 let s = s.to_ascii_lowercase();
-                s.ends_with("-shipping.exe") || bootstrap && has_ext(&s, "exe")
+                s.ends_with("-shipping.exe") || is_bootstrap && has_ext(&s, "exe")
             })
-            .find_map(|s| resolve_ci(&base, &s));
-        if let Some(rel) = named {
-            return Some(exe_dir.join(rel));
+            .collect();
+        BootstrapStrings {
+            is_bootstrap,
+            paths,
         }
-        if !bootstrap {
-            return None;
-        }
-        let mut found = Vec::new();
-        for project in std::fs::read_dir(&base).ok()?.flatten() {
-            let name = project.file_name().to_string_lossy().into_owned();
-            if name.eq_ignore_ascii_case("Engine") || !project.file_type().is_ok_and(|t| t.is_dir())
-            {
-                continue;
-            }
-            let Some(bin) = resolve_ci(&base, &format!("{name}/Binaries/Win64")) else {
-                continue;
-            };
-            for f in std::fs::read_dir(base.join(&bin))
-                .into_iter()
-                .flatten()
-                .flatten()
-            {
-                let n = f.file_name().to_string_lossy().into_owned();
-                if n.to_ascii_lowercase().ends_with("-shipping.exe")
-                    && f.file_type().is_ok_and(|t| t.is_file())
-                {
-                    found.push(bin.join(n));
-                }
-            }
-        }
-        (found.len() == 1).then(|| exe_dir.join(found.remove(0)))
     })
-    .flatten()
 }
 
 /// The process names a game recorded as `process` runs as: `process`
@@ -1317,6 +1337,28 @@ mod tests {
         put(other.path(), real, &exe(&[], 0));
         let s = scan(other.path(), Some("Launcher2.exe"));
         assert_eq!(s.executable.as_deref(), Some(Path::new("Launcher2.exe")));
+    }
+
+    #[test]
+    fn a_bootstrap_scanned_mid_install_is_followed_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        put(
+            r,
+            "Game.exe",
+            &bootstrap(r"Proj\Binaries\Win64\Proj-Win64-Shipping.exe"),
+        );
+        assert_eq!(runs_as(r, "Game.exe"), ["Game.exe"]);
+        let real = "Proj/Binaries/Win64/Proj-Win64-Shipping.exe";
+        put(r, real, &exe(&[], 0));
+        assert_eq!(
+            runs_as(r, "Game.exe"),
+            ["Game.exe", "Proj-Win64-Shipping.exe"]
+        );
+        assert_eq!(
+            scan(r, Some("Game.exe")).executable.as_deref(),
+            Some(Path::new(real))
+        );
     }
 
     #[test]
