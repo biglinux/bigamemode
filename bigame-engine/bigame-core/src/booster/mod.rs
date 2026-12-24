@@ -289,8 +289,10 @@ async fn release_earlier(path: &Path, machine: &impl Machine) -> Result<()> {
 }
 
 /// Restore what the journal at `path` records, and remove it once all is back.
+/// Until then it records only what is not: a knob put back is no longer
+/// Turbo's, and holds whatever it is given next.
 async fn put_back(path: &Path, machine: &impl Machine) -> Result<Vec<RestoreOutcome>> {
-    let Some(record) = current_journal(path, machine)? else {
+    let Some(mut record) = current_journal(path, machine)? else {
         return Ok(Vec::new());
     };
 
@@ -300,16 +302,22 @@ async fn put_back(path: &Path, machine: &impl Machine) -> Result<Vec<RestoreOutc
         .snapshot
         .restore_applied(&record.plan, &record.applied, machine)
         .await;
-    let failed = outcomes.iter().filter(|o| !o.status.is_ok()).count();
-    if failed == 0 {
+    let left = |id: &String| {
+        outcomes
+            .iter()
+            .any(|o| !o.status.is_ok() && o.knob.id() == *id)
+    };
+    record.applied.retain(left);
+    if record.applied.is_empty() {
         Journal::clear_at(path)?;
         tracing::info!(target: "booster", restored = outcomes.len(), "baseline restored");
     } else {
         tracing::warn!(
             target: "booster",
-            failed,
-            "some knobs could not be restored; keeping the journal for retry"
+            left = ?record.applied,
+            "some knobs could not be restored; keeping them in the journal for retry"
         );
+        record.save_to(path)?;
     }
     Ok(outcomes)
 }
@@ -656,7 +664,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_knob_not_back_keeps_the_record() {
+    async fn only_a_knob_not_back_stays_recorded() {
         let f = Fixture::new("not-back");
         let (mut machine, plan, snapshot) = at_baseline();
         apply(plan, snapshot, f.path(), &machine, &mut |_| {})
@@ -664,14 +672,17 @@ mod tests {
             .unwrap();
 
         machine.refusing = vec![GOVERNOR];
-        let before = std::fs::read(f.path()).unwrap();
         assert!(release_earlier(f.path(), &machine).await.is_err());
-        assert_eq!(std::fs::read(f.path()).unwrap(), before);
+        let left = Journal::load_from(f.path()).unwrap().unwrap().applied;
+        assert_eq!(left, [GOVERNOR.id()]);
         assert_eq!(machine.read(&POWER).as_deref(), Some("balanced"));
 
+        // The profile is back, so Turbo's own value chosen by hand stays.
+        machine.write(&POWER, "performance").await.unwrap();
         machine.refusing.clear();
         release_earlier(f.path(), &machine).await.unwrap();
         assert_eq!(machine.read(&GOVERNOR).as_deref(), Some("powersave"));
+        assert_eq!(machine.read(&POWER).as_deref(), Some("performance"));
         assert!(!f.path().exists());
     }
 

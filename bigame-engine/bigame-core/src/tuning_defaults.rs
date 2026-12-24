@@ -2,13 +2,13 @@
 //! configuration and the launch settings, each file copied first.
 //!
 //! Only what Tuning shows changes; the rest of both files stays
-//! ([`crate::config::change_blocking`], [`crate::video_config::change`]).
+//! ([`crate::config::restore_blocking`], [`crate::video_config::change`]).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::config::{self, FalcondConfig};
+use crate::config;
 use crate::video_config::{self, VideoConfig};
 
 /// What [`restore`] wrote, part by part.
@@ -40,12 +40,7 @@ pub fn restore() -> Restored {
 }
 
 fn restore_falcond() -> Result<()> {
-    let was = config::read_or_defaults()?;
-    let defaults = FalcondConfig::default();
-    if was != defaults {
-        copy_into(&copies_dir(), Path::new(config::CONFIG_PATH))?;
-    }
-    config::change_blocking(&was, &defaults)
+    config::restore_blocking(|| copy_into(&copies_dir(), Path::new(config::CONFIG_PATH)))
 }
 
 fn restore_launch(defaults: &VideoConfig) -> Result<Option<anyhow::Error>> {

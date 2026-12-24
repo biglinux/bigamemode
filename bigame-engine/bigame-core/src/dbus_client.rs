@@ -35,7 +35,8 @@ pub trait BiGameDaemon {
     #[zbus(name = "DeleteProfile", allow_interactive_auth)]
     async fn delete_profile(&self, name: &str) -> zbus::Result<()>;
 
-    /// Replace falcond's global configuration and ask it to reload.
+    /// Set these settings (`key = value` lines) in falcond's general
+    /// configuration, and have falcond read it.
     #[zbus(name = "ApplyFalcondConfig", allow_interactive_auth)]
     async fn apply_falcond_config(&self, config_payload: &str) -> zbus::Result<()>;
 
