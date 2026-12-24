@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gtk4::{gio, glib};
 
-use bigame_core::game_info::{Change, GameRef, Snapshot, Wants};
+use bigame_core::game_info::{Change, GameRef, Snapshot, Source, Wants};
+
+use crate::i18n::i18n;
 
 type Listener = Box<dyn Fn(&Rc<Snapshot>, &[Change]) -> glib::ControlFlow>;
 
@@ -103,6 +105,34 @@ pub async fn update_library() -> bool {
         set_library(games.clone());
     }
     request(games, true)
+}
+
+/// Why asking now brings nothing new, or not all of it.
+pub fn why_not() -> Option<String> {
+    let wants = wants();
+    if !wants.any() {
+        return Some(i18n("Online game information is off in Settings"));
+    }
+    if crate::game_watch::current().is_some() {
+        return Some(i18n("Game information is updated only while no game runs"));
+    }
+    if RUNNING.with(|r| r.borrow().is_some()) {
+        return Some(i18n("Game information is already being updated"));
+    }
+    let now = bigame_core::unix_now();
+    let snapshot = snapshot();
+    let resting: Vec<&str> = [
+        (wants.protondb, Source::Protondb, "ProtonDB"),
+        (wants.anticheat, Source::Anticheat, "AreWeAntiCheatYet"),
+        (wants.players, Source::Steam, "Steam"),
+    ]
+    .into_iter()
+    .filter(|(wanted, source, _)| *wanted && snapshot.store.resting(*source, now))
+    .map(|(.., name)| name)
+    .collect();
+    (!resting.is_empty()).then(|| {
+        i18n("%s did not answer and is asked again later").replace("%s", &resting.join(", "))
+    })
 }
 
 /// Ask the sources about `games`, if a pass may run now and none is;

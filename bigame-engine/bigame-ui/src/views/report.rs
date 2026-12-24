@@ -224,10 +224,20 @@ fn live_group() -> Option<adw::PreferencesGroup> {
     Some(group)
 }
 
-/// A page presenting `report`, the last one Turbo wrote; without one, a
-/// line saying where one comes from.
+/// Show in `slot` what is in force now; nothing while no game runs.
+pub fn show_live(slot: &adw::Bin) {
+    let live = live_group();
+    if let Some(live) = &live {
+        crate::widgets::layout::icon(live, "input-gaming-symbolic");
+    }
+    slot.set_visible(live.is_some());
+    slot.set_child(live.as_ref());
+}
+
+/// A page presenting `report`, the last one Turbo wrote, with `live` for
+/// [`show_live`]; without one, a line saying where one comes from.
 #[must_use]
-pub fn page(report: Option<&Report>) -> crate::widgets::layout::Page {
+pub fn page(report: Option<&Report>, live: &adw::Bin) -> crate::widgets::layout::Page {
     let page = crate::widgets::layout::Page::new();
 
     let head = adw::PreferencesGroup::new();
@@ -260,10 +270,7 @@ pub fn page(report: Option<&Report>) -> crate::widgets::layout::Page {
     }));
     page.add(&head);
 
-    if let Some(live) = live_group() {
-        crate::widgets::layout::icon(&live, "input-gaming-symbolic");
-        page.add(&live);
-    }
+    page.add(live);
 
     let (left, right) = page.columns();
     let mut columns = [left, right].into_iter().cycle();

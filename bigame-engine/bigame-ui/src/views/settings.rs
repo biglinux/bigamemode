@@ -493,10 +493,12 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         }
         let b = b.clone();
         glib::spawn_future_local(async move {
-            let text = if crate::game_info::update_library().await {
-                i18n("Asking the sources again…")
-            } else {
-                i18n("No games found")
+            let why = crate::game_info::why_not();
+            let asked = crate::game_info::update_library().await;
+            let text = match why {
+                Some(why) => why,
+                None if asked => i18n("Asking the sources again…"),
+                None => i18n("No games found"),
             };
             crate::widgets::toast::show(&b, &text);
         });
