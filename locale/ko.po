@@ -393,6 +393,10 @@ msgstr "게임의 %s에서 OptiScaler를 통한 %s"
 msgid "%s upscaling is selected"
 msgstr "%s 업스케일링이 선택됨"
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "%s was already stopped, and not by Big Game Mode, so it is left as it is."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:300
 msgid "%s was asked for, but no scheduler is loaded"
 msgstr "%s을(를) 요청했지만 로드된 스케줄러가 없습니다"
@@ -1281,6 +1285,14 @@ msgstr "‘기본’은 Steam Deck의 레벨 2처럼 상단에 한 줄로 표시
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "적용이 무언가를 변경하기 전에, 대체할 모든 파일을 백업하고 각 사본을 SHA-256으로 검사합니다. 배치한 모든 파일은 매니페스트에 기록되고, 각 파일은 기록된 뒤 다시 검사되며, 실패한 항목은 즉시 롤백됩니다. OptiScaler 다운로드는 해당 릴리스가 게시한 SHA-256과 대조해 검사합니다. ‘게임 그래픽 복원’은 배치했을 때와 정확히 같은 파일만 제거하고 모든 백업을 되돌려 놓습니다. 그 뒤 다른 프로그램이 변경한 파일은 그대로 둡니다. 게임이 실행되는 동안에는 아무것도 변경되지 않습니다."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "마지막 업데이트 이전: %s"
@@ -1368,6 +1380,10 @@ msgstr "Big Game Mode는 이 게임과 이 그래픽 카드에 맞게 선택합�
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode는 이 GPU에서 이 게임에 가장 좋은 결과를 내는 최소한의 구성 요소를 선택합니다. 게임 자체 업스케일러가 이미 최선이라면 아무것도 설치하지 않습니다. OptiScaler는 게임에 없는 기능을 추가할 때(RDNA 4 그래픽 카드의 FSR 4) 또는 Big Game Mode의 게임 목록에 해당 게임에서 더 빠르다고 기록된 경우(테스트 컴퓨터에서 측정)에 사용됩니다. DLSS는 NVIDIA RTX 카드에서만 제공됩니다. 프레임 생성은 절대 자동으로 켜지지 않습니다. 렌더링되는 프레임률이 아니라 표시되는 프레임률을 높이며 지연 시간을 늘리기 때문입니다. 안티치트가 있는 게임에는 어떤 주입도 하지 않습니다."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -4031,6 +4047,10 @@ msgstr "네트워크"
 msgid "Network and apps"
 msgstr "네트워크 및 앱"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "NetworkManager가 변경을 받아들이지 않았습니다"
@@ -5047,6 +5067,10 @@ msgstr "%s을(를) 일시 중지할까요?"
 msgid "Paused by Big Game Mode — frozen, using no CPU, until you resume it."
 msgstr "Big Game Mode가 일시 중지함 — 재개할 때까지 멈춘 상태이며 CPU를 사용하지 않습니다."
 
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "Paused programs are not known"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:214
 msgid "Peak today"
 msgstr "오늘 최고치"
@@ -5997,6 +6021,10 @@ msgstr "서비스"
 msgid "Service Issues Detected"
 msgstr "서비스 문제 감지됨"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr "위 행에서 경로를 설정하세요. 모든 게임이 공유하는 파일 하나이며, 즉시 저장됩니다."
@@ -6473,6 +6501,10 @@ msgstr ""
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "트래픽을 전달하는 네트워크 연결의 DNS 서버(NetworkManager에 있는 그대로). 측정한 리졸버에서 ‘사용’을 누르면 그것이 첫 번째 서버가 되고, 라우터가 나눠 주는 서버는 더 이상 사용되지 않습니다. 첫 변경 전에 연결의 DNS 설정은 ~/.local/state/bigame-mode/network에 저장됩니다. ‘이전 설정 복원’은 이를 되돌리고 사본을 삭제합니다. 조회가 빨라져도 게임이 연결된 뒤의 지연 시간은 줄어들지 않습니다."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
 msgstr "기본값 또는 게이머 테마, 밝게, 어둡게 또는 데스크톱 설정. 모양만 바뀝니다."
@@ -6692,6 +6724,10 @@ msgstr "목록에 이 게임이 없습니다. 안티치트가 없는 게임은 �
 msgid "The list has more than one game under this Steam id; this is the newest, and may be another edition."
 msgstr "목록에 이 Steam ID로 된 게임이 둘 이상 있습니다. 이것은 가장 최신 항목이며, 다른 에디션일 수 있습니다."
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "The list of paused programs, %s, cannot be read. One of them may still be frozen, and nothing more is paused until that file is repaired or deleted."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:399
 msgid "The machine at a glance, then the recommendations for its own hardware and packages, with the checks that passed."
 msgstr "컴퓨터 개요, 그리고 해당 하드웨어와 패키지에 맞는 권장 사항과 통과한 검사."
@@ -6860,9 +6896,9 @@ msgstr "서비스가 실패했습니다"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "서비스는 실행 중이지만 상태 파일을 읽을 수 없어 수행하는 작업을 확인할 수 없습니다."
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "설정은 저장되었지만 NetworkManager가 지금 적용할 수 없었습니다"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7695,6 +7731,10 @@ msgstr "Turbo가 켜져 있는 동안 게임이 선호하는 CCD"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "이 게임이 선호하는 CCD"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"

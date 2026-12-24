@@ -410,6 +410,10 @@ msgstr "%s í gegnum OptiScaler, úr %s leiksins"
 msgid "%s upscaling is selected"
 msgstr "%s-uppskölun er valin"
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "%s was already stopped, and not by Big Game Mode, so it is left as it is."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:300
 msgid "%s was asked for, but no scheduler is loaded"
 msgstr "Beðið var um %s, en enginn verkstjóri er hlaðinn"
@@ -1298,6 +1302,14 @@ msgstr "Einfalt er ein lína efst, eins og stig 2 á Steam Deck: rammatíðni, r
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "Áður en Virkja breytir nokkru er hver skrá sem það myndi skipta út afrituð og hvert afrit athugað með SHA-256 þess. Yfirlitsskrá heldur utan um hverja skrá sem komið er fyrir, og hver þeirra er athuguð aftur eftir að hún er skrifuð; allt sem mistekst er afturkallað strax. Niðurhal OptiScaler er borið saman við SHA-256 sem útgáfan birtir. Endurheimta grafík leiks fjarlægir aðeins skrár sem eru enn nákvæmlega það sem komið var fyrir og setur hvert afrit aftur á sinn stað; skrá sem annað forrit hefur breytt síðan er látin í friði. Ekkert breytist meðan leikurinn keyrir."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "Fyrir síðustu uppfærslu: %s"
@@ -1385,6 +1397,10 @@ msgstr "Big Game Mode velur fyrir þennan leik og þetta skjákort: eigin uppska
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode velur fæsta hluta sem gefa bestu niðurstöðu fyrir þennan leik á þessu GPU. Ef eigin uppskalari leiksins er þegar bestur er ekkert sett upp. OptiScaler er notað þar sem það bætir við einhverju sem leikinn skortir — FSR 4 á RDNA 4 skjákortum — eða þar sem leikjalisti Big Game Mode skráir það sem hraðara fyrir þann leik, mælt á prófunarvélum þess. DLSS er aðeins í boði á NVIDIA RTX kortum. Aldrei er kveikt á rammamyndun sjálfkrafa: hún hækkar birta rammatíðni, ekki teiknaða, og eykur biðtíma. Leikir með svindlvörn fá enga innspýtingu."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -4049,6 +4065,10 @@ msgstr "Net"
 msgid "Network and apps"
 msgstr "Net og forrit"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "NetworkManager samþykkti ekki breytinguna"
@@ -5065,6 +5085,10 @@ msgstr "Gera hlé á %s?"
 msgid "Paused by Big Game Mode — frozen, using no CPU, until you resume it."
 msgstr "Big Game Mode gerði hlé — frosið, notar engan örgjörva, þar til þú lætur það halda áfram."
 
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "Paused programs are not known"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:214
 msgid "Peak today"
 msgstr "Hámark í dag"
@@ -6015,6 +6039,10 @@ msgstr "Þjónusta"
 msgid "Service Issues Detected"
 msgstr "Vandamál með þjónustu greind"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr "Stilltu slóð hennar í línunni hér fyrir ofan: ein skrá fyrir alla leiki, vistuð strax."
@@ -6491,6 +6519,10 @@ msgstr ""
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "DNS-þjónar nettengingarinnar sem ber umferðina þína, eins og NetworkManager hefur þá. „Nota“ á mældum DNS-þjóni gerir hann að þeim fyrsta, og þjónarnir sem beinirinn úthlutar eru ekki lengur notaðir. Fyrir fyrstu breytinguna eru DNS-stillingar tengingarinnar vistaðar í ~/.local/state/bigame-mode/network; „Endurheimta fyrri“ setur þær aftur og fjarlægir afritið. Hraðari uppfletting lækkar ekki biðtíma leiks eftir að hann hefur tengst."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
 msgstr "Sjálfgefið- eða Leikjaspilari-þemað, ljóst, dökkt eða þema skjáborðsins. Aðeins útlitið breytist."
@@ -6711,6 +6743,10 @@ msgstr "Listinn hefur ekki þennan leik: flestir leikir án svindlvarnar eru ekk
 msgid "The list has more than one game under this Steam id; this is the newest, and may be another edition."
 msgstr "Listinn hefur fleiri en einn leik undir þessu Steam-auðkenni; þetta er sá nýjasti og gæti verið önnur útgáfa."
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "The list of paused programs, %s, cannot be read. One of them may still be frozen, and nothing more is paused until that file is repaired or deleted."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:399
 msgid "The machine at a glance, then the recommendations for its own hardware and packages, with the checks that passed."
 msgstr "Vélin í hnotskurn, síðan ráðleggingarnar fyrir hennar eigin vélbúnað og pakka, ásamt prófunum sem stóðust."
@@ -6879,9 +6915,9 @@ msgstr "Þjónustan brást"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "Þjónustan keyrir en ekki er hægt að lesa stöðuskrá hennar; ekkert sem hún gerir er hægt að staðfesta."
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "Stillingin var vistuð, en NetworkManager gat ekki virkjað hana núna"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7716,6 +7752,10 @@ msgstr "Hvaða CCD leikir taka fram yfir meðan kveikt er á Turbo"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "Hvaða CCD þessi leikur tekur fram yfir"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"

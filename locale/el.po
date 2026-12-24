@@ -410,6 +410,10 @@ msgstr "%s μέσω OptiScaler, από το %s του παιχνιδιού"
 msgid "%s upscaling is selected"
 msgstr "Έχει επιλεγεί upscaling %s"
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "%s was already stopped, and not by Big Game Mode, so it is left as it is."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:300
 msgid "%s was asked for, but no scheduler is loaded"
 msgstr "Ζητήθηκε %s, αλλά δεν έχει φορτωθεί χρονοπρογραμματιστής"
@@ -1298,6 +1302,14 @@ msgstr "Το βασικό είναι μία γραμμή στο πάνω μέρ�
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "Πριν η Εφαρμογή αλλάξει οτιδήποτε, κάθε αρχείο που θα αντικαθιστούσε αποθηκεύεται σε αντίγραφο ασφαλείας και κάθε αντίγραφο ελέγχεται με το SHA-256 του. Ένα μανιφέστο καταγράφει κάθε αρχείο που τοποθετείται και το καθένα ελέγχεται ξανά αφού γραφτεί· ό,τι αποτύχει αναιρείται αμέσως. Η λήψη του OptiScaler ελέγχεται με το SHA-256 που δημοσιεύει η έκδοσή του. Η Επαναφορά γραφικών του παιχνιδιού αφαιρεί μόνο αρχεία που είναι ακόμη ακριβώς όπως τοποθετήθηκαν και επαναφέρει κάθε αντίγραφο ασφαλείας· ένα αρχείο που άλλαξε στο μεταξύ άλλο πρόγραμμα μένει ανέγγιχτο. Τίποτα δεν αλλάζει όσο τρέχει το παιχνίδι."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "Πριν από την τελευταία ενημέρωση: %s"
@@ -1385,6 +1397,10 @@ msgstr "Το Big Game Mode επιλέγει για αυτό το παιχνίδ�
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Το Big Game Mode επιλέγει τα λιγότερα στοιχεία που δίνουν το καλύτερο αποτέλεσμα για αυτό το παιχνίδι σε αυτή τη GPU. Αν ο upscaler του ίδιου του παιχνιδιού είναι ήδη ο καλύτερος, δεν εγκαθίσταται τίποτα. Το OptiScaler χρησιμοποιείται όπου προσθέτει κάτι που λείπει από το παιχνίδι — FSR 4 σε κάρτες γραφικών RDNA 4 — ή όπου η λίστα παιχνιδιών του Big Game Mode το καταγράφει ως ταχύτερο για εκείνο το παιχνίδι, μετρημένο στα δοκιμαστικά του μηχανήματα. Το DLSS προσφέρεται μόνο σε κάρτες NVIDIA RTX. Η δημιουργία καρέ δεν ενεργοποιείται ποτέ αυτόματα: αυξάνει τον ρυθμό καρέ που προβάλλεται, όχι αυτόν που αποδίδεται, και προσθέτει καθυστέρηση. Τα παιχνίδια με anti-cheat δεν δέχονται καμία έγχυση."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -4049,6 +4065,10 @@ msgstr "Δίκτυο"
 msgid "Network and apps"
 msgstr "Δίκτυο και εφαρμογές"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "Το NetworkManager δεν αποδέχτηκε την αλλαγή"
@@ -5065,6 +5085,10 @@ msgstr "Παύση του %s;"
 msgid "Paused by Big Game Mode — frozen, using no CPU, until you resume it."
 msgstr "Σε παύση από το Big Game Mode — παγωμένο, χωρίς χρήση CPU, μέχρι να το συνεχίσετε."
 
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "Paused programs are not known"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:214
 msgid "Peak today"
 msgstr "Κορυφή σήμερα"
@@ -6015,6 +6039,10 @@ msgstr "Υπηρεσία"
 msgid "Service Issues Detected"
 msgstr "Εντοπίστηκαν προβλήματα υπηρεσίας"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr "Ορίστε τη διαδρομή του στη γραμμή παραπάνω: ένα αρχείο για κάθε παιχνίδι, αποθηκεύεται αμέσως."
@@ -6491,6 +6519,10 @@ msgstr ""
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "Οι διακομιστές DNS της σύνδεσης δικτύου που μεταφέρει την κίνησή σας, όπως τους έχει το NetworkManager. Η «Χρήση» σε έναν μετρημένο επιλυτή τον κάνει πρώτο, και οι διακομιστές που δίνει ο δρομολογητής σας δεν χρησιμοποιούνται πλέον. Πριν από την πρώτη αλλαγή, οι ρυθμίσεις DNS της σύνδεσης αποθηκεύονται στο ~/.local/state/bigame-mode/network· η «Επαναφορά προηγούμενων» τις επαναφέρει και αφαιρεί το αντίγραφο. Μια ταχύτερη αναζήτηση δεν μειώνει την καθυστέρηση ενός παιχνιδιού αφού έχει συνδεθεί."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
 msgstr "Το θέμα Προεπιλογή ή Gamer, ανοιχτό, σκούρο ή της επιφάνειας εργασίας. Αλλάζει μόνο η εμφάνιση."
@@ -6711,6 +6743,10 @@ msgstr "Η λίστα δεν έχει αυτό το παιχνίδι: τα πε�
 msgid "The list has more than one game under this Steam id; this is the newest, and may be another edition."
 msgstr "Η λίστα έχει περισσότερα από ένα παιχνίδια με αυτό το Steam id· αυτό είναι το νεότερο και μπορεί να είναι άλλη έκδοση."
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "The list of paused programs, %s, cannot be read. One of them may still be frozen, and nothing more is paused until that file is repaired or deleted."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:399
 msgid "The machine at a glance, then the recommendations for its own hardware and packages, with the checks that passed."
 msgstr "Το μηχάνημα με μια ματιά, και μετά οι συστάσεις για το δικό του υλικό και τα πακέτα του, με τους ελέγχους που πέρασαν."
@@ -6879,9 +6915,9 @@ msgstr "Η υπηρεσία απέτυχε"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "Η υπηρεσία τρέχει αλλά το αρχείο κατάστασής της δεν μπορεί να διαβαστεί· τίποτα από όσα κάνει δεν μπορεί να επαληθευτεί."
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "Η ρύθμιση αποθηκεύτηκε, αλλά το NetworkManager δεν μπόρεσε να την εφαρμόσει τώρα"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7716,6 +7752,10 @@ msgstr "Ποιο CCD προτιμούν τα παιχνίδια όσο το Turb
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "Ποιο CCD προτιμά αυτό το παιχνίδι"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"

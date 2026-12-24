@@ -34,7 +34,7 @@
 use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -382,6 +382,13 @@ pub struct Facts {
     /// When it started, in clock ticks since boot. With the pid, this is the
     /// process's identity: a pid can be reused, the pair cannot.
     pub start_ticks: u64,
+}
+
+impl Facts {
+    /// Whether a signal or a debugger stopped it.
+    fn stopped(&self) -> bool {
+        matches!(self.state, 'T' | 't')
+    }
 }
 
 /// Why a process gets no Close or Pause button.
@@ -851,11 +858,21 @@ pub struct Target {
 /// the system refuses the signal.
 pub fn close(target: &Target, guard: &Guard) -> Result<()> {
     let was_stopped = signal(target, libc::SIGTERM, |facts| allowed(target, facts, guard))?;
-    if was_stopped {
-        // Best effort: it is already asked to quit; resuming only lets it.
-        let _ = signal(target, libc::SIGCONT, |facts| owned(target, facts));
+    let resumed = if was_stopped {
+        signal(target, libc::SIGCONT, |facts| owned(target, facts)).map(|_| ())
+    } else {
+        Ok(())
+    };
+    match resumed {
+        Ok(()) => with_paused(|paused| {
+            paused.forget(target);
+            Ok(())
+        })
+        .unwrap_or_else(|e| warn_unlisted(&e)),
+        Err(e) => {
+            tracing::warn!(target: "processes", pid = target.pid, error = %format!("{e:#}"), "asked to close, but not resumed");
+        }
     }
-    forget_paused(target);
     tracing::info!(target: "processes", pid = target.pid, name = %target.name, "asked to close (SIGTERM)");
     Ok(())
 }
@@ -864,16 +881,11 @@ pub fn close(target: &Target, guard: &Guard) -> Result<()> {
 /// it is remembered so it can be resumed.
 ///
 /// # Errors
-/// Returns a [`UserError`] if the process has exited, is protected now, or
-/// the system refuses the signal; nothing is paused either when that cannot
-/// be saved.
+/// Returns a [`UserError`] if the process has exited, is protected now or
+/// stopped already, or the system refuses the signal; nothing is paused either
+/// when that cannot be saved.
 pub fn pause(target: &Target, guard: &Guard) -> Result<()> {
-    let added = lock_paused().add(target)?;
-    signal(target, libc::SIGSTOP, |facts| allowed(target, facts, guard)).inspect_err(|_| {
-        if added {
-            forget_paused(target);
-        }
-    })?;
+    with_paused(|paused| paused.pause(target, |facts| allowed(target, facts, guard)))?;
     tracing::info!(target: "processes", pid = target.pid, name = %target.name, "paused (SIGSTOP)");
     Ok(())
 }
@@ -885,42 +897,55 @@ pub fn pause(target: &Target, guard: &Guard) -> Result<()> {
 ///
 /// # Errors
 /// Returns a [`UserError`] if the process has exited or the system refuses
-/// the signal; an exited process is forgotten all the same.
+/// the signal; one that has exited is forgotten all the same.
 pub fn resume(target: &Target) -> Result<()> {
-    let result = signal(target, libc::SIGCONT, |facts| owned(target, facts));
-    forget_paused(target);
-    result?;
+    with_paused(|paused| paused.resume(target))?;
     tracing::info!(target: "processes", pid = target.pid, name = %target.name, "resumed (SIGCONT)");
     Ok(())
 }
 
 /// The processes Big Game Mode paused that are still paused. Those that exited
 /// or were resumed from elsewhere are forgotten.
-#[must_use]
-pub fn paused() -> Vec<Target> {
-    let mut paused = lock_paused();
-    paused.drop_resumed();
-    paused.targets()
+///
+/// # Errors
+/// Returns a [`UserError`] while the list of them cannot be read.
+pub fn paused() -> Result<Vec<Target>> {
+    with_paused(|paused| {
+        paused.drop_resumed();
+        Ok(paused.targets())
+    })
 }
 
 /// Resume everything Big Game Mode paused — when it quits, and at its next
 /// start if it was killed before it could. Returns how many were resumed.
+#[must_use]
 pub fn resume_all() -> usize {
-    let list = lock_paused().targets();
-    let mut resumed = 0;
-    for target in &list {
-        match signal(target, libc::SIGCONT, |facts| owned(target, facts)) {
-            Ok(_) => {
-                resumed += 1;
-                tracing::info!(target: "processes", pid = target.pid, name = %target.name, "resumed (SIGCONT)");
-            }
-            Err(e) => {
-                tracing::debug!(target: "processes", pid = target.pid, error = %e, "not resumed");
+    with_paused(|paused| {
+        let mut resumed = 0;
+        for target in paused.targets() {
+            match paused.resume(&target) {
+                Ok(()) => {
+                    resumed += 1;
+                    tracing::info!(target: "processes", pid = target.pid, name = %target.name, "resumed (SIGCONT)");
+                }
+                Err(e) if running(&target).is_some() => {
+                    tracing::warn!(target: "processes", pid = target.pid, name = %target.name, error = %format!("{e:#}"), "still paused");
+                }
+                Err(e) => {
+                    tracing::debug!(target: "processes", pid = target.pid, error = %e, "not resumed");
+                }
             }
         }
-        forget_paused(target);
-    }
-    resumed
+        Ok(resumed)
+    })
+    .unwrap_or_else(|e| {
+        warn_unlisted(&e);
+        0
+    })
+}
+
+fn warn_unlisted(error: &anyhow::Error) {
+    tracing::warn!(target: "processes", error = %format!("{error:#}"), "the paused programs are not known");
 }
 
 fn owned(target: &Target, facts: &Facts) -> Result<()> {
@@ -1098,9 +1123,7 @@ fn signal(target: &Target, sig: i32, check: impl Fn(&Facts) -> Result<()>) -> Re
             _ => return Err(e).context("pidfd_open"),
         },
     };
-    let facts = read_facts(target.pid)
-        .filter(|f| f.start_ticks == target.start_ticks && !matches!(f.state, 'Z' | 'X' | 'x'))
-        .ok_or_else(|| gone(target))?;
+    let facts = running(target).ok_or_else(|| gone(target))?;
     check(&facts)?;
     let rc = match &pidfd {
         // SAFETY: a valid pidfd, a signal number, no siginfo (the kernel then
@@ -1130,7 +1153,25 @@ fn signal(target: &Target, sig: i32, check: impl Fn(&Facts) -> Result<()>) -> Re
             _ => Err(e).context("send signal"),
         };
     }
-    Ok(matches!(facts.state, 'T' | 't'))
+    Ok(facts.stopped())
+}
+
+/// What `target` is now, or `None` once it has exited.
+fn running(target: &Target) -> Option<Facts> {
+    read_facts(target.pid)
+        .filter(|f| f.start_ticks == target.start_ticks && !matches!(f.state, 'Z' | 'X' | 'x'))
+}
+
+/// Wait briefly for a `SIGSTOP` to take effect. Returns whether it did: a
+/// process in an uninterruptible wait stops only after it.
+fn stops(target: &Target) -> bool {
+    for _ in 0..50 {
+        if running(target).is_none_or(|f| f.stopped()) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    false
 }
 
 // ── What Big Game Mode paused ─────────────────────────────────────────────────
@@ -1141,11 +1182,13 @@ fn paused_file() -> PathBuf {
 }
 
 /// What Big Game Mode paused, as its file holds it.
+#[derive(Debug)]
 struct PausedList {
     file: PathBuf,
     entries: Vec<PausedEntry>,
 }
 
+#[derive(Debug)]
 struct PausedEntry {
     target: Target,
     /// Whether it was found stopped since.
@@ -1153,12 +1196,24 @@ struct PausedEntry {
 }
 
 impl PausedList {
-    fn load(file: PathBuf) -> Self {
+    /// # Errors
+    /// Returns an error if the file is there and cannot be read: a program in
+    /// it may be frozen, so it is never taken for an empty one.
+    fn load(file: PathBuf) -> Result<Self> {
         let entries = load_paused(&file)
+            .map_err(|e| {
+                UserError::with(
+                    N_(
+                        "The list of paused programs, %s, cannot be read. One of them may still be frozen, and nothing more is paused until that file is repaired or deleted.",
+                    ),
+                    [file.display().to_string()],
+                )
+                .caused_by(e)
+            })?
             .into_iter()
             .map(PausedEntry::new)
             .collect();
-        Self { file, entries }
+        Ok(Self { file, entries })
     }
 
     fn targets(&self) -> Vec<Target> {
@@ -1180,17 +1235,59 @@ impl PausedList {
         Ok(true)
     }
 
+    /// Remember `target`, then stop it once `check` accepts what it is now.
+    fn pause(&mut self, target: &Target, check: impl Fn(&Facts) -> Result<()>) -> Result<()> {
+        let added = self.add(target)?;
+        let sent = signal(target, libc::SIGSTOP, |facts| {
+            check(facts)?;
+            // Whoever stopped it is who resumes it.
+            if added && facts.stopped() {
+                anyhow::bail!(UserError::with(
+                    N_("%s was already stopped, and not by Big Game Mode, so it is left as it is."),
+                    [target.name.as_str()],
+                ));
+            }
+            Ok(())
+        });
+        if let Err(e) = sent {
+            if added {
+                self.forget(target);
+            }
+            return Err(e);
+        }
+        let stopped = stops(target);
+        for entry in &mut self.entries {
+            if entry.target == *target {
+                entry.seen_stopped = stopped;
+            }
+        }
+        Ok(())
+    }
+
+    /// Resume `target`, and forget it unless it is still there and could not
+    /// be.
+    fn resume(&mut self, target: &Target) -> Result<()> {
+        let sent = signal(target, libc::SIGCONT, |facts| owned(target, facts));
+        if sent.is_ok() || running(target).is_none() {
+            self.forget(target);
+        }
+        sent.map(|_| ())
+    }
+
+    fn forget(&mut self, target: &Target) {
+        self.retain(|entry| entry.target != *target);
+    }
+
     /// Leave out what exited or runs again. One never seen stopped stays: its
     /// signal may still be on its way.
     fn drop_resumed(&mut self) {
         self.retain(|entry| {
-            let Some(facts) = read_facts(entry.target.pid) else {
+            let Some(facts) = running(&entry.target) else {
                 return false;
             };
-            let stopped = matches!(facts.state, 'T' | 't');
-            let resumed = entry.seen_stopped && !stopped;
-            entry.seen_stopped |= stopped;
-            facts.start_ticks == entry.target.start_ticks && !resumed
+            let resumed = entry.seen_stopped && !facts.stopped();
+            entry.seen_stopped |= facts.stopped();
+            !resumed
         });
     }
 
@@ -1214,25 +1311,32 @@ impl PausedEntry {
     }
 }
 
-/// Loaded from its file on first use.
-static PAUSED: LazyLock<Mutex<PausedList>> =
-    LazyLock::new(|| Mutex::new(PausedList::load(paused_file())));
+/// `None` until its file is first read.
+static PAUSED: Mutex<Option<PausedList>> = Mutex::new(None);
 
-fn lock_paused() -> std::sync::MutexGuard<'static, PausedList> {
-    PAUSED
+/// Run `act` on the list while nothing else changes it. The lock is held through
+/// the signal too, or a quit between the record and the signal would leave a
+/// stopped program that no record names.
+///
+/// # Errors
+/// Returns what `act` does, or an error while the list cannot be read.
+fn with_paused<T>(act: impl FnOnce(&mut PausedList) -> Result<T>) -> Result<T> {
+    let mut paused = PAUSED
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let list = match &mut *paused {
+        Some(list) => list,
+        empty => empty.insert(PausedList::load(paused_file())?),
+    };
+    act(list)
 }
 
-fn forget_paused(target: &Target) {
-    lock_paused().retain(|entry| entry.target != *target);
-}
-
-fn load_paused(path: &Path) -> Vec<Target> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+fn load_paused(path: &Path) -> Result<Vec<Target>> {
+    match std::fs::read(path) {
+        Ok(text) => Ok(serde_json::from_slice(&text)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn save_paused(path: &Path, list: &[Target]) -> Result<()> {
@@ -1802,14 +1906,14 @@ mod tests {
     fn the_paused_list_survives_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bigame-mode/paused.json");
-        assert!(load_paused(&path).is_empty());
+        assert!(load_paused(&path).unwrap().is_empty());
         let list = vec![Target {
             pid: 42,
             start_ticks: 7,
             name: "firefox".into(),
         }];
         save_paused(&path, &list).unwrap();
-        assert_eq!(load_paused(&path), list);
+        assert_eq!(load_paused(&path).unwrap(), list);
         // An empty list leaves no file behind.
         save_paused(&path, &[]).unwrap();
         assert!(!path.exists());
@@ -1819,29 +1923,121 @@ mod tests {
     #[test]
     fn what_cannot_be_recorded_is_left_out() {
         let dir = tempfile::tempdir().unwrap();
-        let blocker = dir.path().join("file");
-        std::fs::write(&blocker, "").unwrap();
+        let path = unwritable_list(dir.path());
         let target = Target {
             pid: 42,
             start_ticks: 7,
             name: "firefox".into(),
         };
-        let mut refused = PausedList::load(blocker.join("paused.json"));
+        let mut refused = PausedList::load(path).unwrap();
         assert!(refused.add(&target).is_err());
         assert!(refused.targets().is_empty());
 
         let path = dir.path().join("paused.json");
-        let mut list = PausedList::load(path.clone());
+        let mut list = PausedList::load(path.clone()).unwrap();
         assert!(list.add(&target).unwrap());
         assert!(!list.add(&target).unwrap());
-        assert_eq!(load_paused(&path), [target]);
+        assert_eq!(load_paused(&path).unwrap(), [target]);
+    }
+
+    /// The path of a list that can be read, as empty, and not written.
+    fn unwritable_list(dir: &Path) -> PathBuf {
+        let path = dir.join("unwritable/paused.json");
+        std::fs::create_dir_all(path.with_extension("json.tmp")).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_damaged_list_is_refused_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("paused.json");
+        std::fs::write(&path, "[{\"pid\":42").unwrap();
+        let err = PausedList::load(path.clone()).unwrap_err();
+        assert!(
+            err.to_string().contains(&path.display().to_string()),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{\"pid\":42");
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_recorded_keeps_running() {
+        let sleeper = Sleeper::start();
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = PausedList::load(unwritable_list(dir.path())).unwrap();
+        assert!(list.pause(&sleeper.target(), |_| Ok(())).is_err());
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!sleeper.stopped());
+        assert!(list.targets().is_empty());
+    }
+
+    #[test]
+    fn a_pause_is_recorded_until_it_is_undone() {
+        let sleeper = Sleeper::start();
+        let target = sleeper.target();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("paused.json");
+        let mut list = PausedList::load(path.clone()).unwrap();
+        list.pause(&target, |_| Ok(())).unwrap();
+        assert!(sleeper.stopped());
+        assert_eq!(load_paused(&path).unwrap(), list.targets());
+        assert_eq!(list.targets(), std::slice::from_ref(&target));
+
+        // Resumed from elsewhere before the list was read again.
+        signal(&target, libc::SIGCONT, |_| Ok(())).unwrap();
+        assert_eq!(sleeper.settle('S'), 'S');
+        list.drop_resumed();
+        assert!(list.targets().is_empty());
+
+        list.pause(&target, |_| Ok(())).unwrap();
+        list.resume(&target).unwrap();
+        assert_eq!(sleeper.settle('S'), 'S');
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_program_stopped_by_another_is_left_alone() {
+        let sleeper = Sleeper::start();
+        let target = sleeper.target();
+        signal(&target, libc::SIGSTOP, |_| Ok(())).unwrap();
+        assert_eq!(sleeper.settle('T'), 'T');
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = PausedList::load(dir.path().join("paused.json")).unwrap();
+        assert!(list.pause(&target, |_| Ok(())).is_err());
+        assert!(list.targets().is_empty());
+    }
+
+    #[test]
+    fn one_that_could_not_be_resumed_stays_on_the_list() {
+        // Another user's process: this test may not signal it.
+        let Some(facts) = read_facts(1).filter(|f| !f.uids.contains(&current_uid())) else {
+            return;
+        };
+        let other = Target {
+            pid: 1,
+            start_ticks: facts.start_ticks,
+            name: facts.name,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = PausedList::load(dir.path().join("paused.json")).unwrap();
+        list.add(&other).unwrap();
+        assert!(list.resume(&other).is_err());
+        assert_eq!(list.targets(), [other]);
+
+        // One that has exited is gone.
+        let sleeper = Sleeper::start();
+        let target = sleeper.target();
+        list.add(&target).unwrap();
+        drop(sleeper);
+        assert!(list.resume(&target).is_err());
+        assert_eq!(list.targets().len(), 1);
     }
 
     #[test]
     fn a_stop_still_on_its_way_is_not_forgotten() {
         let sleeper = Sleeper::start();
         let dir = tempfile::tempdir().unwrap();
-        let mut list = PausedList::load(dir.path().join("paused.json"));
+        let mut list = PausedList::load(dir.path().join("paused.json")).unwrap();
         list.add(&sleeper.target()).unwrap();
         list.drop_resumed();
         assert_eq!(list.targets().len(), 1);
@@ -1880,6 +2076,10 @@ mod tests {
 
         fn state(&self) -> char {
             read_facts(self.0.id()).map_or('?', |f| f.state)
+        }
+
+        fn stopped(&self) -> bool {
+            self.state() == 'T'
         }
 
         fn settle(&self, want: char) -> char {
@@ -1940,10 +2140,16 @@ mod tests {
         }
         let sleeper = Sleeper::start();
         let target = sleeper.target();
-        let err = pause(&target, &Guard::new(None)).unwrap_err();
+        let guard = Guard::new(None);
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = PausedList::load(dir.path().join("paused.json")).unwrap();
+        let err = list
+            .pause(&target, |facts| allowed(&target, facts, &guard))
+            .unwrap_err();
         assert!(err.to_string().contains("will not close or pause"), "{err}");
-        let err = close(&target, &Guard::new(None)).unwrap_err();
+        let err = close(&target, &guard).unwrap_err();
         assert!(err.to_string().contains("will not close or pause"), "{err}");
         assert_ne!(sleeper.state(), 'T');
+        assert!(list.targets().is_empty());
     }
 }
