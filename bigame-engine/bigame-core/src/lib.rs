@@ -52,6 +52,7 @@ pub mod steam_gamescope;
 pub mod system_telemetry;
 pub mod systemd;
 pub mod text;
+pub mod tuning_defaults;
 pub mod turbo;
 pub mod turbo_preset;
 pub mod vcache;

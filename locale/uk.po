@@ -473,10 +473,6 @@ msgstr "%s — основний екран"
 msgid "%s → %s"
 msgstr "%s → %s"
 
-#: bigame-engine/bigame-core/src/turbo.rs:784
-msgid "%s → %s: the handheld profiles run games in power-saving mode, and this machine is not a handheld"
-msgstr "%s → %s: профілі для портативних консолей запускають ігри в режимі енергозбереження, а цей комп’ютер не є портативною консоллю"
-
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:188
 msgid "%s% of one CPU"
 msgstr "%s % від одного CPU"
@@ -1308,6 +1304,10 @@ msgstr "Big Game Mode просить її завершитися, як під ч
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode не може запустити цю гру, а її лаунчер не бере параметрів запуску від Big Game Mode: він отримує Wine FSR «Тюнінгу» із середовища сеансу і не отримує vkBasalt, який доходить лише до ігор, що їх запускає Steam або Big Game Mode."
 
+#: bigame-ui/src/views/logs.rs
+msgid "Big Game Mode failed while reading it"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/mod.rs:267
 #: bigame-engine/bigame-core/src/graphics/transaction.rs:798
 msgid "Big Game Mode has installed nothing in %s"
@@ -1593,10 +1593,6 @@ msgstr "Виберіть апскейлер і генерацію кадрів �
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
 msgstr "Виберіть, чому ігри мають надавати перевагу: один із трьох пресетів під кнопкою живлення в тій самій картці."
-
-#: bigame-engine/bigame-ui/src/views/home.rs:761
-msgid "Choosing falcond's profile set"
-msgstr "Вибір набору профілів falcond"
 
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
 msgid "Chosen for this game, but not installed."
@@ -2358,6 +2354,10 @@ msgstr "Графіку всіх ігор можна відновити за од
 #: bigame-engine/bigame-ui/src/views/settings.rs:535
 msgid "Every game's graphics were restored"
 msgstr "Графіку всіх ігор відновлено"
+
+#: bigame-engine/bigame-ui/src/window.rs:394
+msgid "Every setting shown in Tuning goes back to its default. The files that change are copied first to %s."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:830
 msgid "Everything a supporter needs about this machine. Your username, home directory, hostname and public network addresses are removed as the report is built."
@@ -3283,6 +3283,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:920
 msgid "In Heroic's Flatpak, vkBasalt reads its own file inside Heroic's folder, not the look chosen in Tuning: without one it uses its own sharpening (CAS)."
 msgstr "У Heroic із Flatpak vkBasalt читає власний файл у теці Heroic, а не стиль, вибраний у «Тюнінгу»: без нього він використовує власну різкість (CAS)."
+
+#: bigame-engine/bigame-core/src/health.rs:970
+msgid "In Optimization, open Tuning (shown in advanced mode) and choose Desktop as the profile set"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:393
 msgid "In advanced mode, Tuning holds the general configuration and Details shows what a running game really got."
@@ -5617,10 +5621,6 @@ msgstr "Потрібні пакунки не знайдено в системі"
 msgid "Rescan game library"
 msgstr "Сканувати бібліотеку ігор знову"
 
-#: bigame-engine/bigame-ui/src/window.rs:405
-msgid "Reset all Tuning and Gamescope settings to recommended defaults. This cannot be undone."
-msgstr "Скинути всі налаштування тюнінгу й Gamescope до рекомендованих типових значень. Це не можна скасувати."
-
 #: bigame-engine/bigame-core/src/health.rs:1141
 #: bigame-engine/bigame-core/src/health.rs:1151
 msgid "Resizable BAR"
@@ -7060,9 +7060,9 @@ msgstr "Turbo вимкнено"
 msgid "Turbo turns falcond's service on and off. The first time it did, it recorded whether falcond was enabled and running. Handing back restores exactly that and leaves falcond alone. Taking control back records falcond's state as it is then — so a later hand-back restores that — and makes it follow Turbo again: kept running and enabled if it runs, kept stopped and disabled if it does not. Switching Turbo on or off also takes control back."
 msgstr "Turbo вмикає й вимикає службу falcond. Уперше зробивши це, він записав, чи була служба falcond увімкнена й запущена. Повернення відновлює саме це і залишає falcond у спокої. Повторне взяття керування записує стан falcond на той момент — щоб наступне повернення відновило саме його — і знову підпорядковує falcond Turbo: служба залишається запущеною й увімкненою, якщо працює, і зупиненою й вимкненою, якщо ні. Увімкнення чи вимкнення Turbo також знову бере керування."
 
-#: bigame-engine/bigame-ui/src/window.rs:446
-msgid "Turbo turns off, the choice goes back to Performance, and every setting goes back to how it started. Your games are not touched."
-msgstr "Turbo вимкнеться, вибір повернеться до «Продуктивність», а кожне налаштування — до початкового стану. Ваших ігор це не торкнеться."
+#: bigame-engine/bigame-ui/src/window.rs:434
+msgid "Turbo turns off, the choice goes back to Performance, and every setting shown in Tuning goes back to its default. The files that change are copied first to %s. Your games are not touched."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:230
 msgid "Turbo's state cannot be read"
@@ -7106,10 +7106,6 @@ msgstr "Вмикайте й вимикайте Turbo на «Головній»: 
 #: bigame-engine/bigame-ui/src/widgets/booster_button.rs:62
 msgid "Turn Turbo on to use your games' profiles."
 msgstr "Увімкніть Turbo, щоб використовувати профілі ваших ігор."
-
-#: bigame-engine/bigame-core/src/health.rs:867
-msgid "Turn Turbo on — or off and on again if it is already on — to switch falcond to its desktop profiles"
-msgstr "Увімкніть Turbo — або вимкніть і знову ввімкніть, якщо він уже ввімкнений, — щоб перемкнути falcond на його профілі для настільних комп’ютерів"
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2028
 msgid "Turn Wine FSR off for this game"
@@ -8266,10 +8262,6 @@ msgstr "falcond задає це для кожної гри з її профіл�
 msgid "falcond ships ready-made profiles for well-known games, in three sets. The set decides which of them falcond uses; the profiles you make here apply in every set. falcond reloads its profiles after a change."
 msgstr "falcond постачає готові профілі для відомих ігор у трьох наборах. Набір визначає, які з них використовує falcond; профілі, які ви створюєте тут, застосовуються в будь-якому наборі. Після зміни falcond перезавантажує свої профілі."
 
-#: bigame-engine/bigame-ui/src/views/report.rs:91
-msgid "falcond ships separate profile sets for desktops, handhelds and home-theatre PCs. The handheld set runs games in power-saving mode, which is the wrong set for a desktop."
-msgstr "falcond постачає окремі набори профілів для настільних комп’ютерів, портативних консолей і домашніх медіацентрів. Набір для портативних консолей запускає ігри в режимі енергозбереження, а це неправильний набір для настільного комп’ютера."
-
 #: bigame-engine/bigame-core/src/turbo.rs:1017
 msgid "falcond stopped on an instruction this processor rejected: a CPU instruction-set incompatibility, or a damaged falcond binary."
 msgstr "falcond зупинився на інструкції, яку цей процесор відхилив: несумісність набору інструкцій процесора або пошкоджений виконуваний файл falcond."
@@ -8295,6 +8287,10 @@ msgstr "falcond записує свій стан у /var/lib/falcond/status (а�
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:180
 msgid "falcond's built-in profile %s is applied"
 msgstr "застосовано вбудований профіль falcond %s"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs:320
+msgid "falcond's configuration could not be read"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:494
 msgid "falcond's files"
@@ -9126,10 +9122,6 @@ msgstr "копія %s у кеші не відповідає встановлен
 msgid "the component runs its kernels through AMD's Windows HIP runtime (amdhip64_7.dll), which comes with the Adrenalin driver; Proton ships none, and this prefix has none"
 msgstr "компонент виконує свої ядра через Windows-середовище AMD HIP (amdhip64_7.dll), що постачається з драйвером Adrenalin; Proton його не містить, і в цьому префіксі його немає"
 
-#: bigame-engine/bigame-core/src/turbo.rs:795
-msgid "the configuration was written but reads back unchanged"
-msgstr "конфігурацію записано, але під час зчитування вона не змінилася"
-
 #: bigame-engine/bigame-core/src/graphics/plan.rs:619
 msgid "the executable has code for %s, but the DLL it runs from is not in the game's folder, so the game cannot offer it"
 msgstr "у виконуваному файлі є код для %s, але DLL, з якої він працює, немає в теці гри, тож гра не може його запропонувати"
@@ -9348,6 +9340,10 @@ msgstr "єдиний GPU"
 msgid "the overlay showed normally with OptiScaler loaded"
 msgstr "оверлей показувався нормально із завантаженим OptiScaler"
 
+#: bigame-core/src/booster/mod.rs
+msgid "the power profile in force could not be read, so whether it is still Turbo's is not known"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/booster/plan.rs:368
 msgid "the power profile sets the CPU's energy preference; forcing the performance governor would override it, and measured no faster"
 msgstr "профіль живлення задає енергетичну перевагу CPU; примусовий регулятор performance перевизначив би її, а за вимірами швидше не було"
@@ -9359,6 +9355,10 @@ msgstr "профіль живлення задає політику частот
 #: bigame-engine/bigame-core/src/recommend.rs:132
 msgid "the process falcond sees for this game; the profile applies whenever it runs"
 msgstr "процес, який falcond бачить для цієї гри; профіль застосовується щоразу, коли він працює"
+
+#: bigame-core/src/turbo.rs
+msgid "the record of what was in force before Turbo is damaged, so whether it is back is not known; the record is kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:337
 msgid "the record of what was installed cannot be read: %s"
@@ -9617,6 +9617,10 @@ msgstr "Типове для vkBasalt"
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:255
 msgid "vkBasalt's looks"
 msgstr "Стилі vkBasalt"
+
+#: bigame-core/src/booster/mod.rs
+msgid "what Turbo changed earlier could not all be put back, so nothing new was changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:329
 msgid "while that folder is there, Big Game Mode changes nothing in either: move the game back, or remove the old copy"

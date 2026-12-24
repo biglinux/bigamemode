@@ -689,11 +689,14 @@ fn section_falcond(out: &mut String) {
 fn section_booster(out: &mut String) {
     let _ = writeln!(out, "── Booster ──");
     match crate::booster::BoosterEngine::active_summary() {
-        Some(n) => {
+        Ok(Some(n)) => {
             let _ = writeln!(out, "  active       yes, {n} change(s) in force");
         }
-        None => {
+        Ok(None) => {
             let _ = writeln!(out, "  active       no");
+        }
+        Err(e) => {
+            let _ = writeln!(out, "  active       unknown: {e:#}");
         }
     }
     let engine = crate::booster::BoosterEngine::detect();

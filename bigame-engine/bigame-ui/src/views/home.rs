@@ -762,7 +762,6 @@ fn resync_preset(on: bool, card: &InfoCard, notice: &Rc<LauncherNotice>) {
 fn step_text(step: &Step) -> String {
     match step {
         Step::Detecting => i18n("Reading hardware and tools"),
-        Step::ConfiguringProfiles => i18n("Choosing falcond's profile set"),
         Step::SwitchingBackend => i18n("Starting per-game optimization"),
         Step::Booster(_) => i18n("Checking global settings"),
         Step::Restoring => i18n("Putting global settings back"),
@@ -773,7 +772,6 @@ fn step_text(step: &Step) -> String {
 fn step_progress(step: &Step) -> f64 {
     match step {
         Step::Detecting => 0.1,
-        Step::ConfiguringProfiles => 0.3,
         Step::SwitchingBackend => 0.5,
         Step::Booster(_) => 0.75,
         Step::Restoring => 0.0,

@@ -284,41 +284,45 @@ pub fn build() -> gtk4::Widget {
             let place = place.clone();
             let view = view.clone();
             glib::spawn_future_local(async move {
-                // Asked once: between two reads the list is not laid out yet.
-                let follow = at_end(&place);
-                let mut behind = true;
-                while behind {
+                let mut new = Vec::new();
+                let read = loop {
                     let mut sources = state.borrow().reader.clone();
                     let result = gio::spawn_blocking(move || {
-                        let new = sources.read(READ);
-                        (sources, new)
+                        let found = sources.read(READ);
+                        (sources, found)
                     })
                     .await;
-                    // Where the worker panicked, the next read starts where
-                    // this one did.
-                    let Ok((sources, (new, read))) = result else {
-                        break;
+                    // The next read starts where this one did.
+                    let Ok((sources, (found, read))) = result else {
+                        break Err(i18n("Big Game Mode failed while reading it"));
                     };
-                    behind = sources.behind();
-                    let mut s = state.borrow_mut();
-                    s.reader = sources;
-                    let read = read.map_err(|e| error_text(&e));
-                    if new.is_empty() && s.last_read.as_ref() == Some(&read) {
-                        continue;
+                    let behind = sources.behind();
+                    state.borrow_mut().reader = sources;
+                    new.extend(found);
+                    new.sort_by_key(|e: &Entry| e.time_us);
+                    new.drain(..new.len().saturating_sub(KEEP));
+                    if !behind || !crate::views::details::showing(&view) {
+                        break read.map_err(|e| error_text(&e));
                     }
-                    s.last_read = Some(read);
-                    let buffer = view.buffer();
-                    let gone = s.merge(new, |line, entry| {
-                        write_entry(&buffer, &mut line_start(&buffer, line), entry);
-                    });
-                    buffer.delete(&mut buffer.start_iter(), &mut line_start(&buffer, gone));
-                    summary.show(&s);
-                    drop(s);
-                    if follow {
-                        scroll_to_end(&view);
-                    }
+                };
+                let mut s = state.borrow_mut();
+                s.loading = false;
+                if new.is_empty() && s.last_read.as_ref() == Some(&read) {
+                    return;
                 }
-                state.borrow_mut().loading = false;
+                s.last_read = Some(read);
+                // The reader may have scrolled while the journal was read.
+                let follow = at_end(&place);
+                let buffer = view.buffer();
+                let gone = s.merge(new, |line, entry| {
+                    write_entry(&buffer, &mut line_start(&buffer, line), entry);
+                });
+                buffer.delete(&mut buffer.start_iter(), &mut line_start(&buffer, gone));
+                summary.show(&s);
+                drop(s);
+                if follow {
+                    scroll_to_end(&view);
+                }
             });
         })
     };
