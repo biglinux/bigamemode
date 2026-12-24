@@ -59,11 +59,6 @@ use crate::text::N_;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
-    /// Every frame the computer can make: the preset adds nothing to
-    /// Tuning.
-    #[default]
-    #[serde(alias = "standard", alias = "more_fps")]
-    Fastest,
     /// A frame cap that fits the screen ([`quiet_cap`]): steady frame times,
     /// a cooler and quieter computer. Games that generate frames are left
     /// uncapped.
@@ -73,6 +68,14 @@ pub enum Preset {
     /// has it. No frame cap.
     #[serde(alias = "enhanced")]
     Pretty,
+    /// Every frame the computer can make: the preset adds nothing to
+    /// Tuning.
+    ///
+    /// Also what a preset of a newer version reads as, so that the user's own
+    /// values recorded with it are still read.
+    #[default]
+    #[serde(alias = "standard", alias = "more_fps", other)]
+    Fastest,
 }
 
 /// Every preset, in the order they are offered.
@@ -1328,7 +1331,18 @@ multiplier = 1
         std::fs::write(&record, "preset = \"pre").unwrap();
         assert!(values_before(&record, session).unwrap().is_empty());
         let kept = record.with_file_name("turbo-preset-active.toml.unusable");
-        assert!(kept.exists() && !record.exists());
+        assert_eq!(std::fs::read(kept).unwrap(), b"preset = \"pre");
+        // A preset this version does not know still names the user's values.
+        std::fs::write(
+            &record,
+            "preset = \"smoothest\"\n[before]\nVKD3D_FRAME_RATE = \"144\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            values_before(&record, session).unwrap(),
+            BTreeMap::from([("VKD3D_FRAME_RATE".to_owned(), "144".to_owned())])
+        );
+        assert_eq!(read_stored(&record).unwrap().preset, Preset::Fastest);
     }
 
     #[test]

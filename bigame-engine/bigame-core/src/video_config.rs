@@ -54,8 +54,8 @@ pub fn load_from(path: &Path) -> VideoConfig {
 
 /// Change the launch settings from `was` to `now`: only the values that
 /// differ are written, over the file as it is at this moment, so a change
-/// made elsewhere and a key of another version stay. A file that does not
-/// parse is kept beside it, as `video.toml.unusable`.
+/// made elsewhere and a key of another version stay. A copy of a file that
+/// does not parse is kept beside it, as `video.toml.unusable`.
 ///
 /// Also writes the corresponding systemd user environment.d snippet so the
 /// computed env vars (Wine FSR, vkBasalt) reach game processes spawned
@@ -83,7 +83,7 @@ pub fn change(was: &VideoConfig, now: &VideoConfig) -> Result<Option<anyhow::Err
 fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoConfig> {
     let mut file = match std::fs::read(path) {
         Ok(bytes) => settings_table(&bytes).unwrap_or_else(|e| {
-            crate::whole_file::set_aside(path, &format!("{e:#}"));
+            crate::whole_file::keep_copy(path, &bytes, &format!("{e:#}"));
             toml::Table::new()
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
@@ -278,26 +278,10 @@ fn keep_vkbasalt_out() -> Result<()> {
             [off, format!("{switch}={}", held.unwrap_or_default())]
         ));
     }
-    let folder = config_dir().join("environment.d");
     tracing::warn!(
-        file = ?file_setting(&folder, switch),
         "the login puts vkBasalt's switch in the session, where it reaches every program; it is held off"
     );
     Ok(())
-}
-
-/// The file in the `environment.d` folder `folder` that sets `variable`.
-fn file_setting(folder: &Path, variable: &str) -> Option<PathBuf> {
-    let sets = |text: String| {
-        text.lines()
-            .any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == variable))
-    };
-    std::fs::read_dir(folder)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "conf"))
-        .find(|path| std::fs::read_to_string(path).is_ok_and(sets))
 }
 
 /// What [`sync_session_env`] brings the running session to: `cfg`'s
