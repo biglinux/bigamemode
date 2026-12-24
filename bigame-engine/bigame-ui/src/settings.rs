@@ -8,7 +8,7 @@
 //! opens in Gamer + Dark, so that is what a *missing file* means, never a
 //! missing key. [`load`] tells the two apart, and the first save writes the
 //! values out, so the file's meaning stays fixed from then on. A file that
-//! does not parse is set aside and read as a missing one.
+//! does not parse is read as a missing one, and a copy of it is kept beside it.
 
 use std::path::{Path, PathBuf};
 

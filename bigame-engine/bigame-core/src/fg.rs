@@ -350,10 +350,7 @@ pub fn convert_legacy_file() -> Result<bool> {
         Format::V1 => "toml.bigame-legacy",
         Format::V2 => "toml.bigame-v1",
     });
-    if !backup.exists() {
-        std::fs::copy(&path, &backup)
-            .with_context(|| format!("back up to {}", backup.display()))?;
-    }
+    crate::whole_file::back_up(&path, &backup)?;
     write_lsfg_file(&path, &converted)?;
     Ok(true)
 }
