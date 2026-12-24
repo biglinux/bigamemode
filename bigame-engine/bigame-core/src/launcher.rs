@@ -843,6 +843,10 @@ fn private_dir(dir: &std::path::Path) -> Result<std::path::PathBuf> {
 
 /// Write `path` through a new file that no link can stand in for, then put
 /// it in place.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "kept: a private file, which refuses links"
+)]
 fn write_private(path: &std::path::Path, content: &[u8]) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;

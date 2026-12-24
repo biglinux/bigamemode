@@ -56,7 +56,7 @@ fn restore_launch(defaults: &VideoConfig) -> Result<Option<anyhow::Error>> {
 fn copy_into(dir: &Path, file: &Path) -> Result<()> {
     let name = file.file_name().context("file has no name")?;
     let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
-    crate::turbo_preset::write_atomic(&dir.join(name), &text)
+    crate::whole_file::save(&dir.join(name), &text)
 }
 
 #[cfg(test)]

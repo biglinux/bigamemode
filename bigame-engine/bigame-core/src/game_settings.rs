@@ -138,6 +138,7 @@ pub fn load_from(folder: &Path, name: &str) -> Result<GameSettings> {
 /// # Errors
 /// Returns an error if the file cannot be read, or not set aside: saving
 /// then would write over what it holds.
+#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
 fn load_to_change_from(folder: &Path, name: &str) -> Result<(GameSettings, Option<PathBuf>)> {
     let error = match load_from(folder, name) {
         Ok(settings) => return Ok((settings, None)),
@@ -205,18 +206,13 @@ fn change_in(
     save_to(folder, name, &settings)
 }
 
-/// Save the settings for `name` into `folder`, atomically.
+/// Save the settings for `name` into `folder`.
 ///
 /// # Errors
 /// Returns an error if the folder or file cannot be written.
 pub(crate) fn save_to(folder: &Path, name: &str, settings: &GameSettings) -> Result<()> {
     let p = path_in(folder, name)?;
-    let d = p.parent().context("no parent")?;
-    std::fs::create_dir_all(d)?;
-    let tmp = p.with_extension("toml.tmp");
-    std::fs::write(&tmp, toml::to_string_pretty(settings)?)?;
-    std::fs::rename(&tmp, &p).with_context(|| format!("replace {}", p.display()))?;
-    Ok(())
+    crate::whole_file::save(&p, toml::to_string_pretty(settings)?)
 }
 
 #[cfg(test)]

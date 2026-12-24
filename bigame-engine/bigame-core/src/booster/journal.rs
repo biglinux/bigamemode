@@ -94,6 +94,7 @@ impl Journal {
     /// # Errors
     /// Returns an error if the directory cannot be created or the file cannot
     /// be written or renamed into place.
+    #[expect(clippy::disallowed_methods, reason = "kept: a file only root reads")]
     pub fn save_to(&self, path: &std::path::Path) -> Result<()> {
         let dir = path
             .parent()
@@ -163,6 +164,7 @@ impl Journal {
     }
 
     /// Rename the journal at `path` to `<name>.unusable.json`.
+    #[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
     fn set_aside(path: &std::path::Path) -> Result<()> {
         std::fs::rename(path, path.with_extension("unusable.json")).context("set journal aside")
     }

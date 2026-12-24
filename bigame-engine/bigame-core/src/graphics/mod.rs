@@ -1930,6 +1930,7 @@ fn repair_in(env: &Env, target: &Target, changed: Changed) -> anyhow::Result<Rep
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "moves what the tests move")]
 mod tests {
     use super::*;
 

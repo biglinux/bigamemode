@@ -30,7 +30,7 @@ use bigame_core::profiles::{self, Agreed};
 use bigame_core::recommend::{self, Recommendation};
 use bigame_core::running::GameIdentity;
 
-use crate::i18n::{i18n, tr};
+use crate::i18n::{error_text, i18n, tr};
 use crate::widgets::optimization::{Saved, save_or_ask};
 
 const NOTIFICATION_ID: &str = "profile-offer";
@@ -66,14 +66,13 @@ fn declined() -> HashSet<String> {
         .unwrap_or_default()
 }
 
-fn decline_forever(process: &str) -> std::io::Result<()> {
+fn decline_forever(process: &str) -> anyhow::Result<()> {
     let mut set = declined();
     set.insert(process.to_owned());
-    let path = never_path().ok_or_else(|| {
-        std::io::Error::other(i18n("no home folder is set (HOME or XDG_STATE_HOME)"))
-    })?;
-    let json = serde_json::to_vec_pretty(&set).map_err(std::io::Error::other)?;
-    crate::settings::write_atomic(&path, &json)?;
+    let path = never_path()
+        .ok_or_else(|| anyhow::anyhow!(i18n("no home folder is set (HOME or XDG_STATE_HOME)")))?;
+    let json = serde_json::to_vec_pretty(&set)?;
+    bigame_core::whole_file::save(&path, json)?;
     tracing::info!(process, "will not offer a profile for this game again");
     Ok(())
 }
@@ -84,8 +83,8 @@ fn decline(app: &adw::Application, process: &str) {
     let Err(e) = decline_forever(process) else {
         return;
     };
-    tracing::warn!(process, error = %e, "could not save \"Don't ask again\"");
-    let text = i18n("Could not save: %s").replace("%s", &e.to_string());
+    tracing::warn!(process, error = %format!("{e:#}"), "could not save \"Don't ask again\"");
+    let text = i18n("Could not save: %s").replace("%s", &error_text(&e));
     tell(app, &gio::Notification::new(&text), &text);
 }
 
@@ -357,14 +356,14 @@ fn create_for(app: &adw::Application, process: &str) {
             Some(window) => save_or_ask(&window, save).await,
             None => match gio::spawn_blocking(move || save(Agreed::default())).await {
                 Ok(Ok(created)) => Saved::Done(created),
-                Ok(Err(e)) => Saved::Failed(crate::i18n::error_text(&e)),
+                Ok(Err(e)) => Saved::Failed(error_text(&e)),
                 Err(_) => Saved::Failed(i18n("the worker thread stopped")),
             },
         };
         let (title, body) = match outcome {
             Saved::Done(Created { left, .. }) if !left.is_empty() => {
                 tracing::warn!(profile = %rec.name, errors = ?left, "the replaced profile is still there");
-                let left: Vec<String> = left.iter().map(crate::i18n::error_text).collect();
+                let left: Vec<String> = left.iter().map(error_text).collect();
                 (
                     i18n("Profile created"),
                     i18n("The old profile is still there: %s").replace("%s", &left.join("\n")),

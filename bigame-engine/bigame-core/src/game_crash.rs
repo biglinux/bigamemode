@@ -741,7 +741,7 @@ fn record_at(path: &Path, crash: &Crash) -> Result<()> {
     let mut all = read_record(path);
     all.insert(0, crash.clone());
     all.truncate(KEPT);
-    crate::turbo_preset::write_atomic(path, &serde_json::to_string_pretty(&all)?)
+    crate::whole_file::save(path, &serde_json::to_string_pretty(&all)?)
 }
 
 /// How many times the game `process` crashed in the last `days` days

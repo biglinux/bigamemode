@@ -76,12 +76,7 @@ pub fn load(cache: &Path) -> Known {
 }
 
 fn save(cache: &Path, known: &Known) -> Result<()> {
-    std::fs::create_dir_all(cache)?;
-    let path = known_path(cache);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(known)?)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::whole_file::save(&known_path(cache), serde_json::to_string_pretty(known)?)
 }
 
 /// Fetch the release list from GitHub and save it.

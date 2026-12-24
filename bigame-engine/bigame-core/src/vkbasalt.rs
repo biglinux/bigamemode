@@ -214,6 +214,7 @@ pub fn style_config(style: Style, dir: &Path) -> Option<String> {
 ///
 /// # Errors
 /// Returns an error if a download fails or does not match its hash.
+#[expect(clippy::disallowed_methods, reason = "kept: a download, checked first")]
 pub fn fetch_shaders(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir.join("textures"))?;
     for s in SHADERS {
@@ -319,7 +320,7 @@ fn set_style_at(style: Style, path: &Path, backup: &Path, dir: &Path) -> Result<
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            crate::mangohud::replace_file(path, text.as_bytes())?;
+            crate::whole_file::replace_synced(path, text.as_bytes())?;
         }
     }
     Ok(())

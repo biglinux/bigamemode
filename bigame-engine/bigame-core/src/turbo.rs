@@ -546,7 +546,7 @@ impl Report {
         let Some(path) = Self::path() else { return };
         let written = serde_json::to_string_pretty(self)
             .map_err(anyhow::Error::from)
-            .and_then(|json| crate::turbo_preset::write_atomic(&path, &json));
+            .and_then(|json| crate::whole_file::save(&path, &json));
         if let Err(e) = written {
             tracing::warn!(target: "turbo", error = %format!("{e:#}"), "could not keep the Turbo report");
         }

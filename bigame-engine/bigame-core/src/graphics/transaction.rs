@@ -232,6 +232,10 @@ fn place(src: &Path, target: &Path, there: Option<&str>) -> Result<()> {
 }
 
 /// The last step of [`place`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "kept: places a verified copy only over the file expected"
+)]
 fn move_over(tmp: &Path, target: &Path, there: Option<&str>) -> Result<()> {
     let changed = || {
         UserError::with(
@@ -951,6 +955,7 @@ fn list_kept(state_dir: &Path, m: &Manifest, now: &[(PathBuf, PathBuf)]) {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
 fn remember_kept(state_dir: &Path, m: &Manifest, now: &[(PathBuf, PathBuf)]) -> Result<()> {
     // One list for every game, and a game's lock only keeps changes to that
     // game apart: two games restored at once would each write the list
@@ -983,10 +988,7 @@ fn remember_kept(state_dir: &Path, m: &Manifest, now: &[(PathBuf, PathBuf)]) -> 
             at,
         });
     }
-    let tmp = state_dir.join(manifest::unique_name("kept.json.tmp-"));
-    std::fs::write(&tmp, serde_json::to_string_pretty(&all)?)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::whole_file::save(&path, serde_json::to_string_pretty(&all)?)
 }
 
 /// Put `original` in the place of `target`, whose hash is `there`, or take
@@ -1311,6 +1313,7 @@ fn place_again(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "moves what the tests move")]
 mod tests {
     use super::*;
 

@@ -1346,13 +1346,7 @@ fn save_paused(path: &Path, list: &[Target]) -> Result<()> {
             _ => Ok(()),
         };
     }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(list)?)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    crate::whole_file::save(path, serde_json::to_vec(list)?)
 }
 
 /// Whether process `pid` has the switch `key` on in its environment: set,
@@ -1942,9 +1936,9 @@ mod tests {
 
     /// The path of a list that can be read, as empty, and not written.
     fn unwritable_list(dir: &Path) -> PathBuf {
-        let path = dir.join("unwritable/paused.json");
-        std::fs::create_dir_all(path.with_extension("json.tmp")).unwrap();
-        path
+        let nowhere = dir.join("nowhere");
+        std::os::unix::fs::symlink(dir.join("gone"), &nowhere).unwrap();
+        nowhere.join("paused.json")
     }
 
     #[test]

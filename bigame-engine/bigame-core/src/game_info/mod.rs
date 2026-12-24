@@ -233,6 +233,7 @@ impl Store {
     /// (damaged, or from a newer version) is set aside as `store.json.bad`
     /// and started again: the information comes back from its sources.
     #[must_use]
+    #[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
     pub fn load(dir: &Path) -> Self {
         let path = store_path(dir);
         let Ok(meta) = std::fs::metadata(&path) else {
@@ -252,7 +253,7 @@ impl Store {
 
     fn save(&mut self, dir: &Path) -> Result<()> {
         self.version = VERSION;
-        write_bytes(&store_path(dir), &serde_json::to_vec(self)?)
+        crate::whole_file::save(&store_path(dir), &serde_json::to_vec(self)?)
     }
 
     /// Whether `source` is left alone at `now`.
@@ -294,23 +295,6 @@ fn backoff(failures: u32, now: u64) -> u64 {
     let base = 300u64.saturating_mul(1 << failures.saturating_sub(1).min(7));
     let jitter = (now ^ u64::from(std::process::id())).wrapping_mul(0x9E37_79B9_7F4A_7C15) % 60;
     base.min(6 * 3600) + jitter
-}
-
-/// Write `bytes` to `path` in one rename, flushed: a reader sees the old file
-/// or the new one, never half of one.
-pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().context("no parent folder")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-    let tmp = dir.join(format!(
-        ".{}.{}",
-        path.file_name().unwrap_or_default().to_string_lossy(),
-        std::process::id()
-    ));
-    let written = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written.with_context(|| format!("write {}", path.display()))
 }
 
 /// Everything known, ready to read: the store and the indexed list.

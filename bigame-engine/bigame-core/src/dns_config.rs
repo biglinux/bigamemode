@@ -26,7 +26,6 @@
 //! `nmcli` is run with an argument vector and `LC_ALL=C`, never through a
 //! shell, and its terse output is parsed — never its translated text.
 
-use std::io::Write as _;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -588,16 +587,7 @@ pub fn load_backup(uuid: &str) -> Result<Option<Backup>> {
 fn save_backup_in(dir: &Path, backup: &Backup) -> Result<()> {
     let path = backup_file(dir, &backup.uuid)?;
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-    let tmp = dir.join(format!(".{}.tmp", backup.uuid));
-    let json = serde_json::to_vec_pretty(backup)?;
-    std::fs::File::create(&tmp)
-        .and_then(|mut file| {
-            file.write_all(&json)?;
-            file.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&tmp, &path))
-        .and_then(|()| std::fs::File::open(dir)?.sync_all())
-        .with_context(|| format!("write {}", path.display()))
+    crate::whole_file::replace_synced(&path, &serde_json::to_vec_pretty(backup)?)
 }
 
 fn remove_backup_in(dir: &Path, uuid: &str) -> Result<()> {

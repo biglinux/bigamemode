@@ -77,7 +77,7 @@ pub fn record_at(record: &Path, binary: &Path, cpu_level: Option<u8>) -> anyhow:
         cpu_level,
         recorded_at: crate::unix_now(),
     };
-    crate::turbo_preset::write_atomic(record, &serde_json::to_string_pretty(&entry)?)
+    crate::whole_file::save(record, &serde_json::to_string_pretty(&entry)?)
 }
 
 /// [`record_at`] for falcond on this machine.

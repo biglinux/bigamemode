@@ -82,6 +82,7 @@ pub fn change(was: &VideoConfig, now: &VideoConfig) -> Result<Option<anyhow::Err
 
 /// [`change`] in the file at `path`, without touching `environment.d`: the
 /// settings the file then holds.
+#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
 fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoConfig> {
     let mut file = match std::fs::read(path) {
         Ok(bytes) => {
@@ -103,7 +104,7 @@ fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoC
     let content = toml::to_string_pretty(&file).context("serialize video config")?;
     // Written in one rename: a file cut short by a crash or a full disk
     // reads as no file, and every setting in it would fall back to default.
-    crate::turbo_preset::write_atomic(path, &content).context("write video config")?;
+    crate::whole_file::save(path, &content).context("write video config")?;
     file.try_into().context("read video config back")
 }
 
@@ -202,7 +203,7 @@ fn write_env_file_at(path: &Path, env: &HashMap<String, String>) -> Result<()> {
         let _ = writeln!(content, "{}={}", k, env[k]);
     }
     // The next login reads it whole or not at all.
-    crate::turbo_preset::write_atomic(path, &content).context("write env file")
+    crate::whole_file::save(path, &content).context("write env file")
 }
 
 /// Bring the running session to `cfg`'s variables with the Turbo preset in
@@ -481,6 +482,7 @@ fn read_back(unset: &[String], set: &[String], now: &[String]) -> ReadBack {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "moves what the tests move")]
 mod tests {
     use super::*;
 

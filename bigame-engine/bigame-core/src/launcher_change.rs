@@ -142,7 +142,7 @@ impl OwnFile {
         if let Some(dir) = self.file.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
         }
-        crate::mangohud::replace_file(&self.file, self.after.as_bytes())
+        crate::whole_file::replace_synced(&self.file, self.after.as_bytes())
     }
 
     /// Put back each key this change wrote and that still reads as written:
@@ -168,7 +168,7 @@ impl OwnFile {
             return std::fs::remove_file(&self.file)
                 .with_context(|| format!("remove {}", self.file.display()));
         }
-        crate::mangohud::replace_file(&self.file, toml::to_string_pretty(&now)?.as_bytes())
+        crate::whole_file::replace_synced(&self.file, toml::to_string_pretty(&now)?.as_bytes())
     }
 }
 

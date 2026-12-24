@@ -522,7 +522,7 @@ fn finish_write(
     if content.ends_with('\n') {
         out.push('\n');
     }
-    crate::mangohud::replace_file(config, out.as_bytes()).context("replace localconfig.vdf")?;
+    crate::whole_file::replace_synced(config, out.as_bytes()).context("replace localconfig.vdf")?;
 
     // Read back rather than trusting the write.
     let readback = launch_options(config, app_id);
