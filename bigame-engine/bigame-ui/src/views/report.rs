@@ -126,7 +126,12 @@ fn item_row(item: &Item) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(&title)
         .subtitle(item_detail(item))
-        .subtitle_lines(3)
+        // Why something failed is said whole.
+        .subtitle_lines(if item.section == Section::Failed {
+            0
+        } else {
+            3
+        })
         .use_markup(false)
         .build();
     let icon = gtk4::Image::from_icon_name(section_icon(item.section));
@@ -191,7 +196,7 @@ fn live_group() -> Option<adw::PreferencesGroup> {
         let Ok((falcond, power_profile)) = read else {
             return;
         };
-        let unknown = || i18n("unknown");
+        let unknown = || i18n("Unknown");
         power.set_subtitle(&power_profile.unwrap_or_else(unknown));
         match falcond {
             // Running, or not asked: nothing is known of what it holds.
