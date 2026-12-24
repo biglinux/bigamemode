@@ -14,9 +14,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gtk4::{gio, glib};
 
+use bigame_core::error::UserError;
 use bigame_core::game_info::{Change, GameRef, Snapshot, Source, Wants};
 
-use crate::i18n::i18n;
+use crate::i18n::{N_, i18n};
 
 type Listener = Box<dyn Fn(&Rc<Snapshot>, &[Change]) -> glib::ControlFlow>;
 
@@ -166,7 +167,9 @@ pub fn request(games: Vec<GameRef>, now: bool) -> bool {
                 .await;
         RUNNING.with(|r| r.borrow_mut().take());
         if CLEAR_AFTER.with(|c| c.replace(false)) {
-            remove_downloaded().await;
+            if let Err(e) = remove_downloaded().await {
+                tracing::warn!(target: "game_info", error = %format!("{e:#}"), "the game information could not be cleared");
+            }
         } else if let Ok((snap, done)) = pass {
             for c in &done.changes {
                 tracing::info!(target: "game_info", game = %c.title, before = ?c.before, after = ?c.after, "a game's anti-cheat status changed in the list");
@@ -201,19 +204,21 @@ pub fn stop() {
 /// Forget everything downloaded, and show what is left (nothing but what
 /// this machine says). A pass running saves what it holds as it ends, so it
 /// is stopped and what it kept goes too.
-pub fn clear() {
+///
+/// # Errors
+/// Returns why it stays.
+pub async fn clear() -> anyhow::Result<()> {
     NEXT.with(|n| n.borrow_mut().take());
     if RUNNING.with(|r| r.borrow().is_some()) {
         CLEAR_AFTER.with(|c| c.set(true));
         stop();
     }
-    glib::spawn_future_local(async {
-        remove_downloaded().await;
-        request_next();
-    });
+    let cleared = remove_downloaded().await;
+    request_next();
+    cleared
 }
 
-async fn remove_downloaded() {
+async fn remove_downloaded() -> anyhow::Result<()> {
     CLEARING.with(|c| c.set(c.get() + 1));
     let cleared = gio::spawn_blocking(|| {
         let r = bigame_core::game_info::clear();
@@ -221,12 +226,9 @@ async fn remove_downloaded() {
     })
     .await;
     CLEARING.with(|c| c.set(c.get() - 1));
-    if let Ok((r, snap)) = cleared {
-        if let Err(e) = r {
-            tracing::warn!(target: "game_info", error = %format!("{e:#}"), "the game information could not be cleared");
-        }
-        publish(snap, &[]);
-    }
+    let (cleared, snap) = cleared.map_err(|_| UserError::plain(N_("the worker thread stopped")))?;
+    publish(snap, &[]);
+    cleared
 }
 
 /// A game that starts stops a pass.

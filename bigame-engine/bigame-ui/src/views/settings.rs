@@ -526,8 +526,19 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         .css_classes(["destructive-action"])
         .build();
     clear.connect_clicked(|b| {
-        crate::game_info::clear();
-        crate::widgets::toast::show(b, &i18n("Downloaded game information cleared"));
+        let b = b.clone();
+        glib::spawn_future_local(async move {
+            match crate::game_info::clear().await {
+                Ok(()) => {
+                    crate::widgets::toast::show(&b, &i18n("Downloaded game information cleared"));
+                }
+                Err(e) => crate::widgets::toast::error(
+                    &b,
+                    &i18n("Could not clear the downloaded game information"),
+                    &error_text(&e),
+                ),
+            }
+        });
     });
     let actions = adw::WrapBox::builder()
         .child_spacing(8)
