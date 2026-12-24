@@ -17,14 +17,13 @@ use libadwaita as adw;
 
 use bigame_core::graphics::config::Mode;
 use bigame_core::optimization::GameOptimization;
-use bigame_core::profiles::GameProfile;
 
-use crate::i18n::{error_text, i18n};
+use crate::i18n::i18n;
 use crate::widgets::game_fields::GameFields;
 use crate::widgets::optimization::{self as ui, Machine};
 
 /// Open the wizard dialog attached to `parent`.
-pub fn open(parent: &impl IsA<gtk4::Widget>, on_saved: impl Fn(GameProfile) + 'static) {
+pub fn open(parent: &impl IsA<gtk4::Widget>, on_saved: impl Fn() + 'static) {
     open_internal(parent, None, on_saved);
 }
 
@@ -32,7 +31,7 @@ pub fn open(parent: &impl IsA<gtk4::Widget>, on_saved: impl Fn(GameProfile) + 's
 pub fn open_with_suggested_name(
     parent: &impl IsA<gtk4::Widget>,
     suggested_name: &str,
-    on_saved: impl Fn(GameProfile) + 'static,
+    on_saved: impl Fn() + 'static,
 ) {
     open_internal(parent, Some(suggested_name.to_owned()), on_saved);
 }
@@ -48,7 +47,7 @@ struct Step {
 fn open_internal(
     parent: &impl IsA<gtk4::Widget>,
     suggested_name: Option<String>,
-    on_saved: impl Fn(GameProfile) + 'static,
+    on_saved: impl Fn() + 'static,
 ) {
     // The machine is read off the main thread (the helper's file, sched-ext
     // over D-Bus, `PATH`); the wizard opens when it is known.
@@ -75,7 +74,7 @@ fn open_detected(
     parent: &gtk4::Widget,
     suggested_name: Option<String>,
     // Moved into the GTK closures that outlive this call.
-    on_saved: impl Fn(GameProfile) + 'static,
+    on_saved: impl Fn() + 'static,
     m: &Machine,
     game: ui::Game,
 ) {
@@ -271,14 +270,17 @@ fn open_detected(
 
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&stack));
+    // Over the step, clear of the buttons under it.
+    let toasts = adw::ToastOverlay::new();
+    toasts.set_child(Some(&stack));
+    toolbar.set_content(Some(&toasts));
     toolbar.add_bottom_bar(&nav_bar);
     dialog.set_child(Some(&toolbar));
 
     let current = Rc::new(std::cell::Cell::new(0usize));
     let show = {
         let (stack, steps, dots) = (stack.clone(), Rc::clone(&steps), Rc::clone(&dots));
-        let (back_btn, next_btn) = (back_btn.clone(), next_btn.clone());
+        let (back_btn, next_btn) = (back_btn.downgrade(), next_btn.downgrade());
         let (summary_box, fields, draft, name_entry) = (
             summary_box.clone(),
             Rc::clone(&fields),
@@ -314,12 +316,16 @@ fn open_detected(
                     .replace("%n", &(step + 1).to_string())
                     .replace("%t", &count.to_string()),
             );
-            back_btn.set_visible(step > 0);
-            next_btn.set_label(&if step + 1 == count {
-                i18n("Create Profile")
-            } else {
-                i18n("Next")
-            });
+            if let Some(back_btn) = back_btn.upgrade() {
+                back_btn.set_visible(step > 0);
+            }
+            if let Some(next_btn) = next_btn.upgrade() {
+                next_btn.set_label(&if step + 1 == count {
+                    i18n("Create Profile")
+                } else {
+                    i18n("Next")
+                });
+            }
         })
     };
     show(0, true);
@@ -336,11 +342,11 @@ fn open_detected(
     }
     {
         let (current, show) = (Rc::clone(&current), Rc::clone(&show));
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         next_btn.connect_clicked(move |btn| {
             let step = current.get();
             if step == 0 && name_entry.text().trim().is_empty() {
-                crate::widgets::toast::show(btn, &i18n("Game name cannot be empty"));
+                crate::widgets::toast::show(&stack, &i18n("Game name cannot be empty"));
                 name_entry.grab_focus();
                 return;
             }
@@ -357,7 +363,7 @@ fn open_detected(
             if !errors.is_empty() {
                 let errors: Vec<String> = errors.iter().map(|e| i18n(e)).collect();
                 crate::widgets::toast::error(
-                    btn,
+                    &stack,
                     &i18n("The profile was not saved"),
                     &errors.join("\n"),
                 );
@@ -366,30 +372,31 @@ fn open_detected(
             btn.set_sensitive(false);
             btn.set_label(&i18n("Saving…"));
             let ai = ai_choice(&ai_checks);
-            let (btn, dialog, on_saved, parent_w) = (
+            let (btn, stack, dialog, on_saved, parent_w) = (
                 btn.clone(),
+                stack.clone(),
                 dialog.clone(),
                 Rc::clone(&on_saved),
                 parent_w.clone(),
             );
             gtk4::glib::spawn_future_local(async move {
                 tracing::info!(profile = %g.profile.name, "wizard save requested");
-                // Off the main thread: the helper may wait on a Polkit
-                // password prompt.
-                let saved = gtk4::gio::spawn_blocking(move || {
-                    let mut g = g;
-                    g.save().map(|report| (g, report))
-                })
-                .await
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("save panicked")));
-                match saved {
-                    Ok((g, report)) => {
-                        tracing::info!(profile = %g.profile.name, "wizard save succeeded");
+                let saved = ui::save_or_ask(&stack, move |exists| g.clone().save(exists)).await;
+                btn.set_sensitive(true);
+                btn.set_label(&i18n("Create Profile"));
+                let close = || {
+                    if let Some(dialog) = dialog.upgrade() {
                         dialog.close();
-                        on_saved(g.profile.clone());
-                        ui::report_save(&parent_w, &report);
+                    }
+                };
+                match saved {
+                    ui::Saved::Done(report) => {
+                        tracing::info!(profile = %report.process, "wizard save succeeded");
+                        close();
+                        ui::report_save(&parent_w, &report, &i18n("Profile created"));
+                        on_saved();
                         if ai != Mode::Off {
-                            let process = g.profile.name.clone();
+                            let process = report.process;
                             let found = gtk4::gio::spawn_blocking(move || {
                                 bigame_core::graphics::target_for_process(&process)
                             })
@@ -407,16 +414,16 @@ fn open_detected(
                             }
                         }
                     }
-                    Err(e) => {
-                        tracing::warn!(error = %format!("{e:#}"), "wizard profile not saved");
-                        crate::widgets::toast::error(
-                            &btn,
-                            &i18n("The profile was not saved"),
-                            &error_text(&e),
-                        );
-                        btn.set_sensitive(true);
-                        btn.set_label(&i18n("Create Profile"));
+                    ui::Saved::Open(existing) => {
+                        close();
+                        crate::views::profiles::open(&existing);
                     }
+                    ui::Saved::Cancelled => {}
+                    ui::Saved::Failed(why) => crate::widgets::toast::error(
+                        &stack,
+                        &i18n("The profile was not saved"),
+                        &why,
+                    ),
                 }
             });
         });
