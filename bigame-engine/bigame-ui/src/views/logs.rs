@@ -453,7 +453,9 @@ impl Summary {
 
 fn count_card(title: &str, icon: &str) -> (gtk4::Box, gtk4::Label) {
     let card = layout::card(title, icon);
-    let value = fixed_label("—", &["title-2", "telemetry-value"]);
+    // Empty until the first read: GTK leaves a part of a waiting dash behind
+    // the narrower number that replaces it.
+    let value = fixed_label("", &["title-2", "telemetry-value"]);
     value.set_margin_top(6);
     card.append(&value);
     (card, value)
