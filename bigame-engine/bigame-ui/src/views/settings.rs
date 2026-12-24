@@ -752,10 +752,11 @@ pub fn build() -> gtk4::Widget {
                     })
                     .await;
                     match result {
-                        Ok(Ok((_, done))) => {
-                            let done: Vec<String> = done.iter().map(tr).collect();
-                            migrate.set_subtitle(&done.join(" · "));
-                            b.set_visible(false);
+                        Ok(Ok(done)) => {
+                            let said: Vec<String> = done.said.iter().map(tr).collect();
+                            migrate.set_subtitle(&said.join("\n"));
+                            b.set_sensitive(true);
+                            b.set_visible(done.failed);
                         }
                         Ok(Err(e)) => {
                             migrate.set_subtitle(&crate::i18n::labelled(
