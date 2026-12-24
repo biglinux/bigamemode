@@ -774,7 +774,20 @@ fn remember_kept(state_dir: &Path, m: &Manifest, now: &[(PathBuf, PathBuf)]) -> 
     // game apart: two games restored at once would each write the list
     // without the other's copies.
     let _list = lock(state_dir, ".kept")?;
-    let mut all = kept(state_dir);
+    let path = kept_path(state_dir);
+    let mut all = match std::fs::read(&path).map(|t| serde_json::from_slice::<Vec<Kept>>(&t)) {
+        Ok(Ok(_)) => kept(state_dir),
+        // The copies it named are still on disk: it is set aside, not replaced.
+        Ok(Err(e)) => {
+            let aside = state_dir.join(manifest::unique_name("kept.json.damaged-"));
+            tracing::warn!(target: "graphics", error = %e, aside = %aside.display(),
+                "the list of kept copies is damaged and was set aside");
+            std::fs::rename(&path, aside)?;
+            Vec::new()
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+    };
     let at = crate::unix_now();
     for (file, copy) in now {
         all.push(Kept {
@@ -785,7 +798,6 @@ fn remember_kept(state_dir: &Path, m: &Manifest, now: &[(PathBuf, PathBuf)]) -> 
             at,
         });
     }
-    let path = kept_path(state_dir);
     let tmp = state_dir.join(manifest::unique_name("kept.json.tmp-"));
     std::fs::write(&tmp, serde_json::to_string_pretty(&all)?)?;
     std::fs::rename(&tmp, &path)?;
@@ -1608,6 +1620,28 @@ mod tests {
             kept.iter()
                 .any(|k| k.file == Path::new("OptiScaler.ini") && read(&k.copy) == b"a=2")
         );
+    }
+
+    #[test]
+    fn a_damaged_list_of_kept_copies_is_set_aside() {
+        let fx = fixture();
+        let files = [planned(&fx, "OptiScaler.ini", b"a=1", FileKind::Config)];
+        apply(&fx.state, &g(&fx), src(), &files, &[]).unwrap();
+        std::fs::write(fx.game.join("OptiScaler.ini"), b"a=2").unwrap();
+        std::fs::write(kept_path(&fx.state), b"[{\"copy\": \"/where/it/is").unwrap();
+        remove(&fx.state, "g").unwrap();
+        assert_eq!(kept(&fx.state).len(), 1);
+        let aside: Vec<Vec<u8>> = std::fs::read_dir(&fx.state)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("kept.json.damaged-")
+            })
+            .map(|e| read(&e.path()))
+            .collect();
+        assert_eq!(aside, [b"[{\"copy\": \"/where/it/is"]);
     }
 
     #[test]
