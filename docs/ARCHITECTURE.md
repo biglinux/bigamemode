@@ -395,9 +395,11 @@ of it needs root.
 - **Flow:** scan → report → plan → Apply (fetch the OptiScaler release the
   game's version choice names, verify it, build the payload, apply it as a
   transaction) / Update (to a newer release, keeping the previous one to Go
-  back to) / Repair (put back missing files of the installed release, and changed ones
-  the user agrees to replace) /
-  Restore (remove what Big Game Mode placed and put every original back). Runtime status comes from the game's mapped libraries and an
+  back to) / Repair (put back missing files of the installed release) /
+  Restore (remove what Big Game Mode placed and put every original back). A
+  file a game update or another program changed is replaced only when the user
+  agrees. It then becomes the original Restore puts back, and the older one is
+  kept as a copy. Runtime status comes from the game's mapped libraries and an
   `OptiScaler.log` written since the process started. The page tells
   *selected* (not applied), *configured* (applied, game not running),
   *loaded*, *active* and *failed* apart (`graphics::choice_state`); its

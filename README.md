@@ -490,8 +490,9 @@ It shows the verdict first, then why, and what to set in the game's own menu.
 Only **Apply** changes anything. It installs
 [OptiScaler](https://github.com/optiscaler/OptiScaler) from the official
 release (HTTPS, pinned SHA-256) with a verified backup, or raises FSR 3.1 to
-FSR 4 through Proton. **Check Again**, **Repair**, **Restore** and **Diagnose**
-are always there. Games with anti-cheat are never touched.
+FSR 4 through Proton. **Check Again**, **Restore** and **Diagnose** are always
+there, and **Repair** when an installed file is missing or was changed. Games
+with anti-cheat are never touched.
 
 ### Measure in this game
 

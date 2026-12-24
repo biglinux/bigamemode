@@ -1015,10 +1015,10 @@ fn exe_dir(target: &Target) -> anyhow::Result<PathBuf> {
 /// user changed in the `OptiScaler.ini` being replaced — kept in the new
 /// ini.
 ///
-/// The ini is configured in a folder of its own and becomes the staged copy
-/// (what [`pending_changes`] and Repair read) only once the transaction is
-/// committed: a refused or failed apply leaves the staged copy of what is
-/// installed as it was.
+/// The ini is configured in the folder that keeps the staged copy
+/// ([`pending_changes`] and Repair read it), so it is there from the moment
+/// the files are recorded. Refused before that while something is installed,
+/// whose staged copy it is.
 fn apply_release(
     state: &Path,
     target: &Target,
@@ -1028,10 +1028,10 @@ fn apply_release(
     carry: &[optiscaler::IniValue],
 ) -> anyhow::Result<manifest::Manifest> {
     let key = record_key(state, target);
+    transaction::ensure_free(state, &key)?;
     let staging = state.join(&key).join("staging");
-    let next = state.join(&key).join(manifest::unique_name("staging-"));
-    remove_dir_if_there(&next)?;
-    let applied = optiscaler::payload(cached, o, exe_dir, &next, carry).and_then(|files| {
+    remove_dir_if_there(&staging)?;
+    let applied = optiscaler::payload(cached, o, exe_dir, &staging, carry).and_then(|files| {
         transaction::apply(
             state,
             &transaction::Game {
@@ -1045,26 +1045,13 @@ fn apply_release(
             &[exe_dir.join("OptiScaler.log")],
         )
     });
-    match applied {
-        Ok(m) => {
-            // The files are in the game and recorded: an error here would call
-            // that a failed install.
-            if let Err(error) =
-                remove_dir_if_there(&staging).and_then(|()| Ok(std::fs::rename(&next, &staging)?))
-            {
-                tracing::warn!(target: "graphics", game = %target.process,
-                    error = %format!("{error:#}"), "the staged copy of what is installed was not kept");
-            }
-            Ok(m)
-        }
-        Err(e) => {
-            if let Err(cleanup) = remove_dir_if_there(&next) {
-                tracing::warn!(target: "graphics", error = %format!("{cleanup:#}"),
-                    "an unused staging folder was left");
-            }
-            Err(e)
-        }
+    if applied.is_err()
+        && let Err(cleanup) = remove_dir_if_there(&staging)
+    {
+        tracing::warn!(target: "graphics", error = %format!("{cleanup:#}"),
+            "an unused staging folder was left");
     }
+    applied
 }
 
 fn remove_dir_if_there(dir: &Path) -> anyhow::Result<()> {
@@ -1084,8 +1071,10 @@ pub struct Installed {
     /// `OptiScaler` takes over, when the game list says where it is.
     pub game_setting: Option<ingame::Applied>,
     /// Settings the user had changed in the `OptiScaler.ini` that was
-    /// replaced, kept in the new one (Apply changes).
+    /// replaced, kept in the new one (Apply changes, Update).
     pub kept_settings: usize,
+    /// What became of each file of the install this one replaced.
+    pub taken_out: Vec<transaction::FileOutcome>,
 }
 
 /// Carry out `plan` for `target`: download (or reuse) the `OptiScaler`
@@ -1161,6 +1150,7 @@ fn install_in(
         manifest: m,
         game_setting,
         kept_settings: carry.len(),
+        taken_out: Vec::new(),
     })
 }
 
@@ -1263,11 +1253,52 @@ fn staged_ini(state: &Path, key: &str) -> Option<String> {
     std::fs::read_to_string(state.join(key).join("staging").join("OptiScaler.ini")).ok()
 }
 
+/// The binaries in `target` that are not the ones placed there any more and
+/// that installing `plan` in their place would replace: what Apply changes,
+/// Update and Go back ask about first. None when that cannot be told; the
+/// change itself then says why.
+#[must_use]
+pub fn files_to_replace(target: &Target, plan: &plan::Plan) -> Vec<PathBuf> {
+    let Some(o) = &plan.optiscaler else {
+        return Vec::new();
+    };
+    let state = state_dir();
+    installed_manifest(&state, target)
+        .and_then(|m| transaction::replaced_by(&m, &wanted_files(o, &exe_dir(target)?)))
+        .unwrap_or_default()
+}
+
+/// The files `o` places, relative to the install folder.
+fn wanted_files(o: &optiscaler::Options, exe_dir: &Path) -> Vec<PathBuf> {
+    [o.proxy.as_str(), "OptiScaler.ini"]
+        .into_iter()
+        .chain(optiscaler::release_files(o))
+        .map(|name| exe_dir.join(name))
+        .collect()
+}
+
+/// Refuse to install `next` in place of `m` when it would replace a file
+/// another program changed and the user has not agreed to it.
+fn ensure_agreed(m: &manifest::Manifest, next: &[PathBuf], changed: Changed) -> anyhow::Result<()> {
+    let files = transaction::replaced_by(m, next)?;
+    if changed == Changed::Leave && !files.is_empty() {
+        let names: Vec<_> = files.iter().map(|f| f.display().to_string()).collect();
+        return Err(UserError::with(
+            N_("a game update or another program changed %s; nothing was changed"),
+            [names.join(", ")],
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Replace what is installed in `target` with what `plan` installs now —
 /// the page's *Apply changes*, after a different choice. Everything placed
 /// is removed first (originals and the game's own settings put back), then
 /// the plan is installed as a new transaction, with the settings the user
-/// changed in `OptiScaler`'s overlay kept.
+/// changed in `OptiScaler`'s overlay kept. A file another program changed
+/// ([`files_to_replace`]) is replaced only with [`Changed::Replace`], and is
+/// then what Restore puts back.
 ///
 /// # Errors
 /// Returns an error if the game is running, the removal fails (nothing was
@@ -1277,8 +1308,11 @@ pub fn reinstall(
     target: &Target,
     plan: &plan::Plan,
     version: &config::VersionPolicy,
+    changed: Changed,
 ) -> anyhow::Result<Installed> {
-    change(target, |env| reinstall_in(env, target, plan, version))
+    change(target, |env| {
+        reinstall_in(env, target, plan, version, changed)
+    })
 }
 
 fn reinstall_in(
@@ -1286,31 +1320,35 @@ fn reinstall_in(
     target: &Target,
     plan: &plan::Plan,
     version: &config::VersionPolicy,
+    changed: Changed,
 ) -> anyhow::Result<Installed> {
-    anyhow::ensure!(
-        plan.optiscaler.is_some(),
-        UserError::plain(N_("this plan installs nothing"))
-    );
+    let o = plan
+        .optiscaler
+        .as_ref()
+        .ok_or_else(|| UserError::plain(N_("this plan installs nothing")))?;
     ensure_closed(env.running, target)?;
     if let Some(veto) = injection_veto(target, env.db) {
         return Err(veto.into());
     }
     // Everything that can fail without touching the game first: the
     // executable found, and the release downloaded and checked.
-    exe_dir(target)?;
+    let exe_dir = exe_dir(target)?;
     optiscaler::fetch(env.cache, &release_for(env.cache, version)?)?;
     let old = installed_manifest(env.state, target)?;
+    ensure_agreed(&old, &wanted_files(o, &exe_dir), changed)?;
     let staged = staged_ini(env.state, &record_key(env.state, target));
     let removed = remove_in(env.state, env.running, target)?;
     let carry = user_ini_edits(staged.as_deref(), &removed);
     let installed = install_in(env, target, plan, version, &carry);
     let mut done = installed.map_err(|e| -> anyhow::Error {
-        UserError::plain(N_(
+        let why = text::Text::plain(N_(
             "the new choice could not be installed; the game has its own files, as after Restore",
-        ))
-        .caused_by(e)
-        .into()
+        ));
+        transaction::with_copies(why, kept_copies(&removed))
+            .caused_by(e)
+            .into()
     })?;
+    done.taken_out = removed;
     done.manifest.previous = if done.manifest.source.version == old.source.version {
         old.previous
     } else {
@@ -1348,6 +1386,7 @@ fn input_setting(
 /// the previous version is applied again, so the game is left with the
 /// version that worked, not with nothing. The game's own settings Apply
 /// changed stay recorded throughout ([`transaction::rollback`] keeps them).
+/// A file another program changed goes as [`reinstall`] says.
 ///
 /// # Errors
 /// Returns an error if nothing is installed, the game is running, `to` is
@@ -1357,8 +1396,9 @@ pub fn update(
     target: &Target,
     plan: &plan::Plan,
     to: &optiscaler::Release,
-) -> anyhow::Result<manifest::Manifest> {
-    change(target, |env| update_in(env, target, plan, to))
+    changed: Changed,
+) -> anyhow::Result<Installed> {
+    change(target, |env| update_in(env, target, plan, to, changed))
 }
 
 fn update_in(
@@ -1366,7 +1406,8 @@ fn update_in(
     target: &Target,
     plan: &plan::Plan,
     to: &optiscaler::Release,
-) -> anyhow::Result<manifest::Manifest> {
+    changed: Changed,
+) -> anyhow::Result<Installed> {
     let o = plan
         .optiscaler
         .as_ref()
@@ -1390,13 +1431,18 @@ fn update_in(
     let old_cached = optiscaler::fetch(cache, &versions::for_installed(cache, &old.source)?)?;
     let new_cached = optiscaler::fetch(cache, to)?;
     let exe_dir = exe_dir(target)?;
+    ensure_agreed(&old, &wanted_files(o, &exe_dir), changed)?;
     // The downloads take a while, and the game may have been started since.
     ensure_closed(env.running, target)?;
 
     tracing::info!(target: "graphics", game = %target.process, from = %old.source.version,
         to = %to.version, "OptiScaler update started");
     let staged = staged_ini(state, &key);
-    let removed = transaction::remove(state, &key)?;
+    let removed = nothing_left(Restoration {
+        files: transaction::remove(state, &key)?,
+        ..Restoration::default()
+    })?
+    .files;
     let carry = user_ini_edits(staged.as_deref(), &removed);
     match apply_release(state, target, o, &new_cached, &exe_dir, &carry) {
         Ok(mut m) => {
@@ -1409,7 +1455,12 @@ fn update_in(
             }
             tracing::info!(target: "graphics", game = %target.process, version = %to.version,
                 "OptiScaler updated");
-            Ok(m)
+            Ok(Installed {
+                manifest: m,
+                game_setting: None,
+                kept_settings: carry.len(),
+                taken_out: removed,
+            })
         }
         Err(e) => {
             tracing::warn!(target: "graphics", game = %target.process, error = %e,
@@ -1429,15 +1480,20 @@ fn update_in(
                     .caused_by(e)
                     .into())
                 }
-                Err(e2) => Err(UserError::with(
-                    N_("the update failed, and putting OptiScaler %s back failed too (%s); the game has its own files"),
-                    [
-                        text::Arg::Raw(old.source.version.clone()),
-                        text::Arg::Text(crate::error::describe(&e2)),
-                    ],
-                )
-                .caused_by(e)
-                .into()),
+                Err(e2) => {
+                    let why = text::Text::with(
+                        N_(
+                            "the update failed, and putting OptiScaler %s back failed too (%s); the game has its own files",
+                        ),
+                        [
+                            text::Arg::Raw(old.source.version.clone()),
+                            text::Arg::Text(crate::error::describe(&e2)),
+                        ],
+                    );
+                    Err(transaction::with_copies(why, kept_copies(&removed))
+                        .caused_by(e)
+                        .into())
+                }
             }
         }
     }
@@ -1448,14 +1504,14 @@ fn update_in(
 /// # Errors
 /// Returns an error if there was no update to go back from, or as
 /// [`update`].
-pub fn go_back(target: &Target, plan: &plan::Plan) -> anyhow::Result<manifest::Manifest> {
+pub fn go_back(target: &Target, plan: &plan::Plan, changed: Changed) -> anyhow::Result<Installed> {
     let state = state_dir();
     let m = locked(&state, target, || installed_manifest(&state, target))?;
     let previous = m
         .previous
         .ok_or_else(|| UserError::plain(N_("there is no earlier version to go back to")))?;
     let release = versions::for_installed(&optiscaler::cache_dir(), &previous)?;
-    update(target, plan, &release)
+    update(target, plan, &release, changed)
 }
 
 /// The update offer for `target`: the version installed, a newer one if
@@ -1782,13 +1838,22 @@ fn nothing_left(done: Restoration) -> anyhow::Result<Restoration> {
     } else {
         return Ok(done);
     };
-    let copies = done.files.iter().filter_map(|o| match o {
-        transaction::FileOutcome::EditedCopyKept(_, copy)
-        | transaction::FileOutcome::ChangedCopyKept(_, copy)
-        | transaction::FileOutcome::OriginalKept(_, copy) => Some(copy.as_path()),
-        _ => None,
-    });
-    Err(transaction::with_copies(why, copies).into())
+    Err(transaction::with_copies(why, kept_copies(&done.files)).into())
+}
+
+/// The copies kept of `files`.
+fn kept_copies(files: &[transaction::FileOutcome]) -> impl Iterator<Item = &Path> {
+    use transaction::FileOutcome;
+    files.iter().filter_map(|o| match o {
+        FileOutcome::KeptChanged(_, copy) => copy.as_deref(),
+        FileOutcome::EditedCopyKept(_, copy)
+        | FileOutcome::ChangedCopyKept(_, copy)
+        | FileOutcome::OriginalKept(_, copy) => Some(copy),
+        FileOutcome::Removed(_)
+        | FileOutcome::Restored(_)
+        | FileOutcome::WasMissing(_)
+        | FileOutcome::Unreachable(_) => None,
+    })
 }
 
 /// Put back files that are missing (a game update, a file check by Steam), and
@@ -1804,8 +1869,9 @@ pub fn repair(target: &Target, changed: Changed) -> anyhow::Result<Repaired> {
     change(target, |env| repair_in(env, target, changed))
 }
 
-/// The binaries installed in `target` that are not the ones placed there any
-/// more: what a Restore or a Repair asks about before it replaces them.
+/// The binaries installed in `target` that are neither the ones placed there
+/// nor the ones those replaced: what a Restore or a Repair asks about before
+/// it replaces them.
 #[must_use]
 pub fn changed_files(target: &Target) -> Vec<PathBuf> {
     let state = state_dir();
@@ -2254,8 +2320,9 @@ mod tests {
             let (plan, version) = (optiscaler_plan(), pinned());
             let v2 = cached_release(&self.cache, "2.0.0");
             let install = install_in(env, &self.game, &plan, &version, &[]).map(drop);
-            let reinstall = reinstall_in(env, &self.game, &plan, &version).map(drop);
-            let update = update_in(env, &self.game, &plan, &v2).map(drop);
+            let leave = Changed::Leave;
+            let reinstall = reinstall_in(env, &self.game, &plan, &version, leave).map(drop);
+            let update = update_in(env, &self.game, &plan, &v2, leave).map(drop);
             let repair = repair_in(env, &self.game, Changed::Leave).map(drop);
             vec![
                 ("install", install),
@@ -2324,11 +2391,11 @@ mod tests {
             ..s.env()
         };
         let plan = optiscaler_plan();
-        assert!(update_in(&env, &s.game, &plan, &v2).is_err());
+        assert!(update_in(&env, &s.game, &plan, &v2, Changed::Leave).is_err());
         asked.set(false);
         assert!(repair_in(&env, &s.game, Changed::Leave).is_err());
         asked.set(false);
-        assert!(reinstall_in(&env, &s.game, &plan, &pinned()).is_err());
+        assert!(reinstall_in(&env, &s.game, &plan, &pinned(), Changed::Leave).is_err());
         assert_eq!(s.files(), before);
         restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         let before = s.files();
@@ -2385,7 +2452,7 @@ mod tests {
             optiscaler: None,
             ..optiscaler_plan()
         };
-        assert!(reinstall_in(&s.env(), &s.game, &empty, &pinned()).is_err());
+        assert!(reinstall_in(&s.env(), &s.game, &empty, &pinned(), Changed::Leave).is_err());
         assert_eq!(s.files(), before);
     }
 
@@ -2440,7 +2507,8 @@ mod tests {
             .unwrap();
         assert!(m.is_for(&moved.install_root));
         assert_eq!(record_key(&s.state, &moved), game.key());
-        reinstall_in(&s.env(), &moved, &optiscaler_plan(), &pinned()).unwrap();
+        let plan = optiscaler_plan();
+        reinstall_in(&s.env(), &moved, &plan, &pinned(), Changed::Leave).unwrap();
         let done = locked(&s.state, &moved, || {
             restore_in(&s.state, &closed, &moved, Changed::Leave)
         })
@@ -2638,7 +2706,7 @@ mod tests {
         let err = nothing_left(done(vec![behind, copied])).unwrap_err();
         assert!(err.to_string().contains("bin/dxgi.dll"), "{err}");
         assert!(err.to_string().contains("/kept/a.ini"), "{err}");
-        let kept = transaction::FileOutcome::KeptChanged("dxgi.dll".into());
+        let kept = transaction::FileOutcome::KeptChanged("dxgi.dll".into(), None);
         assert!(nothing_left(done(vec![kept])).is_ok());
     }
 
@@ -2903,7 +2971,9 @@ mod tests {
         )
         .unwrap();
         let plan = optiscaler_plan();
-        let m = update_in(&s.env(), &s.game, &plan, &v2).unwrap();
+        let done = update_in(&s.env(), &s.game, &plan, &v2, Changed::Leave).unwrap();
+        assert_eq!(done.kept_settings, 2);
+        let m = done.manifest;
         assert_eq!(m.source.version, "2.0.0");
         assert_eq!(
             m.previous.as_ref().map(|p| p.version.as_str()),
@@ -2927,8 +2997,55 @@ mod tests {
         assert!(!pending_in(&s.state, &s.game.key(), &m, &plan));
         // Apply changes keeps the version to go back to.
         let policy = config::VersionPolicy::Pinned("2.0.0".into());
-        let again = reinstall_in(&s.env(), &s.game, &plan, &policy).unwrap();
+        let again = reinstall_in(&s.env(), &s.game, &plan, &policy, Changed::Leave).unwrap();
         assert_eq!(again.manifest.previous, m.previous);
+    }
+
+    #[test]
+    fn a_changed_file_is_replaced_only_when_agreed() {
+        let s = installed_game();
+        let (plan, root) = (optiscaler_plan(), &s.game.install_root);
+        restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
+        std::fs::write(root.join("dxgi.dll"), b"original").unwrap();
+        s.install(&s.game).unwrap();
+        std::fs::write(root.join("dxgi.dll"), b"reshade").unwrap();
+        let before = s.files();
+        let v2 = cached_release(&s.cache, "2.0.0");
+        let update = |changed| update_in(&s.env(), &s.game, &plan, &v2, changed);
+        let reinstall = |changed| reinstall_in(&s.env(), &s.game, &plan, &pinned(), changed);
+        for refused in [update(Changed::Leave), reinstall(Changed::Leave)] {
+            let err = refused.unwrap_err().to_string();
+            assert!(err.contains("dxgi.dll"), "{err}");
+        }
+        assert_eq!(s.files(), before);
+
+        let done = update(Changed::Replace).unwrap();
+        let [original] = kept_copies(&done.taken_out).collect::<Vec<_>>()[..] else {
+            panic!("{:?}", done.taken_out)
+        };
+        assert_eq!(std::fs::read(original).unwrap(), b"original");
+        // Nothing changed since: Apply changes asks for no agreement.
+        reinstall(Changed::Leave).unwrap();
+        restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
+        assert_eq!(std::fs::read(root.join("dxgi.dll")).unwrap(), b"reshade");
+    }
+
+    #[test]
+    fn a_folder_that_is_a_link_now_stops_an_update() {
+        let s = installed_game();
+        let plan = optiscaler_plan();
+        let game = other_game(&s, "heroic/Game");
+        let bin = game.install_root.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::rename(game.install_root.join("Game.exe"), bin.join("Game.exe")).unwrap();
+        s.install(&game).unwrap();
+        let elsewhere = s.state.with_file_name("elsewhere");
+        std::fs::rename(&bin, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &bin).unwrap();
+        let v2 = cached_release(&s.cache, "2.0.0");
+        assert!(update_in(&s.env(), &game, &plan, &v2, Changed::Replace).is_err());
+        let left = manifest::Manifest::load(&s.state, &game.key()).unwrap();
+        assert_eq!(left.unwrap().entries.len(), 4);
     }
 
     #[test]

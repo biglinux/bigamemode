@@ -2333,9 +2333,9 @@ fn show_card_menu(
             let target = target.clone();
             let rescan = rescan.clone();
             glib::spawn_future_local(async move {
-                use crate::views::ai_graphics::{Undo, ask_about_changed, restoration_text};
+                use crate::views::ai_graphics::{Over, ask_about_changed, restoration_text};
                 let _busy = crate::app::Busy::hold();
-                let changed = ask_about_changed(&anchor, &target, Undo::Restore).await;
+                let changed = ask_about_changed(&anchor, &target, Over::Restore).await;
                 if let Some(changed) = changed {
                     // The page's Restore: Big Game Mode's Wine FSR switch goes
                     // too, and what was left alone is said, not a success.

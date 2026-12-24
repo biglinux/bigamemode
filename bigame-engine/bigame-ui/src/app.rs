@@ -79,6 +79,12 @@ impl Busy {
     }
 }
 
+/// Take back *Quit When Finished*: the work ended in something the person has
+/// to read. Called while the work still holds its [`Busy`].
+pub fn stay_open() {
+    QUIT_WHEN_DONE.with(|q| q.set(false));
+}
+
 impl Drop for Busy {
     fn drop(&mut self) {
         let left = BUSY.with(|b| {
@@ -136,6 +142,7 @@ async fn may_leave_work(app: &adw::Application) -> bool {
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
     if dialog.choose_future(&win).await != "quit" {
+        stay_open();
         return false;
     }
     let is_done = BUSY.with(std::cell::Cell::get) == 0;

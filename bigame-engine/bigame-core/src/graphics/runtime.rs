@@ -195,7 +195,7 @@ pub fn status(
     // every start. Only a missing file or a replaced binary is.
     let changed: Vec<PathBuf> = verify(m)
         .into_iter()
-        .filter(|(_, s)| matches!(s, FileState::Missing | FileState::Changed))
+        .filter(|(_, s)| !matches!(s, FileState::Intact | FileState::Edited))
         .map(|(p, _)| p)
         .collect();
     let Some((pid, exe_dir, age)) = running else {
