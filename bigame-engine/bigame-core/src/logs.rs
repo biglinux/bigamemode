@@ -758,7 +758,7 @@ fn local_epoch(date: Date, time: Clock) -> Option<i64> {
     // SAFETY: an all-zero `tm` is a valid value; mktime reads and normalises
     // only the struct it is given.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    tm.tm_year = date.0 - 1900;
+    tm.tm_year = date.0.checked_sub(1900)?;
     tm.tm_mon = i32::try_from(date.1).ok()? - 1;
     tm.tm_mday = i32::try_from(date.2).ok()?;
     tm.tm_hour = i32::try_from(time.0).ok()?;
@@ -782,7 +782,7 @@ fn local_date(epoch: i64) -> Option<(Date, Clock)> {
     }
     Some((
         (
-            tm.tm_year + 1900,
+            tm.tm_year.checked_add(1900)?,
             u32::try_from(tm.tm_mon + 1).ok()?,
             u32::try_from(tm.tm_mday).ok()?,
         ),
@@ -794,8 +794,22 @@ fn local_date(epoch: i64) -> Option<(Date, Clock)> {
     ))
 }
 
-fn micros(epoch: i64, fraction_us: u64) -> u64 {
-    u64::try_from(epoch).unwrap_or(0) * 1_000_000 + fraction_us
+fn micros(epoch: i64, fraction_us: u64) -> Option<u64> {
+    u64::try_from(epoch)
+        .ok()?
+        .checked_mul(1_000_000)?
+        .checked_add(fraction_us)
+}
+
+/// `HH:MM:SS`, if it is a time of day.
+fn clock(text: &str) -> Option<Clock> {
+    let mut parts = text.split(':').map(str::parse);
+    let time = (
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+    );
+    (time.0 < 24 && time.1 < 60 && time.2 <= 60).then_some(time)
 }
 
 /// `[YYYY-MM-DD HH:MM:SS] text` → its date, time and text.
@@ -809,13 +823,7 @@ fn steam_console_line(line: &str) -> Option<(Date, Clock, &str)> {
         d.next()?.parse().ok()?,
         d.next()?.parse().ok()?,
     );
-    let mut t = time.split(':');
-    let time = (
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    );
-    Some((date, time, text))
+    Some((date, clock(time)?, text))
 }
 
 /// The lines of Steam's console log that say what happened to a game: the
@@ -837,7 +845,7 @@ fn parse_steam_console(text: &str) -> Vec<Entry> {
                 return None;
             }
             Some(Entry {
-                time_us: micros(local_epoch(date, time)?, 0),
+                time_us: micros(local_epoch(date, time)?, 0)?,
                 source: Source::Steam,
                 level: classify(None, text),
                 message: text.to_owned(),
@@ -854,17 +862,9 @@ fn optiscaler_line(line: &str) -> Option<(Clock, u64, char, &str)> {
     let (level, text) = rest.split_once(']')?;
     let level = level.chars().next()?;
     let (hms, fraction) = stamp.split_once('.').unwrap_or((stamp, "0"));
-    let mut t = hms.split(':');
-    let time = (
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    );
-    // Six digits are microseconds; fewer are scaled up, more cut.
-    let digits: String = fraction.chars().take(6).collect();
-    let scale = 10u64.pow(u32::try_from(6 - digits.len()).ok()?);
-    let micros = digits.parse::<u64>().ok()? * scale;
-    Some((time, micros, level, text.trim()))
+    // Six digits are microseconds; fewer are padded, more cut.
+    let micros = format!("{fraction:0<6.6}").parse().ok()?;
+    Some((clock(hms)?, micros, level, text.trim()))
 }
 
 /// `OptiScaler` prints its banner at warning level; it is not a warning.
@@ -929,12 +929,14 @@ fn parse_optiscaler(text: &str, title: &str, modified: i64) -> Vec<Entry> {
         if *seen > REPEATS {
             continue;
         }
-        let message = format!("{title}: {message}");
+        let Some(time_us) = micros(epoch, fraction) else {
+            continue;
+        };
         out.push(Entry {
-            time_us: micros(epoch, fraction),
+            time_us,
             source: Source::OptiScaler,
             level,
-            message,
+            message: format!("{title}: {message}"),
         });
     }
     out
@@ -1686,6 +1688,23 @@ mod tests {
         assert!(log_inside(&game, Path::new("bin/a.log")).is_some());
         for outside in ["linked/a.log", "b.log", "missing.log"] {
             assert_eq!(log_inside(&game, Path::new(outside)), None, "{outside}");
+        }
+    }
+
+    #[test]
+    fn a_line_whose_time_is_no_time_is_dropped() {
+        for line in [
+            "[10:00:00.\u{e9}\u{e9}\u{e9}\u{e9}] [I] x",
+            "[4000000000:00:00.0] [I] x",
+            "[10:4000000000:00.0] [I] x",
+            "[24:00:00.0] [I] x",
+        ] {
+            assert_eq!(optiscaler_line(line), None, "{line}");
+            assert!(parse_optiscaler(line, "g", 1_790_000_000).is_empty());
+        }
+        for stamp in ["-2147483648-01-01 00:00:00", "2147483647-01-01 00:00:00"] {
+            let line = format!("[{stamp}] Game process added : AppID 1");
+            assert!(parse_steam_console(&line).is_empty(), "{line}");
         }
     }
 
