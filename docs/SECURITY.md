@@ -156,15 +156,19 @@ not use:
   stop a helper an older release let the bus start directly.
 
 `cargo xtask authorization` starts the real helper on a private bus as an
-ordinary user with no Polkit reachable. The bus has the system bus's defaults
-with the shipped bus policy included as it is, so the test also checks that
-policy: the helper's interface, Introspectable and Peer get through, an
+ordinary user, first with no Polkit reachable. The bus has the system bus's
+defaults with the shipped bus policy included as it is, so the test also checks
+that policy: the helper's interface, Introspectable and Peer get through, an
 unlisted interface is refused by the bus. Every privileged method must be
 refused by the helper's own Polkit denial, one Polkit check logged per call;
 invalid arguments (path traversal, a fixed DPM level, a script hook) get the
 same answer and the log shows no argument examined and nothing written, so
-authorization comes first. Argument validation itself is covered by the unit
-tests in `bigame-daemon/src/validate.rs`.
+authorization comes first. Then a stand-in for Polkit answers *no* and records
+what it is asked: every method the helper publishes must be refused, having
+asked for its own action, in the caller's name. The actions must be exactly
+those of the shipped policy file. Last, the stand-in answers *yes*, and each
+argument check of each method must refuse a value on its own. The rules
+themselves are covered by the unit tests in `bigame-daemon/src/validate.rs`.
 
 ## Other inputs
 

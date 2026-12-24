@@ -1126,4 +1126,55 @@ mod tests {
         );
         assert!(vcache_mode("none").is_err());
     }
+
+    /// Guards: security refusal: no other rule refuses the input of a row.
+    #[test]
+    fn each_rule_refuses_alone() {
+        let config = |content| config_settings(content, &[]).map(|_| ());
+        // A key the replaced file has is left to the key's own grammar.
+        let kept = |line: &str| {
+            let file = format!("name = \"g.exe\"\n{line}\n");
+            profile_over("g.exe", &file, &file)
+        };
+        let comment = |bytes: usize| profile_payload(&"#".repeat(bytes));
+        assert_eq!(comment(64 * 1024), Ok(()));
+        assert_eq!(config("poll_interval_ms = 100"), Ok(()));
+        assert_eq!(config("poll_interval_ms = 600000"), Ok(()));
+        assert_eq!(kept("new_key = 5"), Ok(()));
+        for (rule, answer) in [
+            ("a name has no `..`", profile_name("a..b")),
+            ("a card's number is digits", drm_card("card/..")),
+            ("a payload has a size", comment(64 * 1024 + 1)),
+            ("no control character", profile_payload("# a\rb")),
+            ("a line is an assignment", profile_payload("gamescope_mode")),
+            ("a key starts with a letter", kept("5key = 5")),
+            ("a key has no other character", kept("new-key = 5")),
+            ("a value is not empty", profile_payload("scx_sched =")),
+            (
+                "a bare value is one word",
+                profile_payload("scx_sched = lavd start_script = x"),
+            ),
+            ("a value is no list", profile_payload("scx_sched = [lavd]")),
+            ("a quote is closed", profile_payload("scx_sched = \"lavd")),
+            (
+                "no quote in a quoted value",
+                profile_payload("fg_dll_path = \"a\"b\""),
+            ),
+            (
+                "no backslash in a quoted value",
+                profile_payload("fg_dll_path = \"a\\b\""),
+            ),
+            (
+                "no comment sign in a quoted value",
+                profile_payload("fg_dll_path = \"a#b\""),
+            ),
+            ("the shortest interval", config("poll_interval_ms = 99")),
+            ("the longest interval", config("poll_interval_ms = 600001")),
+        ] {
+            assert!(answer.is_err(), "{rule}");
+        }
+        assert!(runs_as_root("Uid:\t1000\t0\t0\t0\n"), "effective uid");
+        assert!(runs_as_root("Uid:\t0\t1000\t0\t0\n"), "real uid");
+        assert!(!runs_as_root("Uid:\t1000\t1000\t0\t0\n"), "saved uid");
+    }
 }
