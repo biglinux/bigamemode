@@ -709,15 +709,27 @@ pub fn build() -> gtk4::Widget {
                     )
                 })
                 .count();
+            let by_hand: Vec<String> = plan
+                .iter()
+                .filter_map(|a| match a {
+                    bigame_core::migration::Action::ByHand { why, .. } => Some(tr(why)),
+                    _ => None,
+                })
+                .collect();
             if fixable == 0 {
-                migrate.set_subtitle(&i18n("None need fixing"));
+                migrate.set_subtitle(&if by_hand.is_empty() {
+                    i18n("None need fixing")
+                } else {
+                    by_hand.join("\n")
+                });
                 return;
             }
-            migrate.set_subtitle(&ni18n(
+            let found = ni18n(
                 "%n can never match its game as it is",
                 "%n can never match their game as they are",
                 fixable,
-            ));
+            );
+            migrate.set_subtitle(&[vec![found], by_hand].concat().join("\n"));
             button.set_visible(true);
             let migrate = migrate.clone();
             button.connect_clicked(move |b| {
