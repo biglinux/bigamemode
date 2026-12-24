@@ -249,6 +249,9 @@ pub struct GameScan {
     pub vkd3d_cache: bool,
     /// The walk stopped at its entry limit before seeing everything.
     pub truncated: bool,
+    /// A folder that could not be listed, relative to the root: what is in it,
+    /// anti-cheat included, is not known.
+    pub unreadable: Option<PathBuf>,
 }
 
 impl GameScan {
@@ -504,11 +507,70 @@ fn lower_name(p: &Path) -> String {
 const ANTI_CHEAT_DEPTH: usize = 4;
 const ANTI_CHEAT_DEPTH_NEAR_EXE: usize = 2;
 
+/// The anti-cheat the entry at `path`, of type `ft`, is a marker of. A link is
+/// judged by its own name and by that of what it points to, and is not
+/// followed further; one that points to nothing is judged as a folder and as
+/// a file.
+fn marker_at(path: &Path, ft: std::fs::FileType) -> Option<&'static str> {
+    if !ft.is_symlink() {
+        return anti_cheat_marker(&lower_name(path), ft.is_dir());
+    }
+    let kinds: &[bool] = match std::fs::metadata(path) {
+        Ok(target) if target.is_dir() => &[true],
+        Ok(_) => &[false],
+        Err(_) => &[true, false],
+    };
+    [Some(path.to_path_buf()), std::fs::read_link(path).ok()]
+        .into_iter()
+        .flatten()
+        .find_map(|p| {
+            kinds
+                .iter()
+                .find_map(|&is_dir| anti_cheat_marker(&lower_name(&p), is_dir))
+        })
+}
+
+/// The entries of `dir`, and whether that is all of them. One that is gone has
+/// none.
+fn list(dir: &Path) -> (Vec<(std::fs::DirEntry, std::fs::FileType)>, bool) {
+    let mut out = Vec::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => return (out, e.kind() == std::io::ErrorKind::NotFound),
+    };
+    let mut whole = true;
+    for e in entries {
+        match e.and_then(|e| e.file_type().map(|ft| (e, ft))) {
+            Ok(entry) => out.push(entry),
+            Err(_) => whole = false,
+        }
+    }
+    (out, whole)
+}
+
+/// Add the anti-cheat `entry`, at `rel`, is a marker of, once by name.
+fn note_marker(
+    found: &mut Vec<AntiCheat>,
+    entry: &std::fs::DirEntry,
+    ft: std::fs::FileType,
+    rel: &Path,
+) {
+    if let Some(ac) = marker_at(&entry.path(), ft)
+        && !found.iter().any(|a| a.name == ac)
+    {
+        found.push(AntiCheat {
+            name: ac.to_owned(),
+            evidence: rel.to_path_buf(),
+        });
+    }
+}
+
 /// Anti-cheat markers by name alone, with no entry limit: in the install
 /// folder and a few levels below it, and around every folder on the way to
 /// the executable. The walk that reads the rest stops at [`MAX_ENTRIES`],
 /// and a game must never look unprotected because it is large. Names only:
-/// nothing is read, and links are not followed.
+/// nothing is read, and links are not followed. A folder that cannot be listed
+/// is the walk's to report.
 fn anti_cheat_near(root: &Path, exe: Option<&Path>) -> Vec<AntiCheat> {
     let mut starts = vec![(PathBuf::new(), ANTI_CHEAT_DEPTH)];
     let mut on_the_way = PathBuf::new();
@@ -530,21 +592,9 @@ fn anti_cheat_near(root: &Path, exe: Option<&Path>) -> Vec<AntiCheat> {
             continue;
         }
         listed.insert(rel.clone(), left);
-        let Ok(entries) = std::fs::read_dir(root.join(&rel)) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(ft) = entry.file_type() else { continue };
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        for (entry, ft) in list(&root.join(&rel)).0 {
             let child = rel.join(entry.file_name());
-            if let Some(ac) = anti_cheat_marker(&name, ft.is_dir())
-                && !found.iter().any(|a| a.name == ac)
-            {
-                found.push(AntiCheat {
-                    name: ac.to_owned(),
-                    evidence: child.clone(),
-                });
-            }
+            note_marker(&mut found, &entry, ft, &child);
             if ft.is_dir() {
                 stack.push((child, left - 1));
             }
@@ -553,36 +603,52 @@ fn anti_cheat_near(root: &Path, exe: Option<&Path>) -> Vec<AntiCheat> {
     found
 }
 
+/// What [`walk`] saw.
+struct Walked {
+    /// Each file and folder, relative to the root; `true` for a folder.
+    files: Vec<(PathBuf, bool)>,
+    anti_cheat: Vec<AntiCheat>,
+    truncated: bool,
+    unreadable: Option<PathBuf>,
+}
+
 /// Walk the tree once, bounded, collecting every file and directory name.
-fn walk(root: &Path, max_entries: usize) -> (Vec<(PathBuf, bool)>, bool) {
-    let mut out = Vec::new();
+fn walk(root: &Path, max_entries: usize) -> Walked {
+    let mut walked = Walked {
+        files: Vec::new(),
+        anti_cheat: Vec::new(),
+        truncated: false,
+        unreadable: None,
+    };
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     let mut seen = 0usize;
     while let Some((dir, depth)) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
+        let (entries, whole) = list(&dir);
+        if !whole {
+            walked.unreadable = Some(dir.strip_prefix(root).unwrap_or(&dir).to_path_buf());
+        }
+        // The type does not follow symlinks: a link is neither a file nor a
+        // directory here, and only its name counts.
+        for (entry, ft) in entries {
             seen += 1;
             if seen > max_entries {
-                return (out, true);
+                walked.truncated = true;
+                return walked;
             }
-            // `file_type` does not follow symlinks: a link is neither a file
-            // nor a directory here, and is skipped.
-            let Ok(ft) = entry.file_type() else { continue };
             let path = entry.path();
             let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+            note_marker(&mut walked.anti_cheat, &entry, ft, &rel);
             if ft.is_dir() {
-                out.push((rel, true));
+                walked.files.push((rel, true));
                 if depth + 1 < MAX_DEPTH {
                     stack.push((path, depth + 1));
                 }
             } else if ft.is_file() {
-                out.push((rel, false));
+                walked.files.push((rel, false));
             }
         }
     }
-    (out, false)
+    walked
 }
 
 /// Pick the game's executable among the `.exe` files found.
@@ -954,7 +1020,12 @@ pub fn scan(root: &Path, exe_hint: Option<&str>) -> GameScan {
     reason = "one pass over the walked names, in the order the scan reads them"
 )]
 fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> GameScan {
-    let (files, truncated) = walk(root, max_entries);
+    let Walked {
+        files,
+        mut anti_cheat,
+        truncated,
+        unreadable,
+    } = walk(root, max_entries);
     let (mut executable, mut launcher_stub) = executable_of(root, &files, exe_hint);
     if executable.is_none() && truncated {
         // The walk stopped before the executable: the name the game runs
@@ -973,19 +1044,10 @@ fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> Game
 
     let mut components = Vec::new();
     let mut proxies = Vec::new();
-    let mut anti_cheat = Vec::new();
     let mut engine = None;
     let mut exe_dir_dlls = Vec::new();
     for (rel, is_dir) in &files {
         let name = lower_name(rel);
-        if let Some(ac) = anti_cheat_marker(&name, *is_dir)
-            && !anti_cheat.iter().any(|a: &AntiCheat| a.name == ac)
-        {
-            anti_cheat.push(AntiCheat {
-                name: ac.to_owned(),
-                evidence: rel.clone(),
-            });
-        }
         if *is_dir {
             continue;
         }
@@ -1064,6 +1126,7 @@ fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> Game
         exe_dir_dlls,
         vkd3d_cache: has_vkd3d_cache(&files, exe_dir.as_deref()),
         truncated,
+        unreadable,
     }
 }
 
@@ -1509,6 +1572,56 @@ mod tests {
             refuses_linux(e.path(), Some("VALORANT.exe")).as_deref(),
             Some("Riot Vanguard")
         );
+    }
+
+    #[test]
+    fn anti_cheat_behind_a_link_is_found() {
+        let away = tempfile::tempdir().unwrap();
+        put(away.path(), "BattlEye/readme.txt", b"x");
+        put(away.path(), "shared/readme.txt", b"x");
+        for (link, target, want) in [
+            ("EasyAntiCheat", "shared", Some("Easy Anti-Cheat")),
+            ("protection", "BattlEye", Some("BattlEye")),
+            ("BattlEye", "nowhere", Some("BattlEye")),
+            ("a/b/c/d/e/BattlEye", "shared", Some("BattlEye")),
+            ("mods", "shared", None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            put(dir.path(), "Game.exe", &exe(&[], 0));
+            let link_at = dir.path().join(link);
+            std::fs::create_dir_all(link_at.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(away.path().join(target), link_at).unwrap();
+            let s = scan(dir.path(), None);
+            assert_eq!(
+                s.anti_cheat.first().map(|a| a.name.as_str()),
+                want,
+                "{link}"
+            );
+            assert_eq!(s.unreadable, None);
+        }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        put(r, "Game.exe", &exe(&[], 0));
+        // The second is past the depth the names alone are checked to.
+        for closed in ["bin", "a/b/c/d/e"] {
+            put(r, &format!("{closed}/BattlEye/x"), b"x");
+            let set = |mode| {
+                std::fs::set_permissions(r.join(closed), std::fs::Permissions::from_mode(mode))
+                    .unwrap();
+            };
+            set(0o000);
+            let s = scan(r, None);
+            set(0o755);
+            assert_eq!(s.unreadable.as_deref(), Some(Path::new(closed)));
+            assert!(!s.truncated);
+            std::fs::remove_dir_all(r.join(closed)).unwrap();
+        }
+        assert_eq!(scan(r, None).unreadable, None);
     }
 
     #[test]

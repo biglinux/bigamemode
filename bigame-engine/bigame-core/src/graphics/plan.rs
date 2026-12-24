@@ -211,6 +211,11 @@ pub const TOO_LARGE_TO_CHECK: &str = N_(
     "the game's folder has too many files to check them all for anti-cheat, so nothing is injected into it",
 );
 
+/// Why a game with a folder the scan could not list gets nothing injected.
+pub const FOLDER_NOT_READ: &str = N_(
+    "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game",
+);
+
 /// Build the plan for a game.
 #[must_use]
 pub fn plan(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
@@ -343,10 +348,17 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
         }
         return p;
     }
-    // A folder too large to read whole may hold anti-cheat the scan never
-    // reached: nothing is injected into it.
-    if r.scan_truncated {
-        let mut p = keep_native(Text::plain(TOO_LARGE_TO_CHECK));
+    // A folder not read whole may hold anti-cheat the scan never reached:
+    // nothing is injected into it.
+    let not_checked = match &r.scan_unreadable {
+        Some(folder) => Some(Text::with(
+            FOLDER_NOT_READ,
+            [r.install_root.join(folder).display().to_string()],
+        )),
+        None => r.scan_truncated.then(|| Text::plain(TOO_LARGE_TO_CHECK)),
+    };
+    if let Some(why) = not_checked {
+        let mut p = keep_native(why);
         if native.is_none() {
             p.standing = Standing::Blocked;
         }
@@ -995,6 +1007,7 @@ mod tests {
             render_gpu: Some(0),
             installed: None,
             scan_truncated: false,
+            scan_unreadable: None,
             listed: None,
             proton: None,
             components: vec![],
@@ -1602,6 +1615,15 @@ mod tests {
             plan(&r, &recommended(), &Context::default()).standing,
             Standing::Blocked
         );
+        // A folder that cannot be read is named, not called too large.
+        let mut r = report(sottr(), gpu(GpuVendor::Amd, Some(4)));
+        r.scan_unreadable = Some("bin".into());
+        let p = plan(&r, &recommended(), &Context::default());
+        assert!(p.optiscaler.is_none() && p.files.is_empty());
+        assert!(p.steps.iter().any(|s| {
+            let text = s.text().english();
+            text.contains("bin") && text != TOO_LARGE_TO_CHECK
+        }));
     }
 
     #[test]

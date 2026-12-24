@@ -862,6 +862,12 @@ fn injection_veto(target: &Target, db: &gamedb::GameDb) -> Option<UserError> {
             [reason],
         ));
     }
+    if let Some(folder) = &scanned.unreadable {
+        return Some(UserError::with(
+            plan::FOLDER_NOT_READ,
+            [target.install_root.join(folder).display().to_string()],
+        ));
+    }
     scanned
         .truncated
         .then(|| UserError::plain(plan::TOO_LARGE_TO_CHECK))
