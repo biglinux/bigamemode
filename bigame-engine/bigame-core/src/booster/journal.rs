@@ -14,7 +14,7 @@
 //!   (governor, DPM level, V-Cache) reset themselves at boot, so a journal from
 //!   a previous boot must not be replayed against them — only knobs whose state
 //!   genuinely survives a reboot are worth restoring from a stale record
-//!   ([`carried_over`]).
+//!   (`carried_over`).
 
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};

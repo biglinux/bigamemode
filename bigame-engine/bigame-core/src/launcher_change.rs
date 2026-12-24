@@ -5,7 +5,7 @@
 //! written, then the launcher's. A change that fails is taken back at once. One
 //! the program did not live to finish, or that could not be taken back because
 //! its launcher had been opened, is taken back from the note before the next
-//! change ([`Turn::begin`]) and when the program starts ([`take_back_unfinished`]).
+//! change (`Turn::begin`) and when the program starts ([`take_back_unfinished`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};

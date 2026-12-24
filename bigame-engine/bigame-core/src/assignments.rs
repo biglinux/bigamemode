@@ -1,6 +1,6 @@
 //! The `key = value` lines the privileged helper takes and writes in falcond's
 //! files: text falcond reads in one way only. A file that is there already,
-//! whoever wrote it, is read by [`crate::config::profile_settings`].
+//! whoever wrote it, is read by `crate::config::profile_settings`.
 
 /// Largest accepted configuration or profile payload (64 KiB).
 ///
@@ -97,7 +97,7 @@ fn value_fits(key: &str, value: &str) -> Result<(), String> {
 /// falcond can read it in no other way.
 ///
 /// # Errors
-/// Returns an error for a text over [`MAX_PAYLOAD`], control characters, a
+/// Returns an error for a text over `MAX_PAYLOAD`, control characters, a
 /// line that is not one plain assignment, a key given twice, or a value its
 /// key cannot take.
 pub fn strict(content: &str) -> Result<Vec<(&str, &str)>, String> {

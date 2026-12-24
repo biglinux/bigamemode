@@ -65,7 +65,7 @@ const EDITIONS: &[&str] = &[
 /// No game's name is longer, and Steam refuses a longer address.
 const MAX_TITLE: usize = 200;
 
-/// The search's address for `title`, at most [`MAX_TITLE`] characters of it.
+/// The search's address for `title`, at most `MAX_TITLE` characters of it.
 #[must_use]
 pub fn search_url(title: &str) -> String {
     let title: String = title.chars().take(MAX_TITLE).collect();

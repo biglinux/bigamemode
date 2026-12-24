@@ -31,7 +31,7 @@ use crate::text::{N_, Text};
 
 /// The fields falcond reads from a profile (2.0.2's, then `dmem_protect`
 /// and `disable_split_lock`, which 2.0.8 and later read), without
-/// [`SCRIPT_FIELDS`]. Anything else is ignored by falcond, and is dropped on
+/// `SCRIPT_FIELDS`. Anything else is ignored by falcond, and is dropped on
 /// migration.
 pub const FALCOND_FIELDS: &[&str] = &[
     "name",

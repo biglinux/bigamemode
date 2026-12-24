@@ -2246,7 +2246,7 @@ pub struct LutrisConfig {
 ///
 /// Top-level `name` and `runner`, and the `exe`, `main_file`, `working_dir`
 /// and `prefix` directly in the top-level `game` section. A line scan rather
-/// than a YAML parser: the files are flat, and [`yaml_scalar`] reads the
+/// than a YAML parser: the files are flat, and `yaml_scalar` reads the
 /// values as Lutris writes them. The same keys inside other
 /// sections — an installer's `script: game: exe:`, a `wine: prefix:` — are
 /// not the game's and are skipped.

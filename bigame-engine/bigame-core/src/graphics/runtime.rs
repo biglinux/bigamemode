@@ -248,7 +248,7 @@ pub fn status(
     }
 }
 
-/// Read `OptiScaler.log` in `exe_dir` ([`written_since`]).
+/// Read `OptiScaler.log` in `exe_dir` (`written_since`).
 #[must_use]
 pub fn fresh_log(exe_dir: &Path, age: Duration) -> Option<String> {
     written_since(&exe_dir.join("OptiScaler.log"), age)

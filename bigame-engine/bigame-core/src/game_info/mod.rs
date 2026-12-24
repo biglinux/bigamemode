@@ -148,7 +148,7 @@ pub struct Cached<T> {
 }
 
 impl<T> Cached<T> {
-    /// Whether it is [`aged`] past `ttl` at `now`.
+    /// Whether it is `aged` past `ttl` at `now`.
     #[must_use]
     pub fn stale(&self, ttl: u64, now: u64) -> bool {
         aged(self.at, ttl, now)

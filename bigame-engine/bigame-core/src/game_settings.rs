@@ -202,7 +202,7 @@ pub fn change(name: &str, change: impl FnOnce(&mut GameSettings)) -> Result<()> 
 /// path returned.
 ///
 /// # Errors
-/// As [`load_to_change_from`], and if the settings cannot be written.
+/// As `load_to_change_from`, and if the settings cannot be written.
 pub fn change_or_start_over(
     folder: &Path,
     name: &str,

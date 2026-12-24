@@ -50,7 +50,7 @@ pub(crate) fn back_up(file: &Path, copy: &Path) -> Result<()> {
 
 /// What `parse` reads in `path`, one of Big Game Mode's own files; `None`
 /// when there is none. One that does not parse, damaged or of a newer
-/// version, stays in place with a copy beside it ([`keep_copy`]): the caller
+/// version, stays in place with a copy beside it (`keep_copy`): the caller
 /// goes on with defaults, and its next save writes over it.
 pub fn read<T, E: std::fmt::Display>(
     path: &Path,
