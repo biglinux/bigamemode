@@ -191,10 +191,6 @@ msgstr "%s accepterar bara %s"
 msgid "%s already has %s %s installed (%s); remove it first"
 msgstr "%s har redan %s %s installerat (%s); ta bort det först"
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:193
-msgid "%s became a symlink; refusing to replace it"
-msgstr "%s har blivit en symbolisk länk; den ersätts inte"
-
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:198
 msgid "%s belongs to %s%s"
 msgstr "%s tillhör %s%s"
@@ -677,12 +673,16 @@ msgstr "Ett spel körs under Turbo, men profilen är %s"
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr "När ett spel kraschar sägs det, tillsammans med vad som fanns i det, och det som Big Game Mode lade till kan utelämnas för just det spelet."
 
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Big Game Mode's can go back in their place: Restore Game Graphics then returns these, not the game's earlier ones, which are kept as copies."
 msgstr ""
 
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Going on puts OptiScaler's in their place: Restore Game Graphics then returns these, not the game's earlier ones, which are kept as copies."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
@@ -1865,10 +1865,6 @@ msgstr "Styrs av"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:189
 msgid "Copied"
 msgstr "Kopierat"
-
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "Copies were kept"
-msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:859
 msgid "Copy"
@@ -5744,12 +5740,16 @@ msgstr ""
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr "Reparera lägger inte tillbaka något i det här spelet nu; Återställ spelets grafik tar bort det som Big Game Mode placerade"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "Replace"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Replace it"
 msgstr ""
 
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "Replace the changed files too?"
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "Replace the changed files?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
@@ -6737,6 +6737,10 @@ msgstr "Spelet startades inte: profilen innehåller fel"
 #: bigame-engine/bigame-core/src/game_crash.rs:331
 msgid "The game was stopped by %s (systemd-coredump)"
 msgstr "Spelet stoppades av %s (systemd-coredump)"
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "The game's earlier files were kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2361
 msgid "The game's files are as they were before"
@@ -8161,6 +8165,10 @@ msgstr "ett Windows-spel under Proton eller Wine; det här är ett inbyggt Linux
 msgid "a copy of the changed file was kept in %s"
 msgstr ""
 
+#: bigame-engine/bigame-core/src/graphics/mod.rs
+msgid "a game update or another program changed %s; nothing was changed"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:295
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"
 msgstr "en mätning behöver ett spel att starta, minst 5 sekunder av det och minst 3 körningar med Turbo av och med Turbo på"
@@ -8199,6 +8207,10 @@ msgstr "en extern komponent som Big Game Mode inte distribuerar, installerar ell
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs
 msgid "an original could not go back, as its folder is not in the game any more; it was kept in %s"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "another program changed %s meanwhile; it was left as it is"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/plan.rs:721
@@ -9550,6 +9562,10 @@ msgstr "spelets Wine-prefix används fortfarande; stäng spelet helt och försö
 #: bigame-engine/bigame-core/src/graphics/rules.rs:71
 msgid "the game's XeSS"
 msgstr "spelets XeSS"
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "the game's earlier file was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:873
 msgid "the game's executable was not found"

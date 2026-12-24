@@ -174,10 +174,6 @@ msgstr "%s 只接受 %s"
 msgid "%s already has %s %s installed (%s); remove it first"
 msgstr "%s 已安装 %s %s（%s）；请先将其移除"
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:193
-msgid "%s became a symlink; refusing to replace it"
-msgstr "%s 变成了符号链接；拒绝替换它"
-
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:198
 msgid "%s belongs to %s%s"
 msgstr "%s 属于 %s%s"
@@ -660,12 +656,16 @@ msgstr "有游戏在 Turbo 下运行，但电源配置为 %s"
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr "游戏崩溃时会告知，并列出其中加载的内容，Big Game Mode 添加的内容可以仅在该游戏中去掉。"
 
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Big Game Mode's can go back in their place: Restore Game Graphics then returns these, not the game's earlier ones, which are kept as copies."
 msgstr ""
 
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Going on puts OptiScaler's in their place: Restore Game Graphics then returns these, not the game's earlier ones, which are kept as copies."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
@@ -1847,10 +1847,6 @@ msgstr "控制者"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:189
 msgid "Copied"
 msgstr "已复制"
-
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "Copies were kept"
-msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:859
 msgid "Copy"
@@ -5726,12 +5722,16 @@ msgstr ""
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr "“修复”目前不会向此游戏放回任何内容；“恢复游戏图形”会移除 Big Game Mode 放置的内容"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "Replace"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Replace it"
 msgstr ""
 
-#: bigame-ui/src/views/ai_graphics.rs
-msgid "Replace the changed files too?"
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "Replace the changed files?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
@@ -6719,6 +6719,10 @@ msgstr "游戏未启动：配置文件有错误"
 #: bigame-engine/bigame-core/src/game_crash.rs:331
 msgid "The game was stopped by %s (systemd-coredump)"
 msgstr "游戏被 %s 终止（systemd-coredump）"
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "The game's earlier files were kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2361
 msgid "The game's files are as they were before"
@@ -8140,6 +8144,10 @@ msgstr "在 Proton 或 Wine 下运行的 Windows 游戏；而此游戏是原生 
 msgid "a copy of the changed file was kept in %s"
 msgstr ""
 
+#: bigame-engine/bigame-core/src/graphics/mod.rs
+msgid "a game update or another program changed %s; nothing was changed"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:295
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"
 msgstr "测量需要一个可启动的游戏、至少 5 秒的游戏时间，以及在 Turbo 关闭和开启时各至少运行 3 次"
@@ -8178,6 +8186,10 @@ msgstr "Big Game Mode 不会分发、安装或移除的外部组件"
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs
 msgid "an original could not go back, as its folder is not in the game any more; it was kept in %s"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "another program changed %s meanwhile; it was left as it is"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/plan.rs:721
@@ -9527,6 +9539,10 @@ msgstr "游戏的 Wine 前缀仍在使用中；请完全关闭游戏后重试"
 #: bigame-engine/bigame-core/src/graphics/rules.rs:71
 msgid "the game's XeSS"
 msgstr "游戏的 XeSS"
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "the game's earlier file was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:873
 msgid "the game's executable was not found"

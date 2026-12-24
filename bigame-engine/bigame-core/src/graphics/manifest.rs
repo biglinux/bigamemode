@@ -64,7 +64,8 @@ pub struct Entry {
     pub sha256: String,
     /// Binary or configuration.
     pub kind: FileKind,
-    /// The file that was there before, when there was one.
+    /// The file a removal puts back, when there is one: what was there
+    /// before, or another program's that a Repair replaced since.
     pub replaced: Option<Backup>,
 }
 

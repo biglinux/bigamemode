@@ -134,10 +134,15 @@ fn print_left(file: &bigame_core::graphics::transaction::FileOutcome) {
     use bigame_core::graphics::transaction::FileOutcome;
     match file {
         FileOutcome::Removed(_) | FileOutcome::Restored(_) | FileOutcome::WasMissing(_) => {}
-        FileOutcome::KeptChanged(path) => println!(
-            "  left alone, another program changed it: {}",
-            path.display()
-        ),
+        FileOutcome::KeptChanged(path, copy) => {
+            println!(
+                "  left alone, another program changed it: {}",
+                path.display()
+            );
+            if let Some(copy) = copy {
+                println!("  the game's earlier one is in {}", copy.display());
+            }
+        }
         FileOutcome::Unreachable(path) => {
             println!("  left behind a folder that is a link: {}", path.display());
         }
