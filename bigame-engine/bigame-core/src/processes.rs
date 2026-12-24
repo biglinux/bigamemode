@@ -15,7 +15,7 @@
 //! user's own that is neither part of the system, the desktop session, the
 //! running game nor Big Game Mode. Everything else is shown without a button.
 //! The rule is checked again at the moment of acting, against a process
-//! pinned by a pidfd, so a pid reused in between is never signalled.
+//! pinned by a pidfd, so a pid reused in between is never signaled.
 //!
 //! The actions are the gentlest ones that do the job, and nothing is
 //! escalated:
@@ -45,9 +45,9 @@ use crate::proc_stat::Stat;
 use crate::running::GameIdentity;
 use crate::text::N_;
 
-/// What kind of work a process is doing, when it can be recognised.
+/// What kind of work a process is doing, when it can be recognized.
 ///
-/// Used to explain the entry to the user. A category is never a licence to
+/// Used to explain the entry to the user. A category is never a license to
 /// act on it: whether a process may be closed or paused is [`protection`]'s
 /// decision alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +56,7 @@ pub enum Kind {
     Indexer,
     /// Compiling or building.
     Compiler,
-    /// Backup or file synchronisation.
+    /// Backup or file synchronization.
     Sync,
     /// Web browser.
     Browser,
@@ -70,7 +70,7 @@ pub enum Kind {
     Desktop,
     /// Big Game Mode itself.
     ThisApp,
-    /// Recognised as nothing in particular.
+    /// Recognized as nothing in particular.
     Other,
 }
 
@@ -334,7 +334,7 @@ fn listed(patterns: &[&str], name: &str) -> bool {
     })
 }
 
-/// Recognise a process by name.
+/// Recognize a process by name.
 #[must_use]
 pub fn classify(comm: &str) -> Kind {
     let lower = comm.to_ascii_lowercase();
@@ -1439,7 +1439,7 @@ mod tests {
     }
 
     #[test]
-    fn known_background_work_is_recognised() {
+    fn known_background_work_is_recognized() {
         assert_eq!(classify("baloo_file"), Kind::Indexer);
         assert_eq!(classify("tracker-miner-fs-3"), Kind::Indexer);
         assert_eq!(classify("cargo"), Kind::Compiler);
@@ -2046,7 +2046,7 @@ mod tests {
         assert!(list.targets().is_empty());
     }
 
-    /// A process of the test's own, so nothing real is ever signalled.
+    /// A process of the test's own, so nothing real is ever signaled.
     struct Sleeper(std::process::Child);
 
     impl Sleeper {

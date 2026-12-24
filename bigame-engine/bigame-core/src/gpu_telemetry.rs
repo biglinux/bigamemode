@@ -29,7 +29,7 @@ pub struct GpuSample {
     pub card: String,
     /// The device is in runtime suspend, so it was not queried.
     pub asleep: bool,
-    /// Utilisation, percent.
+    /// Utilization, percent.
     pub busy_pct: Option<u32>,
     /// Graphics clock, MHz.
     pub clock_mhz: Option<u32>,
@@ -217,7 +217,7 @@ mod nvml {
         reasons: unsafe extern "C" fn(Device, *mut c_ulonglong) -> Ret,
     }
 
-    /// How long a failed load or initialisation is remembered before NVML
+    /// How long a failed load or initialization is remembered before NVML
     /// is tried again: the driver may have been loading, or just installed.
     const RETRY_AFTER: Duration = Duration::from_secs(60);
 
@@ -249,13 +249,13 @@ mod nvml {
         Some(unsafe { std::mem::transmute_copy::<*mut c_void, T>(&p) })
     }
 
-    /// `NVML_INIT_FLAG_NO_ATTACH`: initialise without attaching (and so
+    /// `NVML_INIT_FLAG_NO_ATTACH`: initialize without attaching (and so
     /// waking) every GPU; a GPU is attached when a handle to it is taken.
     const INIT_FLAG_NO_ATTACH: c_uint = 2;
 
     fn load() -> Option<Api> {
         let name = CString::new("libnvidia-ml.so.1").ok()?;
-        // SAFETY: dlopen with a valid C string; once NVML is initialised the
+        // SAFETY: dlopen with a valid C string; once NVML is initialized the
         // handle is never closed, so the symbols below stay valid for the
         // life of the process.
         let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
@@ -272,7 +272,7 @@ mod nvml {
         api
     }
 
-    /// Initialise NVML and resolve what this reads.
+    /// Initialize NVML and resolve what this reads.
     ///
     /// # Safety
     /// `lib` must be a live handle to `libnvidia-ml.so.1`.
@@ -289,7 +289,7 @@ mod nvml {
                 f()
             };
             if r != SUCCESS {
-                tracing::warn!(error = r, "NVML did not initialise; trying again later");
+                tracing::warn!(error = r, "NVML did not initialize; trying again later");
                 return None;
             }
             Some(Api {

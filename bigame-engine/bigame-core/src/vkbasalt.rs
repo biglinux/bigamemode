@@ -331,7 +331,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_style_is_recognised_by_its_first_line() {
+    fn a_style_is_recognized_by_its_first_line() {
         let dir = Path::new("/x/reshade");
         assert_eq!(state_of(None), StyleState::Defaults);
         assert_eq!(state_of(Some("effects = cas\n")), StyleState::Own);

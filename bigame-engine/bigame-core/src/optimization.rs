@@ -1138,16 +1138,14 @@ impl GameOptimization {
     fn vkbasalt_on(&self, video: &VideoConfig) -> bool {
         crate::capabilities::vkbasalt_installed()
             && self.launch.vkbasalt.unwrap_or_else(|| {
-                crate::turbo_preset::active_levers()
-                    .vkbasalt
-                    .unwrap_or(video.upscaling.vkbasalt_enabled)
+                video.upscaling.vkbasalt_enabled || crate::turbo_preset::active_levers().vkbasalt
             })
     }
 }
 
 // ── Heroic ──────────────────────────────────────────────────────────────────
 
-/// Proton's FSR 4 upgrade, for both flavours a Heroic game may run: GE-Proton
+/// Proton's FSR 4 upgrade, for both flavors a Heroic game may run: GE-Proton
 /// reads the first (and then fetches AMD's provider itself), Valve's Proton
 /// the second (`crate::graphics::fsr4_upgrade`).
 const HEROIC_FSR4: [(&str, &str); 2] = [("PROTON_FSR4_UPGRADE", "1"), ("FSR4_UPGRADE", "1")];
@@ -1928,7 +1926,7 @@ mod tests {
     }
 
     #[test]
-    fn the_empty_values_older_wizards_wrote_are_normalised() {
+    fn the_empty_values_older_wizards_wrote_are_normalized() {
         let mut g = GameOptimization::from_profile(GameProfile {
             name: "x".into(),
             scx_sched: String::new(),

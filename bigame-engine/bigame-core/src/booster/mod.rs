@@ -198,7 +198,7 @@ impl BoosterEngine {
             tracing::info!(
                 target: "booster",
                 skipped = plan.skipped.len(),
-                "nothing to change; system already configured for gaming"
+                "nothing to change"
             );
             // Without falcond the journal is Turbo's state: a record with
             // nothing to put back keeps a Turbo switched on with nothing to

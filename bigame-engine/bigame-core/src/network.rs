@@ -84,10 +84,14 @@ pub fn primary_link() -> Option<Link> {
 /// only kernel files are read, so a live display can call it every tick.
 #[must_use]
 pub fn primary_link_brief() -> Option<Link> {
-    let (name, gateway) = default_route()?;
+    let table = |name: &str| std::fs::read_to_string(Path::new("/proc/net").join(name));
+    let (name, gateway) = table("route")
+        .ok()
+        .and_then(|t| default_route(&t))
+        .or_else(|| default_route_v6(&table("ipv6_route").ok()?))?;
     let sys = Path::new("/sys/class/net").join(&name);
     Some(Link {
-        medium: medium_of(&name, &sys),
+        medium: medium_of(&sys),
         speed_mbps: read_num(&sys.join("speed"))
             .filter(|s: &i64| *s > 0)
             .and_then(|s| u32::try_from(s).ok()),
@@ -101,10 +105,9 @@ pub fn primary_link_brief() -> Option<Link> {
 /// Parse `/proc/net/route` for the default route's interface and gateway.
 ///
 /// Reading the kernel table directly avoids depending on `ip`/`nmcli` being
-/// installed, and avoids their localised output.
-fn default_route() -> Option<(String, Option<IpAddr>)> {
-    let content = std::fs::read_to_string("/proc/net/route").ok()?;
-    for line in content.lines().skip(1) {
+/// installed, and avoids their localized output.
+fn default_route(table: &str) -> Option<(String, Option<IpAddr>)> {
+    for line in table.lines().skip(1) {
         let mut cols = line.split_whitespace();
         let iface = cols.next()?;
         let dest = cols.next()?;
@@ -122,7 +125,32 @@ fn default_route() -> Option<(String, Option<IpAddr>)> {
     None
 }
 
-fn medium_of(name: &str, sys: &Path) -> Medium {
+/// [`default_route`] for `/proc/net/ipv6_route`, whose lines are the
+/// destination and its prefix length, the source and its, the gateway, the
+/// metric, two counts, the flags and the interface.
+fn default_route_v6(table: &str) -> Option<(String, Option<IpAddr>)> {
+    const RTF_REJECT: u32 = 0x200;
+    let (_, name, gateway) = table
+        .lines()
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            let &[dest, prefix, _, _, gateway, metric, _, _, flags, name] = cols.as_slice() else {
+                return None;
+            };
+            let hex = |field| u32::from_str_radix(field, 16).ok();
+            let is_default = prefix == "00" && dest.bytes().all(|b| b == b'0');
+            if !is_default || hex(flags)? & RTF_REJECT != 0 {
+                return None;
+            }
+            let gateway = u128::from_str_radix(gateway, 16).ok()?;
+            Some((hex(metric)?, name, gateway))
+        })
+        .min_by_key(|(metric, ..)| *metric)?;
+    let gateway = (gateway != 0).then(|| IpAddr::from(std::net::Ipv6Addr::from(gateway)));
+    Some((name.to_owned(), gateway))
+}
+
+fn medium_of(sys: &Path) -> Medium {
     if sys.join("wireless").exists() || sys.join("phy80211").exists() {
         return Medium::WiFi;
     }
@@ -131,7 +159,7 @@ fn medium_of(name: &str, sys: &Path) -> Medium {
     if sys.join("device").exists() {
         return Medium::Ethernet;
     }
-    if name.starts_with("lo") {
+    if std::fs::canonicalize(sys).is_ok_and(|p| p.starts_with("/sys/devices/virtual")) {
         Medium::Virtual
     } else {
         Medium::Unknown
@@ -396,18 +424,23 @@ pub fn benchmark_resolver(resolver: &Resolver, domains: &[&str], timeout: Durati
     }
 }
 
-/// The resolver with the lowest median lookup latency.
+/// The resolver that lost the fewest lookups, and of those the one with the
+/// lowest median latency.
 ///
 /// Returns `None` when nothing answered. The caller must describe this result
 /// as what it is — a DNS lookup measurement — and must not present it as a
 /// change to in-game latency.
 #[must_use]
 pub fn fastest(results: &[DnsResult]) -> Option<&DnsResult> {
-    results.iter().filter(|r| r.stats.is_some()).min_by(|a, b| {
-        let am = a.stats.as_ref().map_or(f64::MAX, |s| s.median_ms);
-        let bm = b.stats.as_ref().map_or(f64::MAX, |s| s.median_ms);
-        am.total_cmp(&bm)
-    })
+    results
+        .iter()
+        .filter_map(|r| Some((r, r.stats.as_ref()?)))
+        .min_by(|(_, a), (_, b)| {
+            a.lost
+                .cmp(&b.lost)
+                .then(a.median_ms.total_cmp(&b.median_ms))
+        })
+        .map(|(result, _)| result)
 }
 
 /// The one sentence that may be said about a DNS benchmark result, marked
@@ -501,7 +534,7 @@ mod tests {
 
     #[test]
     fn no_samples_yields_no_statistics() {
-        // Zero measurements must not be summarised as zero latency.
+        // Zero measurements must not be summarized as zero latency.
         assert!(LatencyStats::from_samples(Vec::new(), 5).is_none());
     }
 
@@ -577,6 +610,36 @@ mod tests {
             result("Google", Some(14.8)),
         ];
         assert_eq!(fastest(&results).unwrap().resolver.name, "Cloudflare");
+    }
+
+    #[test]
+    fn a_resolver_that_loses_lookups_is_not_the_fastest() {
+        let mut lossy = result("Lossy", Some(5.0));
+        lossy.stats.as_mut().unwrap().lost = 7;
+        let results = [lossy, result("Steady", Some(8.0))];
+        assert_eq!(fastest(&results).unwrap().resolver.name, "Steady");
+    }
+
+    #[test]
+    fn a_machine_with_only_ipv6_has_a_default_route() {
+        let zeros = "0".repeat(32);
+        let router = "fe800000000000000000000000000001";
+        let line = |dest: &str, prefix, gateway: &str, metric, flags, name| {
+            format!(
+                "{dest} {prefix} {zeros} 00 {gateway} {metric} 00000001 00000000 {flags} {name}\n"
+            )
+        };
+        let table = [
+            line(&zeros, "00", &zeros, "ffffffff", "00200200", "lo"),
+            line(router, "40", &zeros, "00000064", "00000001", "enp1s0"),
+            line(&zeros, "00", router, "00000258", "00000003", "wlan0"),
+            line(&zeros, "00", router, "00000064", "00000003", "enp1s0"),
+        ];
+        assert_eq!(
+            default_route_v6(&table.concat()),
+            Some(("enp1s0".to_owned(), "fe80::1".parse().ok()))
+        );
+        assert_eq!(default_route_v6(&table[..2].concat()), None);
     }
 
     #[test]

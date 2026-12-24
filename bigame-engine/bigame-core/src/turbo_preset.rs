@@ -1,5 +1,5 @@
 //! Turbo presets: one choice for what the games started while Turbo is on
-//! should favour. It is made before Turbo is switched on (for when it is),
+//! should favor. It is made before Turbo is switched on (for when it is),
 //! or while it is on ([`switch`]), from Home or the tray alike.
 //!
 //! A preset is a layer on top of Tuning, never a second copy of it. While
@@ -40,6 +40,7 @@
 //! record goes only once the session reads back without the preset.
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -47,7 +48,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::text::N_;
 
-/// What the games should favour while Turbo is on.
+/// What the games should favor while Turbo is on.
 ///
 /// Three choices a child can tell apart, and none of them costs frames
 /// without its name saying so. Presets from before 2.4.0 load as the one
@@ -179,15 +180,15 @@ impl Machine {
     }
 }
 
-/// What a preset asks for. `None` leaves Tuning's value.
+/// What a preset asks for; what it does not ask for stays as Tuning says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Levers {
-    /// Frames per second to cap Proton games at; `Some(0)` removes a cap.
-    pub frame_cap: Option<u32>,
-    /// Wine FSR on or off.
-    pub wine_fsr: Option<bool>,
-    /// vkBasalt on or off.
-    pub vkbasalt: Option<bool>,
+    /// Frames per second to cap Proton games at.
+    pub frame_cap: Option<NonZeroU32>,
+    /// Wine FSR off.
+    pub wine_fsr_off: bool,
+    /// vkBasalt on.
+    pub vkbasalt: bool,
     /// FSR 3.1 handed to FSR 4.
     pub fsr4_upgrade: bool,
 }
@@ -199,13 +200,13 @@ pub fn levers(preset: Preset, machine: Machine) -> Levers {
     match preset {
         Preset::Fastest => Levers::default(),
         Preset::Quiet => Levers {
-            frame_cap: Some(quiet_cap(machine.refresh_hz)),
+            frame_cap: NonZeroU32::new(quiet_cap(machine.refresh_hz)),
             ..Levers::default()
         },
         Preset::Pretty => Levers {
             frame_cap: None,
-            wine_fsr: Some(false),
-            vkbasalt: machine.vkbasalt.then_some(true),
+            wine_fsr_off: true,
+            vkbasalt: machine.vkbasalt,
             fsr4_upgrade: machine.fsr4,
         },
     }
@@ -222,20 +223,22 @@ pub const PRESET_KEYS: &[&str] = &[
 ];
 
 /// DXVK's options that cap the frame rate.
-const DXVK_CAPS: [&str; 2] = ["dxgi.maxFrameRate", "d3d9.maxFrameRate"];
+const DXVK_CAPS: [&str; 3] = [
+    "dxgi.maxFrameRate",
+    "d3d9.maxFrameRate",
+    "dxvk.maxFrameRate",
+];
 
 /// `DXVK_CONFIG` with a cap of `fps`, as a preset alone writes it.
 fn dxvk_cap(fps: u32) -> String {
     format!("dxgi.maxFrameRate = {fps}; d3d9.maxFrameRate = {fps}")
 }
 
-/// The user's `DXVK_CONFIG` without its frame caps, then a cap of `fps`
-/// (none for `0`). Their other options (a vendor id, a HUD) stay: a preset
-/// changes the cap, not the rest of the file.
+/// The user's `DXVK_CONFIG` without its frame caps, then `cap` in DXVK's own
+/// words. Their other options (a vendor id, a HUD) stay.
 #[must_use]
-pub fn merge_dxvk_config(user: Option<&str>, fps: u32) -> String {
+pub fn merge_dxvk_config(user: &str, cap: String) -> String {
     let mut options: Vec<String> = user
-        .unwrap_or_default()
         .split(';')
         .map(str::trim)
         .filter(|o| !o.is_empty())
@@ -245,9 +248,7 @@ pub fn merge_dxvk_config(user: Option<&str>, fps: u32) -> String {
         })
         .map(str::to_owned)
         .collect();
-    if fps > 0 {
-        options.push(dxvk_cap(fps));
-    }
+    options.push(cap);
     options.join("; ")
 }
 
@@ -256,9 +257,9 @@ pub fn merge_dxvk_config(user: Option<&str>, fps: u32) -> String {
 #[must_use]
 pub fn preset_env(levers: Levers) -> HashMap<String, String> {
     let mut env = HashMap::new();
-    if let Some(fps) = levers.frame_cap.filter(|f| *f > 0) {
-        env.insert("DXVK_CONFIG".into(), dxvk_cap(fps));
-        // DXVK before 2.3 reads only this name.
+    if let Some(fps) = levers.frame_cap {
+        env.insert("DXVK_CONFIG".into(), dxvk_cap(fps.get()));
+        // DXVK 3 reads no variable but `DXVK_CONFIG`, VKD3D-Proton only its own.
         env.insert("DXVK_FRAME_RATE".into(), fps.to_string());
         env.insert("VKD3D_FRAME_RATE".into(), fps.to_string());
     }
@@ -267,7 +268,7 @@ pub fn preset_env(levers: Levers) -> HashMap<String, String> {
         // GE-Proton reads only its own name, and then fetches the provider.
         env.insert("PROTON_FSR4_UPGRADE".into(), "1".into());
     }
-    if levers.vkbasalt == Some(true) {
+    if levers.vkbasalt {
         env.insert(
             "VKBASALT_CONFIG_FILE".into(),
             cas_config_path().to_string_lossy().into_owned(),
@@ -278,35 +279,21 @@ pub fn preset_env(levers: Levers) -> HashMap<String, String> {
 
 /// [`PRESET_KEYS`] as the session holds them under `levers`, over the
 /// user's own values `before`: the cap merged into their `DXVK_CONFIG`, a
-/// key the preset leaves alone at their value. "No cap" keeps their other
-/// DXVK options and turns VKD3D-Proton's limiter off with `0` (one of
-/// theirs from `environment.d` cannot be unset from the running session).
+/// key the preset leaves alone at their value.
 fn preset_keys_over(levers: Levers, before: &BTreeMap<String, String>) -> HashMap<String, String> {
     let mut env: HashMap<String, String> = before
         .iter()
         .filter(|(k, _)| PRESET_KEYS.contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    match levers.frame_cap {
-        Some(0) => {
-            if let Some(user) = before.get("DXVK_CONFIG") {
-                env.insert("DXVK_CONFIG".into(), merge_dxvk_config(Some(user), 0));
-            }
-            for limiter in ["DXVK_FRAME_RATE", "VKD3D_FRAME_RATE"] {
-                if before.contains_key(limiter) {
-                    env.insert(limiter.into(), "0".into());
-                }
-            }
-        }
-        Some(fps) => {
-            env.insert(
-                "DXVK_CONFIG".into(),
-                merge_dxvk_config(before.get("DXVK_CONFIG").map(String::as_str), fps),
-            );
-            env.insert("DXVK_FRAME_RATE".into(), fps.to_string());
-            env.insert("VKD3D_FRAME_RATE".into(), fps.to_string());
-        }
-        None => {}
+    if let Some(fps) = levers.frame_cap {
+        let user = before.get("DXVK_CONFIG").map_or("", String::as_str);
+        env.insert(
+            "DXVK_CONFIG".into(),
+            merge_dxvk_config(user, dxvk_cap(fps.get())),
+        );
+        env.insert("DXVK_FRAME_RATE".into(), fps.to_string());
+        env.insert("VKD3D_FRAME_RATE".into(), fps.to_string());
     }
     if levers.fsr4_upgrade {
         env.insert("FSR4_UPGRADE".into(), "1".into());
@@ -328,29 +315,16 @@ pub fn overlay_over<S: std::hash::BuildHasher>(
     before: &BTreeMap<String, String>,
 ) {
     env.extend(preset_keys_over(levers, before));
-    match levers.wine_fsr {
-        Some(true) => {
-            env.insert("WINE_FULLSCREEN_FSR".into(), "1".into());
-        }
-        Some(false) => {
-            env.remove("WINE_FULLSCREEN_FSR");
-            env.remove("WINE_FULLSCREEN_FSR_MODE");
-        }
-        None => {}
+    if levers.wine_fsr_off {
+        env.remove("WINE_FULLSCREEN_FSR");
+        env.remove("WINE_FULLSCREEN_FSR_MODE");
     }
-    match levers.vkbasalt {
-        Some(true) => {
-            env.insert("ENABLE_VKBASALT".into(), "1".into());
-            env.insert(
-                "VKBASALT_CONFIG_FILE".into(),
-                cas_config_path().to_string_lossy().into_owned(),
-            );
-        }
-        Some(false) => {
-            env.remove("ENABLE_VKBASALT");
-            env.remove("VKBASALT_CONFIG_FILE");
-        }
-        None => {}
+    if levers.vkbasalt {
+        env.insert("ENABLE_VKBASALT".into(), "1".into());
+        env.insert(
+            "VKBASALT_CONFIG_FILE".into(),
+            cas_config_path().to_string_lossy().into_owned(),
+        );
     }
 }
 
@@ -373,7 +347,7 @@ pub fn cas_config_path() -> PathBuf {
 /// # Errors
 /// Returns an error when the file cannot be written.
 pub fn prepare(levers: Levers) -> Result<()> {
-    if levers.vkbasalt != Some(true) {
+    if !levers.vkbasalt {
         return Ok(());
     }
     write_cas_config(&cas_config_path())
@@ -547,7 +521,9 @@ fn write(path: &Path, stored: &Stored) -> Result<()> {
 /// The preset chosen for the next time Turbo is switched on.
 #[must_use]
 pub fn chosen() -> Preset {
-    read_stored(&chosen_path()).unwrap_or_default().preset
+    crate::whole_file::read(&chosen_path(), |text| toml::from_str::<Stored>(text))
+        .unwrap_or_default()
+        .preset
 }
 
 /// Choose the preset for the next time Turbo is switched on.
@@ -649,15 +625,26 @@ fn user_values(session: &HashMap<String, String>) -> BTreeMap<String, String> {
 /// then, so taking the preset away can still put the user's values back.
 pub fn activate(preset: Preset) -> Result<Vec<String>> {
     let path = active_path();
-    // Switching between presets keeps what was there before the first one.
-    let before = match read_stored(&path) {
-        Some(record) => record.before,
-        None => user_values(&crate::video_config::session_environment()?),
-    };
+    let before = values_before(&path, crate::video_config::session_environment)?;
     write(&path, &Stored { preset, before })?;
     let set = crate::video_config::sync_session_env(&crate::video_config::load())?;
     follow_in_launchers();
     Ok(set)
+}
+
+/// The user's own values from before the first preset: those the record at
+/// `path` keeps, else those `session` holds. With a record that does not
+/// parse the session's may be the preset's, so none is taken for theirs.
+fn values_before(
+    path: &Path,
+    session: impl FnOnce() -> Result<HashMap<String, String>>,
+) -> Result<BTreeMap<String, String>> {
+    let had_record = path.exists();
+    match crate::whole_file::read(path, |text| toml::from_str::<Stored>(text)) {
+        Some(record) => Ok(record.before),
+        None if had_record => Ok(BTreeMap::new()),
+        None => Ok(user_values(&session()?)),
+    }
 }
 
 /// Whether a preset's record is there, readable or not. [`active`] reads an
@@ -689,10 +676,18 @@ fn follow_in_launchers() {
         crate::optimization::refresh_heroic,
     );
     // MangoHud a deleted profile left in Steam's options while it was open.
-    let waiting = crate::mangohud::sync_turned_off()
-        .into_iter()
-        .any(|(_, r)| matches!(r, Ok(crate::mangohud::Applied::SteamRunning)));
-    if followed && waiting {
+    let mut owed = false;
+    for (game, result) in crate::mangohud::sync_turned_off() {
+        match result {
+            Ok(crate::mangohud::Applied::SteamRunning) => owed = true,
+            Ok(_) => {}
+            Err(e) => {
+                owed = true;
+                tracing::warn!(%game, error = %format!("{e:#}"), "MangoHud is still in the game's launch options");
+            }
+        }
+    }
+    if followed && owed {
         mark_launchers_owed();
     }
 }
@@ -877,18 +872,14 @@ pub fn session_holds<S: std::hash::BuildHasher>(
     session: &HashMap<String, String, S>,
 ) -> bool {
     let levers = layer.levers;
-    let switch_is = |key: &str, on: bool| (session.get(key).map(String::as_str) == Some("1")) == on;
+    let is_on = |key: &str| session.get(key).map(String::as_str) == Some("1");
     let wanted = preset_keys_over(levers, &layer.before);
     wanted.iter().all(|(k, v)| session.get(k) == Some(v))
-        && levers
-            .wine_fsr
-            .is_none_or(|on| switch_is("WINE_FULLSCREEN_FSR", on))
-        && levers.vkbasalt.is_none_or(|on| {
-            switch_is("ENABLE_VKBASALT", on)
-                && (!on
-                    || session.get("VKBASALT_CONFIG_FILE").map(String::as_str)
-                        == Some(cas_config_path().to_string_lossy().as_ref()))
-        })
+        && !(levers.wine_fsr_off && is_on("WINE_FULLSCREEN_FSR"))
+        && (!levers.vkbasalt
+            || is_on("ENABLE_VKBASALT")
+                && session.get("VKBASALT_CONFIG_FILE").map(String::as_str)
+                    == Some(cas_config_path().to_string_lossy().as_ref()))
 }
 
 /// The preset whose variables the running session really holds: the one in
@@ -959,7 +950,8 @@ mod tests {
             refresh_hz,
             ..DESKTOP
         };
-        assert_eq!(levers(Preset::Quiet, screen(160)).frame_cap, Some(80));
+        let cap = levers(Preset::Quiet, screen(160)).frame_cap;
+        assert_eq!(cap.map(NonZeroU32::get), Some(80));
         // Quiet caps and nothing else: Tuning's Wine FSR and vkBasalt stay.
         let mut env = tuning();
         overlay(&mut env, levers(Preset::Quiet, screen(144)));
@@ -1312,19 +1304,31 @@ multiplier = 1
 
     #[test]
     fn a_cap_is_merged_into_the_users_dxvk_config() {
-        assert_eq!(
-            merge_dxvk_config(
-                Some("dxgi.customVendorId = 10de; dxgi.maxFrameRate = 144"),
-                60
-            ),
-            "dxgi.customVendorId = 10de; dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60"
-        );
-        assert_eq!(merge_dxvk_config(None, 60), dxvk_cap(60));
-        // No cap: the user's other options stay, their caps go.
-        assert_eq!(
-            merge_dxvk_config(Some("d3d9.maxFrameRate=30;dxgi.hideNvidiaGpu = False"), 0),
-            "dxgi.hideNvidiaGpu = False"
-        );
+        for theirs in [
+            "dxgi.customVendorId = 10de; dxgi.maxFrameRate = 144",
+            "d3d9.maxFrameRate=30;dxgi.customVendorId = 10de",
+            "dxvk.maxFrameRate = 144; dxgi.customVendorId = 10de",
+        ] {
+            assert_eq!(
+                merge_dxvk_config(theirs, dxvk_cap(60)),
+                "dxgi.customVendorId = 10de; dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60",
+                "{theirs}"
+            );
+        }
+        assert_eq!(merge_dxvk_config("", dxvk_cap(60)), dxvk_cap(60));
+    }
+
+    #[test]
+    fn a_damaged_record_gives_no_values_of_the_users() {
+        let dir = Scratch::new("before");
+        let record = dir.0.join("turbo-preset-active.toml");
+        // The variables of the preset whose record it was.
+        let session = || Ok(HashMap::from([("FSR4_UPGRADE".to_owned(), "1".to_owned())]));
+        assert_eq!(values_before(&record, session).unwrap().len(), 1);
+        std::fs::write(&record, "preset = \"pre").unwrap();
+        assert!(values_before(&record, session).unwrap().is_empty());
+        let kept = record.with_file_name("turbo-preset-active.toml.unusable");
+        assert!(kept.exists() && !record.exists());
     }
 
     #[test]

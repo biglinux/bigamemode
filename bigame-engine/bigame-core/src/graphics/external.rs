@@ -77,7 +77,7 @@ pub enum Status {
         found: Installed,
     },
     /// The game is running, the proxy is loaded, and its log written since
-    /// the game started says it initialised.
+    /// the game started says it initialized.
     Active {
         /// What was found.
         found: Installed,

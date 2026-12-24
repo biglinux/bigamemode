@@ -536,7 +536,7 @@ fn esc(text: &str) -> String {
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let text = serde_json::to_string_pretty(value)
-        .with_context(|| format!("serialise {}", path.display()))?;
+        .with_context(|| format!("serialize {}", path.display()))?;
     std::fs::write(path, text).with_context(|| format!("write {}", path.display()))
 }
 

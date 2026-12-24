@@ -2086,7 +2086,6 @@ mod tests {
             frame_gen: FrameGen::Off,
             nvidia: false,
             dlss: false,
-            watermark: false,
             game_xess: false,
         };
         let entry = |p: &str| manifest::Entry {
@@ -2214,7 +2213,6 @@ mod tests {
             dir,
             url: release.url(),
             downloaded_at: 0,
-            license: "GPL-3.0".into(),
             files,
         };
         std::fs::write(
@@ -2255,7 +2253,6 @@ mod tests {
                 frame_gen: FrameGen::Off,
                 nvidia: false,
                 dlss: false,
-                watermark: false,
                 game_xess: false,
             }),
             files: vec![],

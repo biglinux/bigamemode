@@ -21,7 +21,7 @@ fn main() {
     let a = graphics::analyze(&target, &cfg);
     let r = &a.report;
     println!(
-        "{} ({}) — analysed in {:?}",
+        "{} ({}) — analyzed in {:?}",
         target.name,
         target.install_root.display(),
         t.elapsed()

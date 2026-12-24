@@ -245,8 +245,19 @@ pub struct Crash {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<PathBuf>,
     /// What was in the game that it did not bring itself.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "known_extras"
+    )]
     pub extras: Vec<Extra>,
+}
+
+/// The extras this build knows: another version can have recorded others.
+fn known_extras<'de, D: serde::Deserializer<'de>>(extras: D) -> Result<Vec<Extra>, D::Error> {
+    let extras = Vec::<serde_json::Value>::deserialize(extras)?;
+    let known = extras.into_iter().map(serde_json::from_value);
+    Ok(known.filter_map(Result::ok).collect())
 }
 
 impl Crash {
@@ -648,8 +659,9 @@ fn killed(how: crate::processes::Ended) -> bool {
 
 /// Whether the kernel's out-of-memory killer stopped process `pid` since
 /// `since`, by its "Out of memory: Killed process <pid> (…)" in the kernel's
-/// log (which the journal keeps, readable by the user's own groups on
-/// most systems; unreadable, it is not).
+/// log, "Memory cgroup out of memory: …" for a game under a memory limit
+/// (the journal keeps that log, readable by the user's own groups on most
+/// systems; unreadable, it is not).
 fn out_of_memory(pid: u32, since: SystemTime) -> bool {
     let Ok(out) = std::process::Command::new("journalctl")
         .args([
@@ -671,7 +683,7 @@ fn oom_killed_in(kernel_log: &str, pid: u32) -> bool {
     let needle = format!("Killed process {pid} (");
     kernel_log
         .lines()
-        .any(|l| l.contains("Out of memory") && l.contains(&needle))
+        .any(|l| l.contains(&needle) && l.to_ascii_lowercase().contains("out of memory"))
 }
 
 /// The signal that ended process `pid`, from systemd-coredump's record in
@@ -723,10 +735,7 @@ pub fn recorded() -> Vec<Crash> {
 }
 
 fn read_record(path: &Path) -> Vec<Crash> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    crate::whole_file::read(path, |text| serde_json::from_str(text)).unwrap_or_default()
 }
 
 /// Keep `crash` with the others.
@@ -1054,6 +1063,8 @@ mod tests {
             !oom_killed_in(log, 13_028),
             "another pid that starts the same"
         );
+        let limited = "Memory cgroup out of memory: Killed process 77 (Game.exe) total-vm:1kB\n";
+        assert!(oom_killed_in(limited, 77));
         assert!(!oom_killed_in(
             "Killed process 1302803 (x) by hand",
             1_302_803
@@ -1129,5 +1140,14 @@ mod tests {
         assert_eq!(count_in(&all, "Cyberpunk2077.exe", 7, now), 2);
         assert_eq!(count_in(&all, "Cyberpunk2077.exe", 1, now), 1);
         assert_eq!(count_in(&all, "Old.exe", 7, now), 0);
+        // One extra of another version is dropped, not the history.
+        let mut newer = crash("New.exe", 0);
+        newer.extras = vec![Extra::MangoHud];
+        record_at(&path, &newer).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text = text.replacen("\"mango_hud\"", "\"mango_hud\", \"later\"", 1);
+        std::fs::write(&path, text).unwrap();
+        let read = read_record(&path);
+        assert_eq!((read.len(), &read[0]), (KEPT, &newer));
     }
 }

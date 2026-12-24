@@ -41,7 +41,7 @@ use crate::text::N_;
 pub struct Capture {
     /// Per-frame frametimes, in milliseconds, in the order recorded.
     pub frametimes_ms: Vec<f64>,
-    /// GPU utilisation samples, percent.
+    /// GPU utilization samples, percent.
     pub gpu_load: Vec<f64>,
     /// GPU temperature samples, °C.
     pub gpu_temp: Vec<f64>,
@@ -89,7 +89,7 @@ pub const MIN_FRAMES: usize = 100;
 /// simply has fewer. `frametime` is milliseconds and `elapsed` is nanoseconds.
 ///
 /// # Errors
-/// Returns an error if the file is unreadable or has no recognisable frame
+/// Returns an error if the file is unreadable or has no recognizable frame
 /// header.
 pub fn parse_mangohud_csv(content: &str) -> Result<Capture> {
     let mut lines = content.lines();
@@ -121,7 +121,7 @@ pub fn parse_mangohud_csv(content: &str) -> Result<Capture> {
         let Ok(ft) = cols[i_ft].parse::<f64>() else {
             continue;
         };
-        // A non-positive or absurd frametime is a logging artefact, not a frame.
+        // A non-positive or absurd frametime is a logging artifact, not a frame.
         if !(0.0..=10_000.0).contains(&ft) || ft <= 0.0 {
             continue;
         }
@@ -196,7 +196,7 @@ pub fn newest_capture_in(dir: &Path) -> Result<Option<PathBuf>> {
 
 /// Build a `MangoHud` configuration that logs `duration_s` seconds to `folder`.
 ///
-/// Two `MangoHud` 0.8.4 behaviours, neither documented, silently produce **no
+/// Two `MangoHud` 0.8.4 behaviors, neither documented, silently produce **no
 /// log at all** when wrong:
 ///
 /// * The settings must reach `MangoHud` through `MANGOHUD_CONFIGFILE`.
@@ -365,27 +365,6 @@ pub enum Direction {
     HigherIsBetter,
     /// Lower is better — frametime, P99.
     LowerIsBetter,
-}
-
-/// Measure the noise floor from repeated baseline runs.
-///
-/// The largest relative spread between any two runs of the *same*
-/// configuration. Anything smaller than this is not a result, and an engine
-/// that skips this step will report an improvement every single time.
-///
-/// Returns `None` with fewer than two runs — with one sample there is no
-/// evidence about repeatability at all.
-#[must_use]
-pub fn noise_floor(values: &[f64]) -> Option<f64> {
-    if values.len() < 2 {
-        return None;
-    }
-    let min = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if min <= 0.0 {
-        return None;
-    }
-    Some((max - min) / min)
 }
 
 /// The metrics reported, in the order they are reported.
@@ -620,21 +599,6 @@ fps,frametime,cpu_load,cpu_power,gpu_load,cpu_temp,gpu_temp,gpu_core_clock,gpu_m
     }
 
     // ── Comparison ───────────────────────────────────────────────────────
-
-    #[test]
-    fn noise_floor_needs_repeats() {
-        // One run says nothing about repeatability.
-        assert_eq!(noise_floor(&[100.0]), None);
-        assert_eq!(noise_floor(&[]), None);
-
-        // Two baseline runs 4% apart set the bar at 4%.
-        let floor = noise_floor(&[100.0, 104.0]).unwrap();
-        assert!((floor - 0.04).abs() < 1e-9);
-
-        // The widest pair sets it, not the closest.
-        let floor = noise_floor(&[100.0, 104.0, 110.0]).unwrap();
-        assert!((floor - 0.10).abs() < 1e-9);
-    }
 
     #[test]
     fn mangohud_config_is_well_formed() {

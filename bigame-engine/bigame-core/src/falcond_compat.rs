@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn the_build_that_crashed_is_recognised_until_it_changes() {
+    fn the_build_that_crashed_is_recognized_until_it_changes() {
         let dir = tempfile::tempdir().unwrap();
         let record = dir.path().join("incompatible.json");
         let binary = dir.path().join("falcond");

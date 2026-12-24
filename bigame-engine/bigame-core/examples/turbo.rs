@@ -30,8 +30,8 @@ async fn main() -> anyhow::Result<()> {
             turbo::state().await?,
             turbo::owned_since()
         ),
-        "on" => print(&turbo::turn_on(|step| println!("… {step:?}")).await?),
-        "off" => print(&turbo::turn_off(|step| println!("… {step:?}")).await?),
+        "on" => print(&turbo::turn_on(|step| println!("… {step:?}")).await),
+        "off" => print(&turbo::turn_off(|step| println!("… {step:?}")).await),
         "report" => match Report::load_last() {
             Some(r) => print(&r),
             None => println!("no report yet"),

@@ -47,9 +47,9 @@ pub struct ArmSummary {
 }
 
 impl ArmSummary {
-    /// Summarise a set of runs.
+    /// Summarize a set of runs.
     ///
-    /// Returns `None` for an empty set; a single run is summarised, but with a
+    /// Returns `None` for an empty set; a single run is summarized, but with a
     /// standard deviation of zero, which the comparison treats as insufficient.
     #[must_use]
     pub fn new(arm: impl Into<String>, runs: Vec<f64>) -> Option<Self> {
@@ -303,7 +303,7 @@ fn welch_df(a: &ArmSummary, b: &ArmSummary) -> f64 {
 /// A table rather than an inverse-t implementation: benchmark arms have a
 /// handful of runs, so only small degrees of freedom ever occur, and a table is
 /// easier to check against a statistics text than an approximation would be.
-/// Values between entries take the more conservative neighbour.
+/// Values between entries take the more conservative neighbor.
 fn t_critical_95(df: f64) -> f64 {
     const TABLE: [(f64, f64); 14] = [
         (1.0, 12.706),
@@ -459,7 +459,7 @@ mod tests {
     fn critical_values_match_the_table_and_are_conservative() {
         assert!((t_critical_95(2.0) - 4.303).abs() < 1e-9);
         assert!((t_critical_95(4.0) - 2.776).abs() < 1e-9);
-        // Between entries, the stricter neighbour (fewer degrees of freedom,
+        // Between entries, the stricter neighbor (fewer degrees of freedom,
         // larger t) rather than an interpolation: df 7 is judged as df 6.
         assert!((t_critical_95(7.0) - 2.447).abs() < 1e-9);
         assert!(t_critical_95(7.0) >= 2.365, "never below the true value");
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(back.baseline.runs, c.baseline.runs);
         assert!(
             text.contains("\"improvement\""),
-            "verdicts serialise in snake case"
+            "verdicts serialize in snake case"
         );
     }
 }

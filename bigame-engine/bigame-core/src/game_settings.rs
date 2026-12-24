@@ -1,8 +1,8 @@
 //! Big Game Mode's own per-game settings, kept apart from falcond's profile.
 //!
 //! A falcond profile (`<process>.conf` in [`crate::profiles::user_dir`]) is
-//! root-owned, written through the helper, and read by falcond, which uses
-//! eight fields and ignores the rest. Big Game Mode's own per-game choices —
+//! root-owned, written through the helper, and read by falcond, which ignores
+//! the fields it does not know. Big Game Mode's own per-game choices —
 //! AI Graphics among them — are none of falcond's business, need no root to
 //! change, and must not be mistaken for leftovers by the profile migration
 //! (which drops fields falcond does not read). They live here, one small TOML

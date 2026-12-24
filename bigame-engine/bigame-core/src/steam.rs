@@ -512,11 +512,7 @@ fn finish_write(
 ) -> Result<()> {
     // Keep a copy of the user's Steam configuration before Big Game Mode first
     // touches it; a later write must not replace it with its own.
-    let backup = config.with_extension("vdf.bigame-backup");
-    if !backup.exists() {
-        std::fs::copy(config, &backup)
-            .with_context(|| format!("back up to {}", backup.display()))?;
-    }
+    crate::whole_file::back_up(config, &config.with_extension("vdf.bigame-backup"))?;
 
     let mut out = lines.join("\n");
     if content.ends_with('\n') {

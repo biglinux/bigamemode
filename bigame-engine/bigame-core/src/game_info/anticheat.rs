@@ -340,20 +340,26 @@ pub fn fetch(file: &Path, etag: &Path) -> Result<Fetched, Failure> {
     let r = http::get(DATASET_URL, MAX_DATASET, Some(etag))?;
     Ok(match r.status {
         304 => Fetched::Unchanged,
-        200 => match parse(&r.body) {
-            Ok(_) => match crate::whole_file::save(file, &r.body) {
-                Ok(()) => Fetched::Updated,
-                Err(e) => Fetched::Failed(format!("{e:#}")),
-            },
-            Err(e) => {
-                // The ETag of a list not kept would hide the next good one.
-                let _ = std::fs::remove_file(etag);
-                Fetched::Failed(format!("not the list: {e}"))
-            }
-        },
+        200 => keep(file, etag, &r.body),
         429 | 503 => Fetched::Later(r.retry_after),
         other => Fetched::Failed(format!("HTTP {other}")),
     })
+}
+
+/// Keep a new list in `file`. The `ETag` of one not kept is removed: it would
+/// hide the next good one.
+fn keep(file: &Path, etag: &Path, body: &[u8]) -> Fetched {
+    let kept = match parse(body) {
+        Ok(_) => crate::whole_file::save(file, body).map_err(|e| format!("{e:#}")),
+        Err(e) => Err(format!("not the list: {e}")),
+    };
+    match kept {
+        Ok(()) => Fetched::Updated,
+        Err(e) => {
+            let _ = std::fs::remove_file(etag);
+            Fetched::Failed(e)
+        }
+    }
 }
 
 /// The list saved in `file`; empty when there is none or it does not read.
@@ -401,6 +407,24 @@ mod tests {
         assert_eq!(dbd.notes.len(), 2);
         assert_eq!(dbd.notes[1].1, None);
         assert_eq!(dbd.updates[0].name, "Plans to support Steam Deck");
+    }
+
+    #[test]
+    fn a_list_not_kept_leaves_no_etag() {
+        let dir = tempfile::tempdir().unwrap();
+        let etag = dir.path().join("etag");
+        let list = dir.path().join("list.json");
+        let blocked = dir.path().join("folder");
+        std::fs::create_dir(&blocked).unwrap();
+        for (file, body, kept) in [
+            (&list, LIST, true),
+            (&list, "{}", false),
+            (&blocked, LIST, false),
+        ] {
+            std::fs::write(&etag, "\"1\"").unwrap();
+            assert_eq!(keep(file, &etag, body.as_bytes()) == Fetched::Updated, kept);
+            assert_eq!(etag.exists(), kept);
+        }
     }
 
     #[test]

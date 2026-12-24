@@ -183,68 +183,6 @@ pub struct Report {
     pub skipped: Vec<Skipped>,
 }
 
-impl Report {
-    /// Count of changes written **and** verified.
-    #[must_use]
-    pub fn verified_count(&self) -> usize {
-        self.applied.iter().filter(|a| a.succeeded()).count()
-    }
-
-    /// Count of changes that failed to write or failed verification.
-    #[must_use]
-    pub fn failed_count(&self) -> usize {
-        self.applied.iter().filter(|a| !a.succeeded()).count()
-    }
-
-    /// Overall state to show on the Home screen.
-    #[must_use]
-    pub fn state(&self) -> ReportState {
-        if self.applied.is_empty() {
-            ReportState::AlreadyOptimal
-        } else if self.failed_count() == 0 {
-            ReportState::Active
-        } else if self.verified_count() > 0 {
-            ReportState::Partial
-        } else {
-            ReportState::Failed
-        }
-    }
-
-    /// Headline summary, built only from things that were actually observed.
-    #[must_use]
-    pub fn headline(&self) -> String {
-        match self.state() {
-            ReportState::AlreadyOptimal => {
-                "No changes needed — this system is already configured for gaming".into()
-            }
-            ReportState::Active => format!(
-                "{} optimization{} applied and verified",
-                self.verified_count(),
-                if self.verified_count() == 1 { "" } else { "s" }
-            ),
-            ReportState::Partial => format!(
-                "{} of {} optimizations verified",
-                self.verified_count(),
-                self.applied.len()
-            ),
-            ReportState::Failed => "No optimization could be applied".into(),
-        }
-    }
-}
-
-/// Coarse state for the Home screen's Booster control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReportState {
-    /// Nothing needed changing.
-    AlreadyOptimal,
-    /// Everything planned was applied and verified.
-    Active,
-    /// Some changes took, some did not.
-    Partial,
-    /// Nothing took.
-    Failed,
-}
-
 /// Build an [`AppliedChange`] describing a write that was never attempted
 /// because it failed validation or the privileged call errored.
 #[must_use]
@@ -262,16 +200,6 @@ pub fn failed(change: &Change, error: String) -> AppliedChange {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn change(knob: Knob, from: &str, to: &str) -> Change {
-        Change {
-            knob,
-            from: from.into(),
-            to: to.into(),
-            rationale: "because".into(),
-            risk: super::super::plan::Risk::Safe,
-        }
-    }
 
     fn ok_change(knob: Knob) -> AppliedChange {
         AppliedChange {
@@ -327,66 +255,6 @@ mod tests {
             .english(),
             "Average FPS: no measurable change"
         );
-    }
-
-    #[test]
-    fn an_already_optimal_machine_says_so() {
-        let report = Report::default();
-        assert_eq!(report.state(), ReportState::AlreadyOptimal);
-        assert!(report.headline().contains("already configured"));
-        assert_eq!(report.verified_count(), 0);
-    }
-
-    #[test]
-    fn full_success_is_counted_exactly() {
-        let report = Report {
-            applied: vec![ok_change(Knob::PowerProfile), ok_change(Knob::CpuGovernor)],
-            ..Report::default()
-        };
-        assert_eq!(report.state(), ReportState::Active);
-        assert_eq!(report.verified_count(), 2);
-        assert_eq!(report.failed_count(), 0);
-        assert_eq!(report.headline(), "2 optimizations applied and verified");
-    }
-
-    #[test]
-    fn singular_headline_for_one_change() {
-        let report = Report {
-            applied: vec![ok_change(Knob::PowerProfile)],
-            ..Report::default()
-        };
-        assert_eq!(report.headline(), "1 optimization applied and verified");
-    }
-
-    #[test]
-    fn partial_application_is_reported_partial() {
-        let report = Report {
-            applied: vec![
-                ok_change(Knob::PowerProfile),
-                failed(
-                    &change(Knob::CpuGovernor, "powersave", "performance"),
-                    "nope".into(),
-                ),
-            ],
-            ..Report::default()
-        };
-        assert_eq!(report.state(), ReportState::Partial);
-        assert_eq!(report.verified_count(), 1);
-        assert_eq!(report.failed_count(), 1);
-        assert_eq!(report.headline(), "1 of 2 optimizations verified");
-    }
-
-    #[test]
-    fn total_failure_is_reported_as_failure() {
-        let report = Report {
-            applied: vec![failed(
-                &change(Knob::CpuGovernor, "powersave", "performance"),
-                "daemon unreachable".into(),
-            )],
-            ..Report::default()
-        };
-        assert_eq!(report.state(), ReportState::Failed);
-        assert!(report.headline().contains("No optimization"));
     }
 
     #[test]
