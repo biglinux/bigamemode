@@ -9,6 +9,8 @@
 //! an encoding that was not thought of; permitting only a known-good character
 //! set does not.
 
+use bigame_core::{config, optimization};
+
 /// Longest accepted profile name. Well under `NAME_MAX` once `.conf` is added.
 const MAX_PROFILE_NAME: usize = 128;
 
@@ -97,17 +99,6 @@ const PROFILE_KEYS: &[&str] = &[
     "fg_hdr",
     "fg_present_mode",
     "gamescope_mode",
-];
-
-/// The keys of falcond's global configuration (2.0.14 `Config`).
-const CONFIG_KEYS: &[&str] = &[
-    "enable_performance_mode",
-    "scx_sched",
-    "scx_sched_props",
-    "vcache_mode",
-    "system_processes",
-    "profile_mode",
-    "poll_interval_ms",
 ];
 
 /// Processes no game profile may name: falcond would apply a game's
@@ -382,9 +373,8 @@ pub fn not_a_root_process(
 /// two — `idle_inhibit = true start_script = "…"` hides a script hook. So
 /// every line must be exactly one assignment, and a value is either a bare
 /// word or a quoted string with no quote, backslash or `#` inside, after
-/// which nothing may follow. With `lists`, a value may also be a one-line
-/// list of such strings (`system_processes`).
-fn assignment(line: &str, lists: bool) -> Result<Option<(&str, &str)>, String> {
+/// which nothing may follow.
+fn assignment(line: &str) -> Result<Option<(&str, &str)>, String> {
     // No other white space: falcond's parser stops at a no-break space.
     let blank = [' ', '\t'];
     let line = line.trim_matches(blank);
@@ -406,16 +396,6 @@ fn assignment(line: &str, lists: bool) -> Result<Option<(&str, &str)>, String> {
     let plain = |s: &str| !s.contains(['"', '\\', '#']);
     let ok = if let Some(inner) = value.strip_prefix('"') {
         inner.strip_suffix('"').is_some_and(plain)
-    } else if let Some(items) = value.strip_prefix('[').filter(|_| lists) {
-        items.strip_suffix(']').is_some_and(|items| {
-            items.trim_matches(blank).is_empty()
-                || items.split(',').all(|item| {
-                    item.trim_matches(blank)
-                        .strip_prefix('"')
-                        .and_then(|s| s.strip_suffix('"'))
-                        .is_some_and(plain)
-                })
-        })
     } else {
         !value.is_empty()
             && value
@@ -464,7 +444,7 @@ fn value_fits(key: &str, value: &str) -> Result<(), String> {
 }
 
 /// Every assignment of `content`, each key once, its value as written.
-fn assignments(content: &str, lists: bool) -> Result<Vec<(&str, &str)>, String> {
+fn assignments(content: &str) -> Result<Vec<(&str, &str)>, String> {
     payload(content)?;
     if content
         .chars()
@@ -475,7 +455,7 @@ fn assignments(content: &str, lists: bool) -> Result<Vec<(&str, &str)>, String> 
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for line in content.lines() {
-        let Some((key, value)) = assignment(line, lists)? else {
+        let Some((key, value)) = assignment(line)? else {
             continue;
         };
         if !seen.insert(key) {
@@ -493,9 +473,8 @@ fn accepted<'a>(
     content: &'a str,
     allowed: &[&str],
     kept: &[(&str, &str)],
-    lists: bool,
 ) -> Result<Vec<(&'a str, &'a str)>, String> {
-    assignments(content, lists)?
+    assignments(content)?
         .into_iter()
         .map(|(key, written)| {
             if !allowed.contains(&key) && !kept.contains(&(key, written)) {
@@ -510,28 +489,36 @@ fn accepted<'a>(
         .collect()
 }
 
-/// Validate falcond's global configuration payload, to be written over a
-/// file that holds `replaced`: the generic [`payload`] checks, one plain
-/// assignment per line, and only the keys falcond's configuration has, or
-/// one an administrator wrote in `replaced`, with the very value it has
-/// there.
+/// The settings to change in falcond's general configuration, each one plain
+/// assignment on its own line.
+///
+/// falcond does not start with a quoted name or one it does not know, so a
+/// value is a bare word it has. Which schedulers there are depends on the
+/// falcond installed; any plain name passes.
 ///
 /// # Errors
-/// Returns an error for anything [`accepted`] refuses.
-pub fn config_over(content: &str, replaced: &str) -> Result<(), String> {
-    let kept = assignments(replaced, true).unwrap_or_default();
-    accepted(content, CONFIG_KEYS, &kept, true).map(|_| ())
-}
-
-/// The settings of a configuration that [`config_over`] accepts, read the
-/// same strict way.
-#[must_use]
-pub fn config_settings(content: &str) -> Vec<(String, String)> {
-    assignments(content, true)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.trim_matches('"').to_owned()))
-        .collect()
+/// Returns an error for a key that is not one of [`config::KEYS`], a value it
+/// cannot take, or anything [`assignments`] refuses.
+pub fn config_settings(content: &str) -> Result<Vec<(&str, &str)>, String> {
+    let settings = assignments(content)?;
+    for (key, value) in &settings {
+        let names = match *key {
+            "scx_sched_props" => optimization::SCHEDULER_MODES,
+            "vcache_mode" => optimization::VCACHE_MODES,
+            "profile_mode" => optimization::PROFILE_SETS,
+            _ => &[],
+        };
+        let is_plain = value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !config::KEYS.contains(key) {
+            return Err(format!("{key} is not a setting accepted here"));
+        }
+        if !is_plain || !(names.is_empty() || optimization::find(names, value).is_some()) {
+            return Err(format!("{key} cannot be {value}"));
+        }
+    }
+    Ok(settings)
 }
 
 /// Validate a per-game profile payload.
@@ -560,7 +547,7 @@ pub fn config_settings(content: &str) -> Vec<(String, String)> {
 /// lines that are not one plain assignment, repeated or unknown keys, or
 /// script hooks.
 pub fn profile_payload(content: &str) -> Result<(), String> {
-    accepted(content, PROFILE_KEYS, &[], false).map(|_| ())
+    accepted(content, PROFILE_KEYS, &[]).map(|_| ())
 }
 
 /// Validate a CPU governor or Energy Performance Preference value.
@@ -653,12 +640,12 @@ pub fn profile_name_matches(name: &str, payload: &str) -> Result<(), String> {
 /// Returns an error for anything those two refuse and `replaced` does not hold.
 pub fn profile_over(name: &str, payload: &str, replaced: &str) -> Result<(), String> {
     let quoted = format!("\"{name}\"");
-    let kept = assignments(replaced, false)
+    let kept = assignments(replaced)
         .ok()
         .filter(|settings| settings.contains(&("name", &quoted)))
         .unwrap_or_default();
     // Each key is given once, so there is at most one `name`.
-    let field = accepted(payload, PROFILE_KEYS, &kept, false)?
+    let field = accepted(payload, PROFILE_KEYS, &kept)?
         .into_iter()
         .find_map(|(k, v)| (k == "name").then(|| v.to_owned()));
     if names_one_of(name, SYSTEM_PROCESSES.iter().copied()) {
@@ -681,11 +668,7 @@ mod tests {
     #[test]
     fn booleans_and_the_scan_interval_take_only_their_values() {
         assert!(
-            config_over(
-                "poll_interval_ms = 9000\nenable_performance_mode = true\n",
-                ""
-            )
-            .is_ok()
+            config_settings("poll_interval_ms = 9000\nenable_performance_mode = true\n").is_ok()
         );
         for bad in [
             "poll_interval_ms = 0\n",
@@ -693,7 +676,7 @@ mod tests {
             "poll_interval_ms = fast\n",
             "enable_performance_mode = yes\n",
         ] {
-            assert!(config_over(bad, "").is_err(), "{bad}");
+            assert!(config_settings(bad).is_err(), "{bad}");
         }
         let profile = "name = \"game.exe\"\nperformance_mode = 1\n";
         assert!(profile_payload(profile).is_err());
@@ -836,34 +819,34 @@ mod tests {
     }
 
     #[test]
-    fn the_global_configuration_is_read_as_strictly() {
-        use super::{config_over, config_settings};
-        let config_payload = |content: &str| config_over(content, "");
-        // This machine's file, and the list Big Game Mode writes.
-        let conf = "enable_performance_mode = true\nscx_sched = lavd\nscx_sched_props = gaming\nvcache_mode = none\nprofile_mode = none\npoll_interval_ms = 9000\nsystem_processes = [\"steam\", \"Xwayland\"]\n";
-        assert!(config_payload(conf).is_ok());
-        assert!(config_settings(conf).contains(&("scx_sched".to_owned(), "lavd".to_owned())));
-        // A start-up setting hidden behind a reloadable one.
-        assert!(config_payload("poll_interval_ms = 9000 scx_sched = rusty\n").is_err());
-        assert!(config_payload("system_processes = [\"a\" ] scx_sched = lavd\n").is_err());
-        assert!(config_payload("start_script = \"x\"\n").is_err());
-        assert!(config_payload("scx_sched = lavd\nscx_sched = bpfland\n").is_err());
-    }
-
-    #[test]
-    fn a_configuration_repeats_only_the_files_own_keys() {
-        use super::config_over;
-        let file = "scx_sched = lavd\nadmin_note = keep\n";
-        assert!(config_over("scx_sched = none\nadmin_note = keep\n", file).is_ok());
-        assert!(config_over("admin_note = other\n", file).is_err());
-        assert!(config_over("another = keep\n", file).is_err());
-        assert!(config_over("admin_note = keep\n", "").is_err());
-        // A file two parsers could read differently lends nothing.
-        for doubtful in [
-            "admin_note = keep x = 1\n",
-            "admin_note = 1\nadmin_note = keep\n",
+    fn the_general_configuration_takes_only_its_settings() {
+        use super::config_settings;
+        assert_eq!(
+            config_settings("scx_sched = lavd\nscx_sched_props = gaming\nprofile_mode = htpc\n"),
+            Ok(vec![
+                ("scx_sched", "lavd"),
+                ("scx_sched_props", "gaming"),
+                ("profile_mode", "htpc"),
+            ])
+        );
+        for refused in [
+            // A start-up setting hidden behind a reloadable one.
+            "poll_interval_ms = 9000 scx_sched = rusty\n",
+            "scx_sched = lavd\nscx_sched = bpfland\n",
+            // falcond does not start with any of these.
+            "scx_sched = \"lavd\"\n",
+            "profile_mode = \"none\"\n",
+            "poll_interval_ms = \"9000\"\n",
+            "scx_sched = la.vd\n",
+            "scx_sched_props = nosuch\n",
+            "vcache_mode = nosuch\n",
+            "profile_mode = nosuch\n",
+            // Not Big Game Mode's to write.
+            "system_processes = [\"steam\"]\n",
+            "admin_note = keep\n",
+            "start_script = \"x\"\n",
         ] {
-            assert!(config_over("admin_note = keep\n", doubtful).is_err());
+            assert!(config_settings(refused).is_err(), "{refused}");
         }
     }
 

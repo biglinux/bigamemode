@@ -637,6 +637,13 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
     let mut running = true;
     let mut backend = caps.falcond_usable;
     if caps.falcond_usable {
+        // The helper sets a damaged record aside as it starts falcond.
+        let read = tokio::task::spawn_blocking(BeforeTurbo::load).await;
+        if let Ok(Err(e)) = read
+            && e.kind() == std::io::ErrorKind::InvalidData
+        {
+            push_unread(&mut report, &e);
+        }
         running = enable_backend(&mut report, &mut progress).await;
         if !running && crate::falcond_compat::crashes_here() {
             // It crashed on this processor just now, and the helper
@@ -1162,12 +1169,7 @@ pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
         .await
         .unwrap_or_else(|e| Err(e.into()));
         let power_due = power_due.unwrap_or_else(|e| {
-            report.push_knob(
-                Knob::PowerProfile.title_text(),
-                Section::Failed,
-                "falcond",
-                record_unread(&e),
-            );
+            push_unread(&mut report, &e);
             None
         });
         let result = async {
@@ -1253,8 +1255,17 @@ async fn restore_booster(report: &mut Report) {
 
 // ── What falcond leaves behind ──────────────────────────────────────────────
 
-/// Why what falcond left cannot be told. The helper keeps a damaged record in
-/// the same folder.
+/// Say that what falcond left cannot be told.
+fn push_unread(report: &mut Report, error: &std::io::Error) {
+    report.push_knob(
+        Knob::PowerProfile.title_text(),
+        Section::Failed,
+        "falcond",
+        record_unread(error),
+    );
+}
+
+/// Why it cannot. The helper keeps a damaged record in the same folder.
 fn record_unread(error: &std::io::Error) -> Text {
     if error.kind() != std::io::ErrorKind::InvalidData {
         return Text::raw(format!("{BEFORE_RECORD}: {error}"));
