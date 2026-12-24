@@ -1297,6 +1297,14 @@ msgstr ""
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2289
 msgid "Before the last update: %s"
 msgstr ""
@@ -1383,6 +1391,10 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:515
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:179
@@ -4032,6 +4044,10 @@ msgstr ""
 msgid "Network and apps"
 msgstr ""
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:578
 msgid "NetworkManager did not accept the change"
 msgstr ""
@@ -5996,6 +6012,10 @@ msgstr ""
 msgid "Service Issues Detected"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1282
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr ""
@@ -6456,6 +6476,10 @@ msgstr ""
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:521
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
 msgstr ""
@@ -6848,8 +6872,8 @@ msgstr ""
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/dns_config.rs:582
-msgid "The setting was saved, but NetworkManager could not apply it now"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:257
@@ -7672,6 +7696,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:390
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:402
 msgid "Which CCD this game prefers"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
 msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:89

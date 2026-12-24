@@ -1281,6 +1281,14 @@ msgstr "「基本」はSteam Deckのレベル2のような上部の1行表示で
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "「適用」が何かを変更する前に、置き換える予定のファイルはすべてバックアップされ、各コピーはSHA-256で検証されます。配置したファイルはすべてマニフェストに記録され、書き込み後にそれぞれ再度検証されます。失敗したものはただちにロールバックされます。OptiScalerのダウンロードは、そのリリースが公開しているSHA-256と照合されます。「ゲームのグラフィックを元に戻す」は、配置したときのまま変わっていないファイルだけを取り除き、すべてのバックアップを元に戻します。その後に別のプログラムが変更したファイルはそのままにします。ゲームの実行中は何も変更されません。"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "前回の更新前: %s"
@@ -1368,6 +1376,10 @@ msgstr "Big Game Modeは、このゲームとこのグラフィックカード�
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Modeは、このGPUでこのゲームに最良の結果をもたらす最小限のコンポーネントを選びます。ゲーム自体のアップスケーラーがすでに最良であれば、何もインストールしません。OptiScalerは、ゲームにないものを追加できる場合（RDNA 4グラフィックカードでのFSR 4など）や、Big Game Modeのゲームリストでそのゲームに対してより高速であると記録されている場合（テストマシンで測定）に使われます。DLSSはNVIDIA RTXカードでのみ提供されます。フレーム生成が自動でオンになることはありません。表示されるフレームレートは上がりますが、レンダリングされるフレームレートは上がらず、遅延が増えるためです。アンチチートのあるゲームには一切注入しません。"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -4019,6 +4031,10 @@ msgstr "ネットワーク"
 msgid "Network and apps"
 msgstr "ネットワークとアプリ"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "NetworkManagerが変更を受け付けませんでした"
@@ -5981,6 +5997,10 @@ msgstr "サービス"
 msgid "Service Issues Detected"
 msgstr "サービスの問題を検出しました"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr "上の行でパスを設定してください: すべてのゲームで共通の1つのファイルで、すぐに保存されます。"
@@ -6441,6 +6461,10 @@ msgstr ""
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "通信を運ぶネットワーク接続のDNSサーバー（NetworkManagerの設定）。測定したリゾルバーで「使用」を押すと、それが最初のサーバーになり、ルーターが配布するサーバーは使われなくなります。最初の変更の前に、接続のDNS設定は~/.local/state/bigame-mode/networkに保存されます。「以前の設定に戻す」でそれを元に戻し、コピーを削除します。名前解決が速くなっても、接続済みのゲームのレイテンシーは下がりません。"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
 msgstr "デフォルトまたはゲーマーテーマ、ライト、ダーク、またはデスクトップに合わせる。変わるのは見た目だけです。"
@@ -6832,9 +6856,9 @@ msgstr "サービスが失敗しました"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "サービスは動作していますが、ステータスファイルを読み込めません。動作内容を何も確認できません。"
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "設定は保存されましたが、NetworkManagerは今すぐには適用できませんでした"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7655,6 +7679,10 @@ msgstr "Turboがオンの間にゲームが優先するCCD"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "このゲームが優先するCCD"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"

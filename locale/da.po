@@ -1298,6 +1298,14 @@ msgstr "Basis er én linje øverst, som Steam Decks niveau 2: billedfrekvens, fr
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "Før Anvend ændrer noget, sikkerhedskopieres hver fil, den ville erstatte, og hver kopi kontrolleres med sin SHA-256. Et manifest registrerer hver placeret fil, og hver enkelt kontrolleres igen, efter at den er skrevet; alt, der fejler, rulles straks tilbage. OptiScaler-overførslen kontrolleres mod den SHA-256, dens udgivelse offentliggør. Gendan spillets grafik fjerner kun filer, der stadig er præcis som placeret, og lægger hver sikkerhedskopi tilbage; en fil, som et andet program har ændret siden, lades i fred. Intet ændres, mens spillet kører."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "Før den seneste opdatering: %s"
@@ -1385,6 +1393,10 @@ msgstr "Big Game Mode vælger for dette spil og dette grafikkort: spillets egen 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode vælger færrest mulige komponenter, der giver det bedste resultat for dette spil på denne GPU. Hvis spillets egen opskalering allerede er den bedste, installeres intet. OptiScaler bruges, hvor den tilføjer noget, spillet mangler — FSR 4 på RDNA 4-grafikkort — eller hvor Big Game Modes spilliste angiver den som hurtigere til det spil, målt på dens testmaskiner. DLSS tilbydes kun på NVIDIA RTX-kort. Billedgenerering slås aldrig til af sig selv: den hæver den viste billedfrekvens, ikke den renderede, og tilføjer latens. Spil med anti-cheat får slet ingen injektion."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -4037,6 +4049,10 @@ msgstr "Netværk"
 msgid "Network and apps"
 msgstr "Netværk og apps"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "NetworkManager accepterede ikke ændringen"
@@ -5999,6 +6015,10 @@ msgstr "Tjeneste"
 msgid "Service Issues Detected"
 msgstr "Problemer med tjenesten registreret"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr "Angiv stien i rækken ovenfor: én fil for alle spil, gemt med det samme."
@@ -6459,6 +6479,10 @@ msgstr ""
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "DNS-serverne for den netværksforbindelse, der bærer din trafik, som NetworkManager har dem. »Brug« på en målt resolver gør den til den første, og de servere, din router uddeler, bruges ikke længere. Før den første ændring gemmes forbindelsens DNS-indstillinger i ~/.local/state/bigame-mode/network; »Gendan forrige« sætter dem tilbage og fjerner kopien. Et hurtigere opslag sænker ikke et spils latens, når det først har forbundet."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
 msgstr "Temaet Standard eller Gamer, lyst, mørkt eller skrivebordets. Kun udseendet ændres."
@@ -6851,9 +6875,9 @@ msgstr "Tjenesten fejlede"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "Tjenesten kører, men dens statusfil kan ikke læses; intet af det, den gør, kan verificeres."
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "Indstillingen blev gemt, men NetworkManager kunne ikke anvende den nu"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7676,6 +7700,10 @@ msgstr "Hvilken CCD spil foretrækker, mens Turbo er slået til"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "Hvilken CCD dette spil foretrækker"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"
