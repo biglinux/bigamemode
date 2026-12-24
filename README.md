@@ -749,7 +749,8 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Every privileged method is authorised by Polkit first** (without Polkit,
   access is denied) and every argument is validated on the root side.
 - **Narrow, atomic writes** to one known place each, never through a path the
-  caller builds. Profiles cannot carry `start_script`/`stop_script`.
+  caller builds. A save cannot add or change a profile's
+  `start_script`/`stop_script`.
 - **No command goes through a shell**; downloads are HTTPS-only with a pinned
   SHA-256 and a checked archive listing.
 
