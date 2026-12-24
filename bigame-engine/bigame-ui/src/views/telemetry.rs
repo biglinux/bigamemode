@@ -63,6 +63,9 @@ pub fn build() -> gtk4::Widget {
         "bigame-cpu-symbolic",
         Scale::Fixed(100.0),
     );
+    // Both clocks do not fit one line in a narrow window.
+    cpu.first.set_wrap(true);
+    cpu.first.set_lines(2);
     let memory = Panel::new(
         &i18n("Memory"),
         "bigame-memory-symbolic",
@@ -150,6 +153,10 @@ impl Panel {
 
         let chart = sparkline::chart(scale, CHART_HEIGHT);
         chart.area.set_margin_top(8);
+        // The charts of a row line up at the foot of their cards.
+        chart.area.set_vexpand(true);
+        chart.area.set_valign(gtk4::Align::End);
+        root.set_vexpand(false);
         root.append(&chart.area);
 
         Self {
@@ -572,22 +579,30 @@ async fn read_forever(
             glib::spawn_future_local(async move {
                 let target = crate::settings::load().ping_target;
                 let shown = target.clone();
-                let ms = gio::spawn_blocking(move || read_ping_ms(&target))
-                    .await
-                    .ok()
-                    .flatten();
+                let ping = gio::spawn_blocking(move || read_ping_ms(&target)).await;
                 pinging.set(false);
                 panel
                     .second
                     .set_label(&i18n("Ping to %s").replace("%s", &shown));
-                if let Some(ms) = ms.and_then(|m| m.parse::<f64>().ok()) {
-                    panel.value.set_label(&format!("{ms:.0} ms"));
-                    panel.value.remove_css_class("dim-label");
-                    panel.chart.push(ms);
-                } else {
-                    panel.value.set_label(&i18n("Timeout"));
-                    panel.value.add_css_class("dim-label");
+                match ping {
+                    Ok(Ok(Some(ms))) => {
+                        panel.value.set_label(&format!("{ms:.0} ms"));
+                        panel.value.remove_css_class("dim-label");
+                        panel.chart.push(ms);
+                    }
+                    Ok(Ok(None)) => {
+                        panel.value.set_label(&i18n("Timeout"));
+                        panel.value.add_css_class("dim-label");
+                    }
+                    Ok(Err(why)) => {
+                        panel.value.set_label(&i18n("Not measured"));
+                        panel.value.add_css_class("dim-label");
+                        panel.second.set_label(&why);
+                    }
+                    Err(_) => {}
                 }
+                let said = panel.second.label();
+                panel.second.set_tooltip_text(Some(&said));
             });
         }
 
@@ -701,25 +716,38 @@ pub(crate) fn read_cpu_khz() -> Option<u64> {
         .ok()
 }
 
-/// One ICMP ping to `target`: the round trip, as ping prints it.
-pub(crate) fn read_ping_ms(target: &str) -> Option<String> {
+/// One ICMP ping to `target`: the round trip in milliseconds, or `None`
+/// without an answer.
+///
+/// # Errors
+/// Returns why nothing was measured: no `ping` to run, or no address behind
+/// the name.
+pub(crate) fn read_ping_ms(target: &str) -> Result<Option<f64>, String> {
     // Passed as an argument, never through a shell; a target beginning with
     // '-' would still be read as an option by ping.
     if target.is_empty() || target.starts_with('-') {
-        return None;
+        return Err(i18n("Not an IP address or a host name"));
     }
     let out = std::process::Command::new("ping")
         .args(["-c", "1", "-W", "1", target])
         .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+        .map_err(|e| format!("ping: {e}"))?;
+    match out.status.code() {
+        Some(0) => Ok(round_trip(&String::from_utf8_lossy(&out.stdout))),
+        Some(1) => Ok(None),
+        _ => {
+            let said = String::from_utf8_lossy(&out.stderr);
+            Err(said.lines().last().unwrap_or("ping").to_owned())
+        }
     }
-    // "rtt min/avg/max/mdev = X/Y/Z/W ms" is not translated; "time=" is.
-    let stdout = String::from_utf8_lossy(&out.stdout);
+}
+
+/// The round trip in ping's summary, `rtt min/avg/max/mdev = X/Y/Z/W ms`,
+/// which is not translated; the `time=` of a reply is.
+fn round_trip(stdout: &str) -> Option<f64> {
     let rest = stdout.lines().find_map(|l| l.strip_prefix("rtt "))?;
-    let values = rest[rest.find('=')? + 1..].trim();
-    Some(values[..values.find('/')?].to_owned())
+    let (_, values) = rest.split_once('=')?;
+    values.trim().split('/').next()?.parse().ok()
 }
 
 #[cfg(test)]

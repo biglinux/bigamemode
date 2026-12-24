@@ -83,6 +83,8 @@ impl Shown {
             return w.clone();
         }
         match (self.turbo_enabled, self.turbo_on) {
+            // Turbo has not been read yet.
+            (false, _) if self.line.is_none() => i18n("Checking your system…"),
             // While switching, the state is still the one it is leaving.
             (false, false) => i18n("Turning On"),
             (false, true) => i18n("Turning Off"),
