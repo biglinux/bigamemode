@@ -168,7 +168,7 @@ pub fn restart_in_session() -> anyhow::Result<()> {
     // `while_closed` opens it again itself when it was open; asking a second
     // time, before the new client is up, started a second unit.
     if is_running() {
-        while_closed(|| ())
+        while_closed(|| ())?.1
     } else {
         start_in_session(installed_flatpak_only())
     }
@@ -225,13 +225,13 @@ fn start_in_session(flatpak: bool) -> anyhow::Result<()> {
 /// a unit of the user's systemd manager, which is how the desktop's menu
 /// starts it (KDE Plasma: `app-…@.service`), so it inherits the manager's
 /// environment rather than Big Game Mode's own. The Steam that was open is
-/// the one opened again.
+/// the one opened again. Returns what `f` did, and whether Steam could be
+/// opened again.
 ///
 /// # Errors
-/// Returns an error when a Steam game is running, when Steam does not close
-/// within a minute or cannot be started again; `f` has not run in the first
-/// two cases.
-pub fn while_closed<T>(f: impl FnOnce() -> T) -> anyhow::Result<T> {
+/// Returns an error, and `f` has not run, when a Steam game is running or when
+/// Steam does not close within a minute.
+pub fn while_closed<T>(f: impl FnOnce() -> T) -> anyhow::Result<(T, anyhow::Result<()>)> {
     use anyhow::Context;
     let was_open = is_running();
     let flatpak = was_open && running_flatpak();
@@ -256,10 +256,12 @@ pub fn while_closed<T>(f: impl FnOnce() -> T) -> anyhow::Result<T> {
         }
     }
     let result = f();
-    if was_open {
-        start_in_session(flatpak)?;
-    }
-    Ok(result)
+    let reopened = if was_open {
+        start_in_session(flatpak)
+    } else {
+        Ok(())
+    };
+    Ok((result, reopened))
 }
 
 // ── VDF navigation ───────────────────────────────────────────────────────────
@@ -284,6 +286,12 @@ fn pair_key(line: &str) -> Option<&str> {
     let key = &rest[..end];
     // A pair has a second quoted token after the key.
     rest[end + 1..].trim_start().starts_with('"').then_some(key)
+}
+
+/// Whether `line` gives an app's launch options, in whatever case: Steam reads
+/// its keys in any.
+fn is_launch_options(line: &str) -> bool {
+    pair_key(line).is_some_and(|key| key.eq_ignore_ascii_case("LaunchOptions"))
 }
 
 /// The value of a `"key"  "value"` pair line.
@@ -312,7 +320,7 @@ fn find_block(lines: &[&str], path: &[&str]) -> Option<(usize, usize)> {
     for segment in path {
         let mut found = None;
         for i in search_from..search_to {
-            if block_key(lines[i]) != Some(*segment) {
+            if !block_key(lines[i]).is_some_and(|key| key.eq_ignore_ascii_case(segment)) {
                 continue;
             }
             if expect_depth.is_some_and(|d| depth(lines[i]) != d) {
@@ -360,7 +368,7 @@ pub fn launch_options(config: &Path, app_id: &str) -> Option<String> {
     let (from, to) = find_block(&lines, &path)?;
     let app_depth = depth(lines[from]);
     lines[from..to].iter().find_map(|line| {
-        (pair_key(line) == Some("LaunchOptions") && depth(line) == app_depth)
+        (is_launch_options(line) && depth(line) == app_depth)
             .then(|| unescape(pair_value(line).unwrap_or_default()))
     })
 }
@@ -485,9 +493,8 @@ pub(crate) fn write_launch_options(config: &Path, app_id: &str, value: &str) -> 
         // An empty block's first line is its own closing brace, one level
         // out from the keys that belong inside.
         let app_depth = depth(borrowed[from]) + usize::from(from == to);
-        let existing = (from..to).find(|i| {
-            pair_key(borrowed[*i]) == Some("LaunchOptions") && depth(borrowed[*i]) == app_depth
-        });
+        let existing = (from..to)
+            .find(|i| is_launch_options(borrowed[*i]) && depth(borrowed[*i]) == app_depth);
         let indent = "\t".repeat(app_depth);
         let line = format!("{indent}\"LaunchOptions\"\t\t\"{stored}\"");
         if let Some(i) = existing {
@@ -681,15 +688,33 @@ const WRAPPERS: &[&str] = &[
     "strangle",
 ];
 
-/// Find launch options that invoke a program this system does not have, or
-/// a wrapper without `%command%`.
+/// Find `user`'s launch options that invoke a program its games do not have,
+/// or a wrapper without `%command%`.
 ///
 /// A common case is `gamemoderun %command%` without Feral `GameMode`
 /// installed: Steam runs the string through a shell, the wrapper is not found,
 /// and the game does not start. Nothing in Steam's UI says why. Another is
 /// `mangohud` alone, which Steam hands to the game as an argument.
 #[must_use]
-pub fn broken_launch_options(config: &Path) -> Vec<BrokenLaunchOption> {
+pub fn broken_launch_options(user: &SteamUser) -> Vec<BrokenLaunchOption> {
+    if user.flatpak() {
+        let (mangohud, gamescope) = (flatpak_mangohud_missing(), flatpak_gamescope_missing());
+        broken_with(&user.config, |wrapper| match wrapper {
+            "mangohud" => mangohud.is_none(),
+            "gamescope" => gamescope.is_none(),
+            // What else the sandbox has cannot be told from outside it.
+            _ => true,
+        })
+    } else {
+        broken_with(&user.config, |wrapper| {
+            crate::capabilities::which(wrapper).is_some()
+        })
+    }
+}
+
+/// The broken launch options in `config`, with `installed` saying whether its
+/// games find a program.
+fn broken_with(config: &Path, installed: impl Fn(&str) -> bool) -> Vec<BrokenLaunchOption> {
     let Ok(content) = std::fs::read_to_string(config) else {
         return Vec::new();
     };
@@ -708,7 +733,7 @@ pub fn broken_launch_options(config: &Path) -> Vec<BrokenLaunchOption> {
         {
             current_app = Some(key.to_owned());
         }
-        if depth(line) != app_depth + 1 || pair_key(line) != Some("LaunchOptions") {
+        if depth(line) != app_depth + 1 || !is_launch_options(line) {
             continue;
         }
         let Some(options) = pair_value(line).map(unescape) else {
@@ -718,7 +743,7 @@ pub fn broken_launch_options(config: &Path) -> Vec<BrokenLaunchOption> {
             continue;
         }
         out.extend(
-            broken_in(&options, |w| crate::capabilities::which(w).is_some())
+            broken_in(&options, &installed)
                 .into_iter()
                 .map(|(program, why)| BrokenLaunchOption {
                     app_id: current_app.clone().unwrap_or_default(),
@@ -1122,18 +1147,37 @@ mod tests {
     }
 
     #[test]
+    fn keys_are_found_in_any_case() {
+        let text = VDF.replace("\"apps\"", "\"Apps\"").replace(
+            "\"LaunchOptions\"\t\t\"mangohud",
+            "\"launchoptions\"\t\t\"mangohud",
+        );
+        assert!(text.contains("\"Apps\"") && text.contains("\"launchoptions\""));
+        let path = write_temp("case", &text);
+        assert_eq!(
+            launch_options(&path, "381210").as_deref(),
+            Some("mangohud %command%")
+        );
+        write_launch_options(&path, "381210", "%command% -novid").unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(!after.contains("mangohud %command%"), "{after}");
+        assert_eq!(
+            launch_options(&path, "381210").as_deref(),
+            Some("%command% -novid")
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn detects_wrappers_that_are_not_installed() {
         let path = write_temp("broken", VDF);
-        let broken = broken_launch_options(&path);
-        // The gamemoderun entry is inside `cloud`, so only the app-level key
-        // is considered, and the result depends on what is installed: whatever
-        // is reported must really be missing.
-        for b in &broken {
-            assert_eq!(b.app_id, "381210");
-            if b.why == Broken::NotInstalled {
-                assert!(crate::capabilities::which(&b.program).is_none());
-            }
-        }
+        // The gamemoderun entry is inside `cloud`: only the app's own counts.
+        let broken = broken_with(&path, |_| false);
+        assert_eq!(broken.len(), 1, "{broken:?}");
+        assert_eq!(broken[0].app_id, "381210");
+        assert_eq!(broken[0].program, "mangohud");
+        assert_eq!(broken[0].why, Broken::NotInstalled);
+        assert!(broken_with(&path, |_| true).is_empty());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

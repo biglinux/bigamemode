@@ -505,7 +505,7 @@ fn scan_broken_launch_options() -> Vec<BrokenOption> {
     let home = std::path::PathBuf::from(home);
     let mut out = Vec::new();
     for user in bigame_core::steam::users(&home) {
-        for broken in bigame_core::steam::broken_launch_options(&user.config) {
+        for broken in bigame_core::steam::broken_launch_options(&user) {
             out.push(BrokenOption {
                 title: steam_app_name(&home, &broken.app_id),
                 config: user.config.clone(),

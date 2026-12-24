@@ -552,7 +552,8 @@ pub fn transform(
     wanted: &Wanted,
     defaults: &Defaults,
 ) -> Result<(String, Written)> {
-    if previous.is_empty() && wanted.is_empty() {
+    // With no text the game was removed in Heroic, and what was written with it.
+    if wanted.is_empty() && (previous.is_empty() || current.trim().is_empty()) {
         return Ok((current.to_owned(), Written::default()));
     }
     let mut root: Value = if current.trim().is_empty() {
@@ -834,6 +835,33 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_heroic_removed_is_not_written_again() {
+        let wanted = Wanted {
+            gamescope: Some(gamescope()),
+            ..Wanted::default()
+        };
+        let (_, written) = transform(
+            "",
+            "cb3bf",
+            &Written::default(),
+            &wanted,
+            &Defaults::default(),
+        )
+        .unwrap();
+        assert!(!written.is_empty());
+        let (text, left) = transform(
+            "",
+            "cb3bf",
+            &written,
+            &Wanted::default(),
+            &Defaults::default(),
+        )
+        .unwrap();
+        assert_eq!(text, "");
+        assert!(left.is_empty());
+    }
 
     /// The Outer Worlds' file as Heroic 2.22 writes it after a setting
     /// changed on the game's page: the user's own variable, and keys

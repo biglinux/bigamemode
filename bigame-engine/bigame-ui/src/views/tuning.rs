@@ -189,6 +189,10 @@ type Write<T> = fn(&T, &T) -> anyhow::Result<Option<anyhow::Error>>;
 /// Puts one control back from a configuration.
 type Resync<T> = Box<dyn Fn(&T)>;
 
+/// What follows a save, off the main thread where it writes: the next save
+/// waits for it.
+type After = std::pin::Pin<Box<dyn Future<Output = ()>>>;
+
 /// Saves one configuration for the page, off the main thread.
 ///
 /// A failed write puts the configuration and every control back to what was
@@ -209,7 +213,7 @@ struct Saver<T> {
     /// Each control, set from a configuration.
     resyncs: RefCell<Vec<Resync<T>>>,
     /// Run once the write that holds the change that asked for them is in.
-    afters: RefCell<Vec<Box<dyn FnOnce()>>>,
+    afters: RefCell<Vec<After>>,
     /// Where toasts go: the control last changed.
     anchor: RefCell<Option<gtk4::Widget>>,
     write: Write<T>,
@@ -265,16 +269,15 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
     }
 
     /// Save now, and run `after` once it is written.
-    fn save_then(self: &Rc<Self>, anchor: &impl IsA<gtk4::Widget>, after: impl FnOnce() + 'static) {
-        self.request(anchor.upcast_ref(), 0, Some(Box::new(after)));
+    fn save_then(
+        self: &Rc<Self>,
+        anchor: &impl IsA<gtk4::Widget>,
+        after: impl Future<Output = ()> + 'static,
+    ) {
+        self.request(anchor.upcast_ref(), 0, Some(Box::pin(after)));
     }
 
-    fn request(
-        self: &Rc<Self>,
-        anchor: &gtk4::Widget,
-        delay_ms: u32,
-        after: Option<Box<dyn FnOnce()>>,
-    ) {
+    fn request(self: &Rc<Self>, anchor: &gtk4::Widget, delay_ms: u32, after: Option<After>) {
         if self.reverting.get() {
             return;
         }
@@ -318,7 +321,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
                 Ok(Ok(partly)) => {
                     *me.saved.borrow_mut() = kept;
                     for after in afters {
-                        after();
+                        after.await;
                     }
                     if let Some(anchor) = &anchor {
                         if let Some(e) = partly {
@@ -544,10 +547,19 @@ fn report_steam_gamescope(
                     })
                     .await;
                     match done {
-                        Ok(Ok(results)) => report_steam_gamescope(&a, &results),
+                        Ok(Ok((results, reopened))) => {
+                            report_steam_gamescope(&a, &results);
+                            if let Err(e) = reopened {
+                                crate::widgets::toast::error(
+                                    &a,
+                                    &i18n("Steam could not be opened again"),
+                                    &error_text(&e),
+                                );
+                            }
+                        }
                         Ok(Err(e)) => crate::widgets::toast::error(
                             &a,
-                            &i18n("Steam could not be opened again"),
+                            &i18n("Steam was not closed"),
                             &error_text(&e),
                         ),
                         Err(_) => {}
@@ -659,7 +671,7 @@ fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGro
                 value.clone_into(&mut falcond.shared().borrow_mut().scx_sched);
                 mode.row.set_sensitive(!opt::inherits(value));
                 let refresh = Rc::clone(&refresh);
-                falcond.save_then(&row, move || refresh(3000));
+                falcond.save_then(&row, async move { refresh(3000) });
             });
         }
         {
@@ -669,7 +681,7 @@ fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGro
             mode.connect_changed(move |value| {
                 value.clone_into(&mut falcond.shared().borrow_mut().scx_sched_props);
                 let refresh = Rc::clone(&refresh);
-                falcond.save_then(&row, move || refresh(3000));
+                falcond.save_then(&row, async move { refresh(3000) });
             });
         }
         falcond.on_revert(move |c| {
@@ -1402,8 +1414,12 @@ fn build_frame_generation(saver: &VideoSaver, m: &Machine) -> adw::PreferencesGr
             };
             // lsfg-vk's file follows only a switch that was saved.
             let anchor = row.clone();
-            me.save_then(row, move || {
-                if let Err(e) = bigame_core::fg::sync_global_enablement(&frame_gen) {
+            me.save_then(row, async move {
+                let synced = gio::spawn_blocking(move || {
+                    bigame_core::fg::sync_global_enablement(&frame_gen)
+                })
+                .await;
+                if let Ok(Err(e)) = synced {
                     crate::widgets::toast::error(
                         &anchor,
                         &i18n("Could not update lsfg-vk's file"),

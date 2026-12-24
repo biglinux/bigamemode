@@ -3251,9 +3251,9 @@ msgstr "O Heroic está rodando um jogo: os jogos dele mantêm as configurações
 msgid "Heroic needs to be reopened"
 msgstr "O Heroic precisa ser reaberto"
 
-#: bigame-engine/bigame-ui/src/widgets/optimization.rs:838
-msgid "Heroic was not closed, or could not be opened again"
-msgstr "O Heroic não foi fechado, ou não pôde ser aberto de novo"
+#: bigame-ui/src/widgets/optimization.rs
+msgid "Heroic was not closed"
+msgstr "O Heroic não foi fechado"
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:468
 msgid "Heroic's Flatpak finds Gamescope only in Flathub's Gamescope extension for its runtime, which is not installed. Heroic would start this game without it, so nothing of Gamescope's is written for it. Install it and restart Heroic:"
@@ -6477,6 +6477,10 @@ msgstr "Busca na loja da Steam"
 msgid "Steam version"
 msgstr "Versão da Steam"
 
+#: bigame-ui/src/views/tuning.rs
+msgid "Steam was not closed"
+msgstr "A Steam não foi fechada"
+
 #: bigame-engine/bigame-core/src/health.rs:372
 msgid "Steam → Settings → Storage: move the games you play most to an SSD"
 msgstr "Steam → Configurações → Armazenamento: mova os jogos que você mais joga para um SSD"
@@ -7194,6 +7198,10 @@ msgstr "Configurações deste jogo"
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "This game's settings file is damaged, so its settings start over. The damaged file is kept as %s"
 msgstr "O arquivo de ajustes deste jogo está danificado, então os ajustes recomeçam do zero. O arquivo danificado foi guardado como %s"
+
+#: bigame-core/src/mangohud.rs
+msgid "This game's system options in Lutris were written by hand in a form Big Game Mode does not change. Nothing was written: switch MangoHud on in Lutris."
+msgstr "As opções de sistema deste jogo no Lutris foram escritas à mão, em um formato que o Big Game Mode não altera. Nada foi gravado: ligue o MangoHud no Lutris."
 
 #: bigame-engine/bigame-ui/src/views/profiles.rs
 msgid "This is the profile for %a. Rename it, and it is for %b only; keep both, and %a keeps the profile it has."
@@ -8138,6 +8146,10 @@ msgstr "Gravado nas configurações do Heroic para este jogo, com o Heroic fecha
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2412
 msgid "Written into Heroic's settings for this game: PROTON_FSR4_UPGRADE=1 (GE-Proton) and FSR4_UPGRADE=1 (Valve's Proton)"
 msgstr "Gravado nas configurações do Heroic para este jogo: PROTON_FSR4_UPGRADE=1 (GE-Proton) e FSR4_UPGRADE=1 (Proton da Valve)"
+
+#: bigame-ui/src/widgets/optimization.rs
+msgid "Written into Heroic's settings, but Heroic could not be opened again"
+msgstr "Gravado nas configurações do Heroic, mas não foi possível abrir o Heroic de novo"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:829
 msgid "Written into Heroic's settings; Heroic was opened again"
@@ -9128,10 +9140,6 @@ msgstr "nenhum arquivo é alterado"
 #: bigame-engine/bigame-core/src/gamescope.rs:152
 msgid "no graphical session for Gamescope to nest in"
 msgstr "não há sessão gráfica onde o Gamescope possa rodar aninhado"
-
-#: bigame-engine/bigame-ui/src/profile_offer.rs:69
-msgid "no home folder is set (HOME or XDG_STATE_HOME)"
-msgstr "nenhuma pasta pessoal definida (HOME ou XDG_STATE_HOME)"
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:253
 msgid "no profile yet"

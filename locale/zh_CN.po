@@ -3228,9 +3228,9 @@ msgstr "Heroic 正在运行游戏：在关闭 Heroic 并再次保存调优之前
 msgid "Heroic needs to be reopened"
 msgstr "需要重新打开 Heroic"
 
-#: bigame-engine/bigame-ui/src/widgets/optimization.rs:838
-msgid "Heroic was not closed, or could not be opened again"
-msgstr "Heroic 未关闭，或无法重新打开"
+#: bigame-ui/src/widgets/optimization.rs
+msgid "Heroic was not closed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:468
 msgid "Heroic's Flatpak finds Gamescope only in Flathub's Gamescope extension for its runtime, which is not installed. Heroic would start this game without it, so nothing of Gamescope's is written for it. Install it and restart Heroic:"
@@ -6454,6 +6454,10 @@ msgstr "Steam 商店搜索"
 msgid "Steam version"
 msgstr "Steam 版"
 
+#: bigame-ui/src/views/tuning.rs
+msgid "Steam was not closed"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:372
 msgid "Steam → Settings → Storage: move the games you play most to an SSD"
 msgstr "Steam → 设置 → 存储空间：把最常玩的游戏移到 SSD 上"
@@ -7168,6 +7172,10 @@ msgstr "此游戏的设置"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "This game's settings file is damaged, so its settings start over. The damaged file is kept as %s"
+msgstr ""
+
+#: bigame-core/src/mangohud.rs
+msgid "This game's system options in Lutris were written by hand in a form Big Game Mode does not change. Nothing was written: switch MangoHud on in Lutris."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profiles.rs
@@ -8112,6 +8120,10 @@ msgstr "写入此游戏的 Heroic 设置（需关闭 Heroic）"
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2412
 msgid "Written into Heroic's settings for this game: PROTON_FSR4_UPGRADE=1 (GE-Proton) and FSR4_UPGRADE=1 (Valve's Proton)"
 msgstr "已写入此游戏的 Heroic 设置：PROTON_FSR4_UPGRADE=1（GE-Proton）和 FSR4_UPGRADE=1（Valve 的 Proton）"
+
+#: bigame-ui/src/widgets/optimization.rs
+msgid "Written into Heroic's settings, but Heroic could not be opened again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:829
 msgid "Written into Heroic's settings; Heroic was opened again"
@@ -9101,10 +9113,6 @@ msgstr "不会更改任何文件"
 #: bigame-engine/bigame-core/src/gamescope.rs:152
 msgid "no graphical session for Gamescope to nest in"
 msgstr "没有可供 Gamescope 嵌套运行的图形会话"
-
-#: bigame-engine/bigame-ui/src/profile_offer.rs:69
-msgid "no home folder is set (HOME or XDG_STATE_HOME)"
-msgstr "未设置主文件夹（HOME 或 XDG_STATE_HOME）"
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:253
 msgid "no profile yet"
