@@ -15,8 +15,9 @@
 //! A game the Steam client starts gets its environment from its launch
 //! options, so that is where the variable goes: written with Steam closed,
 //! backed up and read back ([`crate::steam::set_launch_options`]), and only
-//! what this module recorded adding is ever removed ([`Added`]). A game Heroic starts gets it
-//! in its settings there (`crate::heroic_launch`), both names, since Heroic
+//! what this module recorded adding is ever removed ([`Added`]); for a game
+//! set up before it kept a record, that is the variable alone, wherever it
+//! is. A game Heroic starts gets it in its settings there (`crate::heroic_launch`), both names, since Heroic
 //! runs games with GE-Proton as often as with Valve's Proton: written with
 //! Heroic closed, and only what Big Game Mode wrote is ever removed. It is
 //! never applied by itself: the plan names it, Apply writes it.
@@ -147,18 +148,22 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
             .into_iter()
             .map(|u| (u.id, u.config))
             .collect();
-    let mut settings = crate::game_settings::load(process)?;
-    let (last, record) = apply_to_accounts(
+    let settings = crate::game_settings::load(process)?;
+    let last = apply_to_accounts(
         &accounts,
         on,
         settings.steam_fsr4_upgrade.as_deref(),
         &|config| crate::steam::launch_options(config, app),
         &|config, value| crate::steam::set_launch_options(config, app, value),
+        &|record| {
+            if record == settings.steam_fsr4_upgrade {
+                return Ok(());
+            }
+            let mut settings = settings.clone();
+            settings.steam_fsr4_upgrade = record;
+            crate::game_settings::save(process, &settings)
+        },
     )?;
-    if record != settings.steam_fsr4_upgrade {
-        settings.steam_fsr4_upgrade = record;
-        crate::game_settings::save(process, &settings)?;
-    }
     // The rest of the user's launch options stays out of the journal, which
     // Logs and the support report export.
     tracing::info!(target: "graphics", app, on, "FSR 4 upgrade launch option written");
@@ -175,23 +180,26 @@ impl Added {
 
 /// The launch option switched in every account it belongs in, as one
 /// change: every account's new options are worked out before any is
-/// written, and an account that cannot be written puts back the ones
-/// written before it. Returns the last account's options and what to record
-/// of what was added.
+/// written, `save` gets what to record of what was added once all are, and an
+/// account that cannot be written, or a record that cannot be saved, puts back
+/// what was written before it. Returns the last account's options.
 ///
 /// On goes to the accounts that have launch options for the game — the ones
 /// that play it — or, when none has any yet, to every account (Steam keeps
 /// nothing for a game played with its defaults, and which account plays it
 /// cannot be told). Off takes out only what `added` records, from the
-/// accounts it names; with nothing recorded (a game set up before this was
-/// kept), the variable this module writes is taken out wherever it is.
+/// accounts it names, and keeps the record of one that is not here now; with
+/// nothing recorded (a game set up before this was
+/// kept), the variable this module writes is taken out wherever it is, and
+/// a leading `%command%` stays: it may be the user's.
 fn apply_to_accounts(
     accounts: &[(String, std::path::PathBuf)],
     on: bool,
     added: Option<&[Added]>,
     read: &dyn Fn(&std::path::Path) -> Option<String>,
     write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
-) -> Result<(String, Option<Vec<Added>>)> {
+    save: &dyn Fn(Option<Vec<Added>>) -> Result<()>,
+) -> Result<String> {
     let playing: Vec<&(String, std::path::PathBuf)> =
         accounts.iter().filter(|(_, c)| read(c).is_some()).collect();
     let targets: Vec<&(String, std::path::PathBuf)> = match (on, added) {
@@ -222,26 +230,13 @@ fn apply_to_accounts(
             }
         } else {
             let command =
-                added.is_none_or(|list| list.iter().any(|a| a.names(id, config) && a.command));
+                added.is_some_and(|list| list.iter().any(|a| a.names(id, config) && a.command));
             without_upgrade(&current, command)
         };
         if wanted != current {
             changes.push((config, current, wanted.clone()));
         }
         last = wanted;
-    }
-    let mut written: Vec<(&std::path::Path, &str)> = Vec::new();
-    for (config, before, wanted) in &changes {
-        if let Err(e) = write(config, wanted) {
-            for (done, before) in written.iter().rev() {
-                if let Err(undo) = write(done, before) {
-                    tracing::warn!(target: "graphics", error = %format!("{undo:#}"),
-                        "a Steam account's launch options could not be put back");
-                }
-            }
-            return Err(e);
-        }
-        written.push((config, before));
     }
     let record = if on {
         if now_added.is_empty() {
@@ -258,9 +253,34 @@ fn apply_to_accounts(
             Some(all)
         }
     } else {
-        Some(Vec::new())
+        Some(
+            added
+                .unwrap_or_default()
+                .iter()
+                .filter(|a| !accounts.iter().any(|(id, config)| a.names(id, config)))
+                .cloned()
+                .collect(),
+        )
     };
-    Ok((last, record))
+    let mut written: Vec<(&std::path::Path, &str)> = Vec::new();
+    let done = changes
+        .iter()
+        .try_for_each(|(config, before, wanted)| {
+            write(config, wanted)?;
+            written.push((config, before));
+            Ok(())
+        })
+        .and_then(|()| save(record));
+    if let Err(e) = done {
+        for (config, before) in written.iter().rev() {
+            if let Err(undo) = write(config, before) {
+                tracing::warn!(target: "graphics", error = %format!("{undo:#}"),
+                    "a Steam account's launch options could not be put back");
+            }
+        }
+        return Err(e);
+    }
+    Ok(last)
 }
 
 /// Whether the Steam game `app_id` has the upgrade in its launch options in
@@ -369,6 +389,22 @@ mod tests {
             .collect()
     }
 
+    /// [`apply_to_accounts`] with the record it saves.
+    fn switched(
+        accounts: &[(String, std::path::PathBuf)],
+        on: bool,
+        added: Option<&[Added]>,
+        read: &dyn Fn(&std::path::Path) -> Option<String>,
+        write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
+    ) -> Result<(String, Option<Vec<Added>>)> {
+        let saved = std::cell::RefCell::new(None);
+        let last = apply_to_accounts(accounts, on, added, read, write, &|record| {
+            *saved.borrow_mut() = record;
+            Ok(())
+        })?;
+        Ok((last, saved.into_inner()))
+    }
+
     #[test]
     fn the_option_goes_only_where_the_game_is_played_and_leaves_only_from_there() {
         // Account "a" plays the game; "b" has never set anything for it.
@@ -378,7 +414,7 @@ mod tests {
             store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
             Ok(())
         };
-        let (_, record) = apply_to_accounts(&ids(&["a", "b"]), true, None, &read, &write).unwrap();
+        let (_, record) = switched(&ids(&["a", "b"]), true, None, &read, &write).unwrap();
         assert_eq!(
             store.get("a").as_deref(),
             Some("FSR4_UPGRADE=1 %command% -novid")
@@ -393,7 +429,7 @@ mod tests {
         );
         // Off: out of "a" again, as it was.
         let (_, record) =
-            apply_to_accounts(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
+            switched(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
         assert_eq!(store.get("a").as_deref(), Some("-novid"));
         assert_eq!(record, Some(Vec::new()));
 
@@ -405,12 +441,27 @@ mod tests {
             store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
             Ok(())
         };
-        let (_, record) =
-            apply_to_accounts(&ids(&["a", "b"]), true, Some(&[]), &read, &write).unwrap();
+        let (_, record) = switched(&ids(&["a", "b"]), true, Some(&[]), &read, &write).unwrap();
         assert_eq!(record.as_ref().map(Vec::len), Some(1));
-        apply_to_accounts(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
+        switched(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
         assert_eq!(store.get("a").as_deref(), Some(""));
         assert_eq!(store.get("b").as_deref(), Some("FSR4_UPGRADE=1 %command%"));
+    }
+
+    #[test]
+    fn off_without_a_record_leaves_the_command() {
+        let store = Accounts::new(&[
+            ("a", "FSR4_UPGRADE=1 %command% -x"),
+            ("b", "%command% -novid"),
+        ]);
+        let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
+        let write = |c: &std::path::Path, v: &str| {
+            store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
+            Ok(())
+        };
+        switched(&ids(&["a", "b"]), false, None, &read, &write).unwrap();
+        assert_eq!(store.get("a").as_deref(), Some("%command% -x"));
+        assert_eq!(store.get("b").as_deref(), Some("%command% -novid"));
     }
 
     #[test]
@@ -427,7 +478,7 @@ mod tests {
             ("1234".to_owned(), std::path::PathBuf::from("/native")),
             ("1234".to_owned(), std::path::PathBuf::from("/flatpak")),
         ];
-        let (_, record) = apply_to_accounts(&accounts, true, None, &read, &write).unwrap();
+        let (_, record) = switched(&accounts, true, None, &read, &write).unwrap();
         assert_eq!(
             record,
             Some(vec![Added {
@@ -435,7 +486,7 @@ mod tests {
                 command: true
             }])
         );
-        apply_to_accounts(&accounts, false, record.as_deref(), &read, &write).unwrap();
+        switched(&accounts, false, record.as_deref(), &read, &write).unwrap();
         assert_eq!(store.get("/native").as_deref(), Some("-x"));
         assert_eq!(
             store.get("/flatpak").as_deref(),
@@ -453,7 +504,7 @@ mod tests {
             account: "1234".into(),
             command: false,
         }];
-        apply_to_accounts(&accounts, false, Some(&old), &read, &write).unwrap();
+        switched(&accounts, false, Some(&old), &read, &write).unwrap();
         assert_eq!(store.get("/native").as_deref(), Some("%command% -x"));
         assert_eq!(store.get("/flatpak").as_deref(), Some("%command%"));
     }
@@ -470,8 +521,39 @@ mod tests {
             store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
             Ok(())
         };
-        assert!(apply_to_accounts(&ids(&["a", "b"]), true, None, &read, &write).is_err());
+        assert!(switched(&ids(&["a", "b"]), true, None, &read, &write).is_err());
         assert_eq!(store.get("a").as_deref(), Some("-x"), "put back");
         assert_eq!(store.get("b").as_deref(), Some("-y"));
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_saved_changes_no_account() {
+        let store = Accounts::new(&[("a", "-x")]);
+        let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
+        let write = |c: &std::path::Path, v: &str| {
+            store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
+            Ok(())
+        };
+        let full = |_: Option<Vec<Added>>| anyhow::bail!("disk full");
+        assert!(apply_to_accounts(&ids(&["a"]), true, None, &read, &write, &full).is_err());
+        assert_eq!(store.get("a").as_deref(), Some("-x"));
+    }
+
+    #[test]
+    fn off_keeps_the_record_of_an_account_not_here_now() {
+        let store = Accounts::new(&[("a", "FSR4_UPGRADE=1 %command%")]);
+        let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
+        let write = |c: &std::path::Path, v: &str| {
+            store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
+            Ok(())
+        };
+        let added = |account: &str| Added {
+            account: account.into(),
+            command: true,
+        };
+        let both = [added("a"), added("b")];
+        let (_, record) = switched(&ids(&["a"]), false, Some(&both), &read, &write).unwrap();
+        assert_eq!(store.get("a").as_deref(), Some(""));
+        assert_eq!(record, Some(vec![added("b")]));
     }
 }

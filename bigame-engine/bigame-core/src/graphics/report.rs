@@ -372,6 +372,8 @@ pub struct Report {
     pub installed: Option<Manifest>,
     /// The folder scan stopped at its limit.
     pub scan_truncated: bool,
+    /// A folder the scan could not list ([`GameScan::unreadable`]).
+    pub scan_unreadable: Option<PathBuf>,
     /// The game's entry in the game list, if it has one.
     pub listed: Option<super::gamedb::Entry>,
     /// The Proton prefix, for a Steam game that has one.
@@ -924,6 +926,7 @@ pub fn build(
         installed,
         listed: None,
         scan_truncated: scan.truncated,
+        scan_unreadable: scan.unreadable.clone(),
         proton,
         components: scan.components.clone(),
     }
@@ -1186,6 +1189,7 @@ mod tests {
             render_gpu: None,
             installed: None,
             scan_truncated: false,
+            scan_unreadable: None,
             listed: None,
             proton: None,
             components: vec![],
