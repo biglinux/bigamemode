@@ -1,8 +1,9 @@
 //! Results written by games' own built-in benchmarks.
 //!
-//! Some games record every frame of their benchmark to disk, which is better evidence than anything an overlay can capture: the
-//! timing is taken by the engine, the pass covers exactly the benchmark and
-//! nothing else, and no layer is injected into the game to get it.
+//! Some games record every frame of their benchmark to disk, which is better
+//! evidence than anything an overlay can capture: the timing is taken by the
+//! engine, the pass covers exactly the benchmark and nothing else, and no
+//! layer is injected into the game to get it.
 //!
 //! Two formats cover them:
 //!
