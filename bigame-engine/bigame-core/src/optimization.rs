@@ -23,7 +23,7 @@ use crate::config::FalcondConfig;
 use crate::graphics::config::AiGraphicsConfig;
 use crate::graphics::rules::{self, Tech, Verdict};
 use crate::models::{FrameGenBackend, UpscalingSettings};
-use crate::profiles::{Agreed, GameProfile, ProfileFile};
+use crate::profiles::{Agreed, Deleted, GameProfile, ProfileFile};
 use crate::text::N_;
 use crate::video_config::VideoConfig;
 
@@ -449,9 +449,9 @@ pub struct GameOptimization {
     read_for: String,
     /// The last save left a part kept outside the profile's file unwritten.
     is_partly_saved: bool,
-    /// The process the profile was for before a save renamed it, while parts
-    /// kept outside its file are still that one's.
-    left_behind: Option<String>,
+    /// The processes the profile was for before saves renamed it, while parts
+    /// kept outside its file are still theirs, the oldest first.
+    left_behind: Vec<String>,
 }
 
 /// A profile's file, and the process it was for when it was read.
@@ -471,8 +471,9 @@ pub struct SaveReport {
     pub process: String,
     /// The files this profile was read from, or replaces, that are still there.
     pub old_files: Vec<anyhow::Error>,
-    /// What taking a renamed profile's old process out of its launchers did.
-    pub old_launchers: Option<crate::profiles::Deleted>,
+    /// What taking a renamed profile's old processes out of their launchers
+    /// did.
+    pub old_launchers: Vec<Deleted>,
     /// Where the game's settings file is now, when it was damaged and was
     /// set aside.
     pub settings_set_aside: Option<PathBuf>,
@@ -618,10 +619,12 @@ impl GameOptimization {
     /// from as it is.
     pub fn keep_original(&mut self) {
         self.opened = None;
+        self.left_behind.clear();
     }
 
     /// Whether the last save left a part unwritten, which saving again tries
-    /// once more: the launch settings, lsfg-vk's entry or `MangoHud`.
+    /// once more: the launch settings, lsfg-vk's entry, `MangoHud` or what is
+    /// still in the launchers of the process the profile was for.
     #[must_use]
     pub fn is_partly_saved(&self) -> bool {
         self.is_partly_saved
@@ -640,6 +643,26 @@ impl GameOptimization {
         } else {
             self.frame_generation
         };
+    }
+
+    /// Take what the game has already of the parts kept elsewhere, for a
+    /// profile that began with no process: what the person left as the blank
+    /// page had it stays as the game has it.
+    fn keep_what_the_game_has(&mut self) {
+        let has = Self::new(&self.profile.name);
+        crate::profiles::keep_proton_protections(&mut self.profile);
+        self.launch = self.launch.or(has.launch);
+        self.saved_launch = has.saved_launch;
+        if self.mangohud == crate::mangohud::Mode::default() {
+            self.mangohud = has.mangohud;
+        }
+        self.saved_mangohud = has.saved_mangohud;
+        if self.frame_generation == FrameGeneration::default() {
+            self.frame_generation = has.frame_generation;
+        }
+        self.saved_frame_generation = has.saved_frame_generation;
+        self.read_for = has.read_for;
+        self.sync_copy();
     }
 
     /// A profile's `[gamescope]` table, from an older version, becomes the
@@ -671,7 +694,7 @@ impl GameOptimization {
             saved_mangohud: crate::mangohud::Mode::Off,
             saved_frame_generation: FrameGeneration::default(),
             is_partly_saved: false,
-            left_behind: None,
+            left_behind: Vec::new(),
         };
         me.sync_copy();
         me
@@ -759,42 +782,50 @@ impl GameOptimization {
             self.profile.name = key;
         }
         let name = self.profile.name.clone();
+        if self.read_for.is_empty() {
+            self.keep_what_the_game_has();
+        }
         let mut report = SaveReport {
             process: name.clone(),
             falcond_missing: !falcond,
             ..SaveReport::default()
         };
         let moved_from = self.save_file(&name, agreed, &mut report)?;
-        let left_behind = moved_from.or_else(|| self.left_behind.take());
-        if agreed.replace || (self.read_for != name && !self.read_for.is_empty()) {
+        self.left_behind.extend(moved_from);
+        self.left_behind.retain(|old| *old != name);
+        if agreed.replace || self.read_for != name {
             self.read_saved_again(agreed.replace);
         }
         self.read_for.clone_from(&name);
         report.frame_generation = self.save_frame_generation().err();
-        if let Some(old) = &left_behind
-            && report.frame_generation.is_none()
-        {
-            crate::profiles::forget_frame_generation(old);
+        if report.frame_generation.is_none() {
+            for old in &self.left_behind {
+                crate::profiles::forget_frame_generation(old);
+            }
         }
-        let carried = left_behind
-            .as_deref()
-            .map(|old| crate::game_settings::load(old).unwrap_or_default());
+        let carried: Vec<_> = self
+            .left_behind
+            .iter()
+            .map(|old| crate::game_settings::load(old).unwrap_or_default())
+            .collect();
         match save_settings(
             &crate::game_settings::dir(),
             &name,
             (self.saved_launch != Some(self.launch)).then_some(self.launch),
             ai,
-            carried.as_ref(),
+            &carried,
         ) {
             Ok(aside) => {
                 report.settings_set_aside = aside;
                 self.saved_launch = Some(self.launch);
                 // Before the new one's launch options are written: the two can
                 // be the same game in Steam or Heroic.
-                report.old_launchers = left_behind
-                    .as_deref()
-                    .zip(carried)
-                    .map(|(old, had)| move_in_launchers(old, &had, &name));
+                report.old_launchers = self
+                    .left_behind
+                    .iter()
+                    .zip(&carried)
+                    .map(|(old, had)| move_in_launchers(old, had, &name))
+                    .collect();
             }
             Err(e) => report.launch = Some(e),
         }
@@ -815,9 +846,13 @@ impl GameOptimization {
             }
             report.mangohud = Some(applied);
         }
-        self.left_behind =
-            left_behind.filter(|_| report.launch.is_some() || report.frame_generation.is_some());
+        if report.launch.is_none() && report.frame_generation.is_none() {
+            let mut moved = report.old_launchers.iter().map(Deleted::complete);
+            self.left_behind
+                .retain(|_| !moved.next().is_some_and(|is_out| is_out));
+        }
         self.is_partly_saved = report.launch.is_some()
+            || !self.left_behind.is_empty()
             || self.frame_generation_changed()
             || self.mangohud != self.saved_mangohud;
         Ok(report)
@@ -889,17 +924,20 @@ impl GameOptimization {
 /// Take what Big Game Mode wrote for the process `old`, which `had` those
 /// settings, out of its launchers. The game known as `name` now keeps the FSR 4
 /// upgrade in its Steam launch options.
-fn move_in_launchers(
-    old: &str,
-    had: &crate::game_settings::GameSettings,
-    name: &str,
-) -> crate::profiles::Deleted {
+fn move_in_launchers(old: &str, had: &crate::game_settings::GameSettings, name: &str) -> Deleted {
+    use crate::graphics::fsr4_upgrade;
+
     let mut out = crate::profiles::remove_from_launchers(old);
     let had_fsr4 = had.steam_fsr4_upgrade.as_ref();
     if had_fsr4.is_some_and(|added| !added.is_empty()) {
+        // That record names no app: with no game known as `old`, it is the
+        // renamed one's.
+        let is_left = out.fsr4.is_empty();
         for app in crate::steam_gamescope::steam_apps(name) {
-            let applied = crate::graphics::fsr4_upgrade::apply(name, Some(&app), true);
-            out.fsr4.push(applied);
+            if is_left {
+                out.fsr4.push(fsr4_upgrade::apply(old, Some(&app), false));
+            }
+            out.fsr4.push(fsr4_upgrade::apply(name, Some(&app), true));
         }
     }
     out
@@ -933,20 +971,21 @@ fn launchers_spelling<'a>(name: &str, processes: impl Iterator<Item = &'a str>) 
 /// `folder`, keeping everything else there. A damaged file is set aside first
 /// ([`crate::game_settings::change_or_start_over`]), and where is returned.
 ///
-/// `carried` are the settings of the process the profile was for until now:
-/// the game keeps the AI Graphics choices and the FSR 4 upgrade it had there.
+/// `carried` are the settings of the processes the profile was for until now,
+/// the oldest first: the game keeps the last AI Graphics choices and the FSR 4
+/// upgrade it had there.
 fn save_settings(
     folder: &Path,
     name: &str,
     launch: Option<crate::game_launch::GameLaunch>,
     ai: Option<AiGraphicsConfig>,
-    carried: Option<&crate::game_settings::GameSettings>,
+    carried: &[crate::game_settings::GameSettings],
 ) -> Result<Option<PathBuf>> {
     crate::game_settings::change_or_start_over(folder, name, |settings| {
         if let Some(launch) = launch {
             settings.launch = launch;
         }
-        if let Some(had) = carried {
+        for had in carried.iter().rev() {
             if settings.ai_graphics == AiGraphicsConfig::default() {
                 settings.ai_graphics = had.ai_graphics.clone();
             }
@@ -986,10 +1025,7 @@ pub fn refresh_steam_gamescope() -> Vec<(String, anyhow::Result<crate::steam_gam
         let Ok(settings) = crate::game_settings::load(&name) else {
             continue;
         };
-        let written = settings.steam_gamescope.is_some()
-            || settings.steam_env.is_some()
-            || settings.steam_wine_fsr_off;
-        if !written {
+        if !settings.has_launch_options() {
             if settings.launch.is_empty() && !uncapped_for_frame_generation(&name) {
                 continue;
             }
@@ -1645,16 +1681,16 @@ mod tests {
         let mangohud = read().mangohud;
         assert_ne!(mangohud, crate::mangohud::Mode::Off);
         assert!(
-            save_settings(d, "a", Some(launch), None, None)
+            save_settings(d, "a", Some(launch), None, &[])
                 .unwrap()
                 .is_none()
         );
         assert_eq!((read().launch, read().mangohud), (launch, mangohud));
         // Unchanged on the page: what another page wrote since stays.
-        save_settings(d, "a", None, None, None).unwrap();
+        save_settings(d, "a", None, None, &[]).unwrap();
         assert_eq!(read().launch, launch);
         std::fs::write(d.join("a.toml"), "damaged").unwrap();
-        let aside = save_settings(d, "a", None, None, None).unwrap().unwrap();
+        let aside = save_settings(d, "a", None, None, &[]).unwrap().unwrap();
         assert_eq!(std::fs::read_to_string(aside).unwrap(), "damaged");
     }
 
@@ -1681,7 +1717,15 @@ mod tests {
             heroic_fsr4_upgrade: true,
             ..crate::game_settings::GameSettings::default()
         };
-        save_settings(d, "new.exe", None, None, Some(&had)).unwrap();
+        // Of two names it went through, the last one's choices.
+        let first = crate::game_settings::GameSettings {
+            ai_graphics: AiGraphicsConfig {
+                skipped_update: Some("0.8".into()),
+                ..AiGraphicsConfig::default()
+            },
+            ..crate::game_settings::GameSettings::default()
+        };
+        save_settings(d, "new.exe", None, None, &[first, had.clone()]).unwrap();
         let read = crate::game_settings::load_from(d, "new.exe").unwrap();
         assert_eq!(read.ai_graphics, had.ai_graphics);
         assert!(read.heroic_fsr4_upgrade);
@@ -1690,10 +1734,172 @@ mod tests {
             skipped_update: Some("1.0".into()),
             ..AiGraphicsConfig::default()
         };
-        save_settings(d, "own.exe", None, Some(own.clone()), None).unwrap();
-        save_settings(d, "own.exe", None, None, Some(&had)).unwrap();
+        save_settings(d, "own.exe", None, Some(own.clone()), &[]).unwrap();
+        save_settings(d, "own.exe", None, None, &[had]).unwrap();
         let read = crate::game_settings::load_from(d, "own.exe").unwrap();
         assert_eq!(read.ai_graphics, own);
+    }
+
+    /// Runs `body` in a run of this test alone, with a home of its own where
+    /// Steam has the game 7, its program `New.exe`, with `options`, and no
+    /// falcond. Not while a Steam runs: nothing is written then.
+    fn with_a_steam_game(test: &str, options: &str, body: impl FnOnce(&Path)) {
+        if crate::steam::is_running() {
+            return;
+        }
+        if std::env::var_os("BIGAME_TEST_HOME").is_some() {
+            return body(&crate::paths::home_dir());
+        }
+        let home = tempfile::tempdir().unwrap();
+        let steam = home.path().join(".local/share/Steam");
+        let write = |file: &str, bytes: &[u8]| {
+            let file = steam.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        };
+        write(
+            "steamapps/appmanifest_7.acf",
+            br#""AppState" { "appid" "7" "name" "Game" "StateFlags" "4" "installdir" "Game" }"#,
+        );
+        write("steamapps/common/Game/New.exe", &vec![0; 4 << 20]);
+        write(
+            "userdata/5/config/localconfig.vdf",
+            format!(
+                "\"UserLocalConfigStore\"\n{{\n\t\"Software\"\n\t{{\n\t\t\"Valve\"\n\t\t{{\n\t\t\t\"Steam\"\n\t\t\t{{\n\t\t\t\t\"apps\"\n\t\t\t\t{{\n\t\t\t\t\t\"7\"\n\t\t\t\t\t{{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"{options}\"\n\t\t\t\t\t}}\n\t\t\t\t}}\n\t\t\t}}\n\t\t}}\n\t}}\n}}\n"
+            )
+            .as_bytes(),
+        );
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("optimization::tests::{test}")])
+            .env_clear()
+            .env("BIGAME_TEST_HOME", "1")
+            .env("HOME", home.path())
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stdout)
+        );
+    }
+
+    fn options_of_the_game(home: &Path) -> String {
+        let user = &crate::steam::users(home)[0];
+        crate::steam::launch_options(&user.config, "7").unwrap_or_default()
+    }
+
+    /// What an older run wrote for the game when its program was `Old.exe`.
+    fn write_as_old_exe(home: &Path) {
+        let account = crate::steam::users(home)[0].config.display().to_string();
+        let state = home.join(".local/state/bigame-mode");
+        let record = |file: &str, word: &str| {
+            let file = state.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let text = format!("[\"Old.exe\".\"{account}\"]\n7 = \"{word}\"\n");
+            std::fs::write(file, text).unwrap();
+        };
+        record("steam/env-added.toml", "DXVK_FRAME_RATE=60");
+        record("mangohud/steam-added.toml", "MANGOHUD=1");
+        crate::game_settings::change("Old.exe", |settings| {
+            settings.mangohud = crate::mangohud::Mode::On;
+            settings.launch.frame_limit = 60;
+            settings.steam_env = Some("DXVK_FRAME_RATE=60".into());
+            settings.steam_gamescope = Some("gamescope -f --".into());
+            settings.steam_fsr4_upgrade = Some(vec![crate::graphics::fsr4_upgrade::Added {
+                account,
+                command: false,
+            }]);
+        })
+        .unwrap();
+    }
+
+    const WRITTEN_AS_OLD: &str =
+        "MANGOHUD=1 DXVK_FRAME_RATE=60 FSR4_UPGRADE=1 MINE=1 gamescope -f -- %command% -skip";
+
+    #[test]
+    fn a_renamed_programs_options_come_out() {
+        with_a_steam_game(
+            "a_renamed_programs_options_come_out",
+            WRITTEN_AS_OLD,
+            |home| {
+                write_as_old_exe(home);
+                let had = crate::game_settings::load("Old.exe").unwrap();
+                let moved = move_in_launchers("Old.exe", &had, "New.exe");
+                assert!(moved.complete(), "{moved:?}");
+                assert_eq!(
+                    options_of_the_game(home),
+                    "FSR4_UPGRADE=1 MINE=1 %command% -skip"
+                );
+                let new = crate::game_settings::load("New.exe").unwrap();
+                assert!(new.steam_fsr4_upgrade.is_some_and(|added| added.len() == 1));
+            },
+        );
+    }
+
+    #[test]
+    fn another_profiles_options_stay() {
+        with_a_steam_game("another_profiles_options_stay", WRITTEN_AS_OLD, |home| {
+            write_as_old_exe(home);
+            crate::game_settings::change("New.exe", |settings| {
+                settings.steam_env = Some("DXVK_FRAME_RATE=60".into());
+            })
+            .unwrap();
+            crate::profiles::remove_from_launchers("Old.exe");
+            assert_eq!(options_of_the_game(home), WRITTEN_AS_OLD);
+        });
+    }
+
+    #[test]
+    fn names_left_behind_are_tried_again() {
+        with_a_steam_game(
+            "names_left_behind_are_tried_again",
+            WRITTEN_AS_OLD,
+            |home| {
+                write_as_old_exe(home);
+                crate::game_settings::change("Older.exe", |s| s.heroic_fsr4_upgrade = true)
+                    .unwrap();
+                let mut game = GameOptimization::new("New.exe");
+                game.left_behind = vec!["Older.exe".into(), "Old.exe".into(), "New.exe".into()];
+                let report = game.save(Agreed::default()).unwrap();
+                assert_eq!(report.old_launchers.len(), 2);
+                assert!(game.left_behind.is_empty() && !game.is_partly_saved());
+                let new = crate::game_settings::load("New.exe").unwrap();
+                assert!(new.heroic_fsr4_upgrade);
+                assert_eq!(
+                    options_of_the_game(home),
+                    "FSR4_UPGRADE=1 MINE=1 %command% -skip"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_typed_name_keeps_what_its_game_has() {
+        with_a_steam_game("a_typed_name_keeps_what_its_game_has", "", |_| {
+            crate::game_settings::change("New.exe", |settings| {
+                settings.mangohud = crate::mangohud::Mode::On;
+                settings.launch.frame_limit = 60;
+                settings.launch.vkbasalt = Some(false);
+            })
+            .unwrap();
+            let mut game = GameOptimization::new("");
+            game.profile.name = "new.exe".into();
+            game.launch.vkbasalt = Some(true);
+            game.save(Agreed::default()).unwrap();
+            assert_eq!(game.profile.name, "New.exe");
+            for key in crate::profiles::PROTON_PROTECTIONS {
+                assert_eq!(
+                    game.profile.extra.get(key).map(String::as_str),
+                    Some("true")
+                );
+            }
+            let kept = crate::game_settings::load("New.exe").unwrap();
+            assert_eq!(kept.mangohud, crate::mangohud::Mode::On);
+            assert_eq!(game.mangohud, crate::mangohud::Mode::On);
+            assert_eq!(kept.launch.frame_limit, 60);
+            assert_eq!(kept.launch.vkbasalt, Some(true), "the person's own choice");
+        });
     }
 
     #[test]
@@ -1708,8 +1914,10 @@ mod tests {
         assert!(g.renamed_from().is_none());
         g.profile.name = "other.exe".into();
         assert_eq!(g.renamed_from(), Some("Game.exe"));
+        g.left_behind = vec!["Older.exe".into()];
         g.keep_original();
         assert!(g.renamed_from().is_none() && g.stem().is_none());
+        assert!(g.left_behind.is_empty(), "they are the other profile's");
         // One falcond ships stays as it is: the save makes the user's own.
         g.opened = Some(Opened {
             file: file("Game.exe"),

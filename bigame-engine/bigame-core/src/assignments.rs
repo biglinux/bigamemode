@@ -1,8 +1,6 @@
-//! The `key = value` lines of falcond's files.
-//!
-//! [`strict`] is what the privileged helper takes and writes: text falcond
-//! reads in one way only. [`loose`] reads a file that is there already,
-//! whoever wrote it.
+//! The `key = value` lines the privileged helper takes and writes in falcond's
+//! files: text falcond reads in one way only. A file that is there already,
+//! whoever wrote it, is read by [`crate::config::profile_settings`].
 
 /// Largest accepted configuration or profile payload (64 KiB).
 ///
@@ -44,15 +42,20 @@ fn assignment(line: &str) -> Result<Option<(&str, &str)>, String> {
     let ok = if let Some(inner) = value.strip_prefix('"') {
         inner.strip_suffix('"').is_some_and(plain)
     } else {
-        !value.is_empty()
-            && value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '+' | '-'))
+        is_bare_word(value)
     };
     if !ok {
         return Err(bad());
     }
     Ok(Some((key, value)))
+}
+
+/// Whether `value` can be given without quotes.
+pub(crate) fn is_bare_word(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '+' | '-'))
 }
 
 /// Settings falcond reads as a boolean.
@@ -138,37 +141,9 @@ pub fn kept_lines<'a>(name: &str, replaced: &'a str) -> Vec<(&'a str, &'a str)> 
         .unwrap_or_default()
 }
 
-/// Every line of `content` with a `=`, as its key and its value as written,
-/// without comments. A key given twice comes twice: falcond uses the last.
-pub fn loose(content: &str) -> impl Iterator<Item = (&str, &str)> {
-    content.lines().filter_map(|line| {
-        let (key, value) = without_comment(line).split_once('=')?;
-        Some((key.trim(), value.trim()))
-    })
-}
-
-fn without_comment(line: &str) -> &str {
-    let mut is_quoted = false;
-    let comment = line.find(|c| {
-        is_quoted ^= c == '"';
-        c == '#' && !is_quoted
-    });
-    &line[..comment.unwrap_or(line.len())]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_comment_ends_a_value_only_outside_quotes() {
-        let text =
-            "# name = \"no\"\nname = \"C# Game\" # note\nperformance_mode = true # on\n\nword\n";
-        assert_eq!(
-            loose(text).collect::<Vec<_>>(),
-            [("name", "\"C# Game\""), ("performance_mode", "true")]
-        );
-    }
 
     #[test]
     fn an_oversized_or_binary_text_is_refused() {

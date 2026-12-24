@@ -139,6 +139,19 @@ pub fn sync_turned_off() -> Vec<(String, Result<Applied>)> {
         .collect()
 }
 
+/// The Steam apps whose launch options hold a word recorded as added for
+/// `process`.
+///
+/// # Errors
+/// Returns an error when the record cannot be read.
+pub(crate) fn recorded_apps(process: &str) -> Result<std::collections::BTreeSet<String>> {
+    let records: SteamRecords = read_record(&added_path())?;
+    Ok(match records.get(process) {
+        Some(SteamRecord::Accounts(by)) => crate::steam_gamescope::app_ids(by).collect(),
+        Some(SteamRecord::Game(_)) | None => std::collections::BTreeSet::new(),
+    })
+}
+
 /// The word in a Steam game's launch options that shows `MangoHud`. Without
 /// `%command%` they are the game's arguments, and show nothing.
 #[must_use]
@@ -310,18 +323,18 @@ pub(crate) fn take_out(process: &str, saved: Mode) -> Result<Applied> {
 }
 
 fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
-    let games: Vec<crate::games::DetectedGame> = crate::games::detect_all()
+    let launcher = crate::games::detect_all()
         .into_iter()
         .filter(|g| g.profile_key() == process)
-        .collect();
-    if let Some(launcher) = games.iter().find_map(|g| g.launcher.clone()) {
+        .find_map(|g| g.launcher);
+    if let Some(launcher) = launcher {
         return apply_to_launcher(process, &launcher, saved, mode);
     }
-    let apps: Vec<String> = games
-        .into_iter()
-        .filter(|g| g.source == crate::games::Source::Steam)
-        .filter_map(|g| g.app_id)
-        .collect();
+    let apps = if mode == Mode::Off {
+        crate::steam_gamescope::written_apps(process)?
+    } else {
+        crate::steam_gamescope::steam_apps(process)
+    };
     // A Steam game whose launch options cannot be written now keeps its old
     // setting too: a saved choice that is not in effect would be a lie.
     if !apps.is_empty() && crate::steam::is_running() {

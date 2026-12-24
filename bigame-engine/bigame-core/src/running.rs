@@ -1663,7 +1663,7 @@ pub struct ProfileMatch {
 /// The `name = "…"` field of a falcond profile.
 #[must_use]
 pub fn profile_name_field(content: &str) -> Option<String> {
-    crate::assignments::loose(content)
+    crate::config::profile_settings(content)
         .filter(|(key, _)| *key == "name")
         .last()
         .map(|(_, value)| value.trim_matches('"').to_owned())
