@@ -199,10 +199,11 @@ impl Target {
 
 /// The key of `target`'s record under `state`: [`Target::key`], or, for a
 /// game with no Steam id, the key it was recorded under before it was moved.
-/// That key holds a hash of the old folder. The record is the game's when its
-/// folder is this one, or when that folder is gone, it names the same process
-/// and title, and this folder holds a file that was placed; of two such
-/// records neither is taken.
+/// That key holds the process name, which can be that of an Unreal bootstrap
+/// or of the game it starts, and a hash of the old folder. The record is the
+/// game's when it names either and its folder is this one, or when that folder
+/// is gone, it has the same title, and this folder holds a file that was
+/// placed; of two such records neither is taken.
 #[must_use]
 pub fn record_key(state: &Path, target: &Target) -> String {
     let key = target.key();
@@ -218,24 +219,26 @@ pub fn record_key(state: &Path, target: &Target) -> String {
         let Ok(Some(m)) = manifest::Manifest::load(state, &other) else {
             continue;
         };
-        if !m
-            .process
-            .as_deref()
-            .is_some_and(|p| p.eq_ignore_ascii_case(&target.process))
-        {
+        let root = &target.install_root;
+        let same_game = || {
+            m.process.as_deref().is_some_and(|p| {
+                goes_by(root, p, &target.process) || goes_by(root, &target.process, p)
+            })
+        };
+        if m.is_for(root) {
+            if same_game() {
+                return other;
+            }
             continue;
-        }
-        if m.is_for(&target.install_root) {
-            return other;
         }
         let same_title = m.title.as_ref().is_none_or(|t| *t == target.name);
         if same_title
-            && followed(&m, &target.install_root).is_some_and(|m| {
-                m.entries.is_empty()
-                    || transaction::verify(&m)
-                        .iter()
-                        .any(|(_, s)| *s == transaction::FileState::Intact)
+            && followed(&m, root).is_some_and(|m| {
+                transaction::verify(&m)
+                    .iter()
+                    .any(|(_, s)| *s == transaction::FileState::Intact)
             })
+            && same_game()
         {
             moved.push(other);
         }
@@ -624,8 +627,9 @@ pub fn analyze(target: &Target, cfg: &config::AiGraphicsConfig) -> Analysis {
     let plan = plan::plan(&report, cfg, &context);
     let status =
         unusable.unwrap_or_else(|| status_of(installed.as_ref(), running.as_ref(), &scanned));
-    let maps = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok();
-    let live_maps = running.as_ref().and_then(|g| maps(g.pid));
+    let live_maps = running
+        .as_ref()
+        .and_then(|g| std::fs::read_to_string(format!("/proc/{}/maps", g.pid)).ok());
     let mut native = runtime::native_runtime(live_maps.as_deref());
     native.fsr4_upgrade_env = running
         .as_ref()
@@ -636,7 +640,7 @@ pub fn analyze(target: &Target, cfg: &config::AiGraphicsConfig) -> Analysis {
     let live = running
         .as_ref()
         .and_then(|g| runtime::process_age(g.pid).map(|age| (g.pid, exe_dir.as_path(), age)));
-    let neural = external::status(&report, live, &maps, &external::fresh_log);
+    let neural = external::status(&report, live, &runtime::has_mapped, &external::fresh_log);
     tracing::info!(target: "graphics", game = %target.process, backend = plan.backend.id(),
         standing = ?plan.standing, summary = %plan.summary,
         frame_generation = ?plan.frame_generation, "graphics plan generated");
@@ -721,7 +725,7 @@ fn status_of(
     runtime::status(
         installed,
         live.map(|(pid, age)| (pid, exe_dir.as_path(), age)),
-        &|pid| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok(),
+        &runtime::has_mapped,
         &runtime::fresh_log,
     )
 }
@@ -763,7 +767,7 @@ fn status_in(state: &Path, target: &Target, pid: impl FnOnce() -> Option<u32>) -
     runtime::status(
         Some(&installed),
         live.map(|(pid, age)| (pid, exe_dir.as_path(), age)),
-        &|pid| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok(),
+        &runtime::has_mapped,
         &runtime::fresh_log,
     )
 }
@@ -790,8 +794,8 @@ fn status_running_in(
 /// The running game as its record knows it. A Steam game is found by its id;
 /// any other by the name it was recorded under, since its identity has no
 /// folder, and in the folder `library` gives when the recorded one is gone.
-/// With two games of one name, it is the one whose files the process has
-/// mapped, or none.
+/// Many games run as `Game.exe`, so it is the recorded one only when the
+/// process has a file of its folder mapped.
 fn recorded_target(
     state: &Path,
     game: &crate::running::GameIdentity,
@@ -805,7 +809,7 @@ fn recorded_target(
             install_root: root.clone(),
         });
     }
-    let mut found: Vec<Target> = installed_in(state)
+    let found: Vec<Target> = installed_in(state)
         .into_iter()
         .filter(|t| t.app_id.is_none())
         .filter_map(|t| {
@@ -816,15 +820,8 @@ fn recorded_target(
             }
         })
         .filter(|t| goes_by(&t.install_root, &t.process, &game.process_name))
+        .filter(|t| runtime::has_mapped(game.pid, &t.install_root))
         .collect();
-    if found.len() > 1 {
-        let maps = std::fs::read_to_string(format!("/proc/{}/maps", game.pid)).ok()?;
-        let mapped = runtime::mapped_paths(&maps);
-        found.retain(|t| {
-            std::fs::canonicalize(&t.install_root)
-                .is_ok_and(|root| mapped.iter().any(|m| m.starts_with(&root)))
-        });
-    }
     <[Target; 1]>::try_from(found).ok().map(|[only]| only)
 }
 
@@ -894,7 +891,6 @@ pub fn is_running(target: &Target) -> bool {
 /// and under Wine every one has its `.exe` in its command line. Reading the
 /// maps of every process would take a second with a browser open.
 fn mapping_process(proc: &Path, root: &Path) -> Option<u32> {
-    let root = std::fs::canonicalize(root).ok()?;
     let me = std::process::id();
     std::fs::read_dir(proc).ok()?.flatten().find_map(|p| {
         let pid: u32 = p.file_name().to_str()?.parse().ok()?;
@@ -903,11 +899,7 @@ fn mapping_process(proc: &Path, root: &Path) -> Option<u32> {
         }
         let cmdline = std::fs::read(p.path().join("cmdline")).ok()?;
         memchr::memmem::find(&cmdline.to_ascii_lowercase(), b".exe")?;
-        let maps = std::fs::read_to_string(p.path().join("maps")).ok()?;
-        runtime::mapped_paths(&maps)
-            .iter()
-            .any(|m| m.starts_with(&root))
-            .then_some(pid)
+        runtime::process_has_mapped(&p.path(), root).then_some(pid)
     })
 }
 
@@ -2386,9 +2378,21 @@ mod tests {
         }
         s.install(&game).unwrap();
         assert!(bin.join("dxgi.dll").is_file());
+        // The launcher's record of it can name either.
+        let by_the_other = Target {
+            process: "Proj-Win64-Shipping.exe".into(),
+            ..game.clone()
+        };
+        assert_eq!(record_key(&s.state, &by_the_other), game.key());
+        // A game of that name with no file of this one's is another game.
+        assert_eq!(
+            status_running_in(&s.state, &identity("Game.exe"), &nowhere),
+            None
+        );
+        map_here(&bin.join("Proj-Win64-Shipping.exe"));
         let settings = s.state.with_file_name("settings");
         for name in ["Game.exe", "proj-win64-shipping.exe"] {
-            // This process has not mapped it.
+            // This process has not mapped OptiScaler's file.
             assert!(
                 matches!(
                     status_running_in(&s.state, &identity(name), &nowhere),
@@ -2623,7 +2627,7 @@ mod tests {
         let left = manifest::Manifest::load(&s.state, &key).unwrap().unwrap();
         assert!(left.settings_only(), "the setting keeps its record");
         assert_eq!(
-            runtime::status(Some(&left), None, &|_| None, &|_, _| None),
+            runtime::status(Some(&left), None, &|_, _| false, &|_, _| None),
             runtime::Status::SettingsLeft
         );
         // The one-result form says so instead of claiming success.

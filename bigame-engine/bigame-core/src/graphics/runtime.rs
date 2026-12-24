@@ -133,18 +133,56 @@ pub fn mapped_paths(maps: &str) -> Vec<PathBuf> {
     out
 }
 
+/// Whether the process `pid` has `wanted` mapped: a file, or any file in a
+/// folder.
+#[must_use]
+pub fn has_mapped(pid: u32, wanted: &Path) -> bool {
+    process_has_mapped(&Path::new("/proc").join(pid.to_string()), wanted)
+}
+
+/// [`has_mapped`] for the process whose `/proc` folder is `process`.
+///
+/// The kernel names a mapped file by its real path as the process sees it. In
+/// a sandbox (Flatpak, Steam's runtime) that can be another path than here,
+/// so a path that ends in the same name is looked up from inside and compared
+/// by what it is.
+pub(super) fn process_has_mapped(process: &Path, wanted: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(wanted) = std::fs::canonicalize(wanted) else {
+        return false;
+    };
+    let Ok(maps) = std::fs::read_to_string(process.join("maps")) else {
+        return false;
+    };
+    let mapped = mapped_paths(&maps);
+    if mapped.iter().any(|m| m.starts_with(&wanted)) {
+        return true;
+    }
+    let Ok(identity) = std::fs::metadata(&wanted).map(|m| (m.dev(), m.ino())) else {
+        return false;
+    };
+    let named_alike: std::collections::BTreeSet<&Path> = mapped
+        .iter()
+        .flat_map(|m| m.ancestors())
+        .filter(|a| a.file_name().is_some() && a.file_name() == wanted.file_name())
+        .collect();
+    named_alike
+        .into_iter()
+        .any(|a| super::ingame::seen_from(&process.join("root"), a) == Some(identity))
+}
+
 /// The status for a game.
 ///
 /// `running` is the game's pid, the install folder's executable directory
-/// (absolute) and how long the process has been running. `maps` reads a
-/// process's `/proc/<pid>/maps`; `log` reads `OptiScaler.log` if it was
-/// written after the process started. Both are passed in so the logic can be
-/// tested without a game.
+/// (absolute) and how long the process has been running. `mapped` is
+/// [`has_mapped`]; `log` reads `OptiScaler.log` if it was written after the
+/// process started. Both are passed in so the logic can be tested without a
+/// game.
 #[must_use]
 pub fn status(
     manifest: Option<&Manifest>,
     running: Option<(u32, &Path, Duration)>,
-    maps: &dyn Fn(u32) -> Option<String>,
+    mapped: &dyn Fn(u32, &Path) -> bool,
     log: &dyn Fn(&Path, Duration) -> Option<String>,
 ) -> Status {
     let Some(m) = manifest else {
@@ -179,12 +217,8 @@ pub fn status(
                 name.is_some_and(|n| super::scan::PROXY_SLOTS.contains(&n.as_str()))
             }
         })
-        .map(|e| real_path(&m.install_root.join(&e.path)));
-    // The kernel names a mapped file by its real path: a library reached
-    // through a link (`~/.steam/steam`) is compared after resolving it.
-    let loaded = proxy.as_ref().is_some_and(|p| {
-        maps(pid).is_some_and(|text| mapped_paths(&text).iter().any(|q| real_path(q) == *p))
-    });
+        .map(|e| m.install_root.join(&e.path));
+    let loaded = proxy.is_some_and(|p| mapped(pid, &p));
     let findings: Option<LogFindings> = log(exe_dir, age).map(|t| read_log(&t));
     if let Some(f) = &findings {
         if !f.errors.is_empty() {
@@ -214,17 +248,16 @@ pub fn status(
     }
 }
 
-/// `p` with its links resolved, or as written when it cannot be.
-fn real_path(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
-}
-
-/// Read `OptiScaler.log` in `exe_dir` if it was written after a process that
-/// has been running for `age` started — an older log describes another run.
+/// Read `OptiScaler.log` in `exe_dir` ([`written_since`]).
 #[must_use]
 pub fn fresh_log(exe_dir: &Path, age: Duration) -> Option<String> {
-    let path = exe_dir.join("OptiScaler.log");
-    let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
+    written_since(&exe_dir.join("OptiScaler.log"), age)
+}
+
+/// The end of the log at `path`, if it was written after a process that has
+/// been running for `age` started: an older one describes another run.
+pub(super) fn written_since(path: &Path, age: Duration) -> Option<String> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
     let started = SystemTime::now().checked_sub(age)?;
     // A little slack: the log's first line can be written in the same second.
     if modified + Duration::from_secs(2) < started {
@@ -232,7 +265,7 @@ pub fn fresh_log(exe_dir: &Path, age: Duration) -> Option<String> {
     }
     // The log can grow large at trace level; the last megabyte says what is
     // happening now, and only that much is read.
-    tail(&path, 1 << 20)
+    tail(path, 1 << 20)
 }
 
 /// The last `limit` bytes of the file at `path`, as text: a character cut
@@ -318,7 +351,7 @@ mod tests {
         }
     }
 
-    const NO_MAPS: &dyn Fn(u32) -> Option<String> = &|_| None;
+    const NO_MAPS: &dyn Fn(u32, &Path) -> bool = &|_, _| false;
     const NO_LOG: &dyn Fn(&Path, Duration) -> Option<String> = &|_, _| None;
 
     #[test]
@@ -405,8 +438,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let m = installed(dir.path());
         let exe = dir.path().to_path_buf();
-        let dll = dir.path().join("dxgi.dll").display().to_string();
-        let maps = move |_| Some(format!("7f00-7f10 r-xp 0 08:01 1 {dll}\n"));
+        let dll = dir.path().join("dxgi.dll");
+        let maps = move |_: u32, file: &Path| file == dll;
         let loaded_only =
             |_: &Path, _| Some("[1] [W] OptiScaler v0.9.4-final (x) loaded\n".to_owned());
         assert_eq!(
@@ -436,26 +469,41 @@ mod tests {
     }
 
     #[test]
-    fn a_game_reached_through_a_link_is_seen_loading_its_real_files() {
-        // The library as `~/.steam/steam` reaches it; the kernel names the
-        // mapped file by its real path.
+    fn a_mapped_file_is_known_through_links_and_sandboxes() {
         let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real");
-        std::fs::create_dir(&real).unwrap();
+        let games = dir.path().canonicalize().unwrap().join("games");
+        for game in ["Game", "other/Game"] {
+            std::fs::create_dir_all(games.join(game)).unwrap();
+            std::fs::write(games.join(game).join("dxgi.dll"), b"x").unwrap();
+        }
+        // The library as `~/.steam/steam` reaches it.
         let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let m = installed(&link);
-        let dll = real.join("dxgi.dll").display().to_string();
-        let maps = move |_| Some(format!("7f00-7f10 r-xp 0 08:01 1 {dll}\n"));
-        assert_eq!(
-            status(
-                Some(&m),
-                Some((1, &link, Duration::from_secs(90))),
-                &maps,
-                NO_LOG
-            ),
-            Status::Loaded { version: None }
-        );
+        std::os::unix::fs::symlink(&games, &link).unwrap();
+        // One process sees the files as they are here, the other with the
+        // library as its root.
+        for (root, shown) in [
+            (Path::new("/"), games.display().to_string()),
+            (games.as_path(), String::new()),
+        ] {
+            let process = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(root, process.path().join("root")).unwrap();
+            let mapping = format!("7f00-7f10 r-xp 0 08:01 1 {shown}/Game/dxgi.dll\n");
+            std::fs::write(process.path().join("maps"), mapping).unwrap();
+            for (wanted, has) in [
+                ("Game", true),
+                ("Game/dxgi.dll", true),
+                ("other/Game", false),
+                ("other/Game/dxgi.dll", false),
+                ("gone/Game", false),
+            ] {
+                assert_eq!(
+                    process_has_mapped(process.path(), &link.join(wanted)),
+                    has,
+                    "{wanted} from {}",
+                    root.display()
+                );
+            }
+        }
     }
 
     #[test]
