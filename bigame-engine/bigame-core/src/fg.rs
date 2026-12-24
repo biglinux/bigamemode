@@ -188,13 +188,30 @@ pub fn per_game_hdr_and_present_modes() -> bool {
     installed() != Install::Reads(Format::V2)
 }
 
-/// The format to read the file in: the installed one, or 1.x's when none is
-/// known (lookups then search both layouts).
+/// The format to read the file in: the installed one, or the one the file is
+/// in when none is known (lookups then search both layouts).
 fn read_format() -> Format {
-    match installed() {
-        Install::Reads(f) => f,
-        Install::Missing | Install::Unknown => Format::V1,
+    format_for(installed(), &config_path())
+        .ok()
+        .flatten()
+        .unwrap_or(Format::V1)
+}
+
+/// The format to take entries out of the file at `config` in: what
+/// `installed` reads, or else the one the file says it is in, so that a file
+/// waiting for its lsfg-vk is not turned into another version's. `None` for a
+/// version Big Game Mode does not write.
+fn format_for(installed: Install, config: &Path) -> Result<Option<Format>> {
+    if let Install::Reads(format) = installed {
+        return Ok(Some(format));
     }
+    Ok(match read_table(config)?.get("version") {
+        // Older Big Game Modes wrote no version, for lsfg-vk 1.x.
+        None => Some(Format::V1),
+        Some(version) => [Format::V1, Format::V2]
+            .into_iter()
+            .find(|f| version.as_integer() == Some(f.number())),
+    })
 }
 
 /// The format to write, or why nothing can be written.
@@ -1231,7 +1248,11 @@ pub fn is_active_for_game(name: &str) -> bool {
 /// # Errors
 /// Returns error if the files cannot be read or written.
 pub fn disable_all_profiles() -> Result<bool> {
-    disable_all_at(read_format(), &config_path(), &state_path())
+    let config = config_path();
+    match format_for(installed(), &config)? {
+        Some(format) => disable_all_at(format, &config, &state_path()),
+        None => Ok(false),
+    }
 }
 
 /// [`disable_all_profiles`] on lsfg-vk's file at `config` and the state at
@@ -1303,10 +1324,16 @@ fn resume_all_profiles() -> Result<bool> {
 /// # Errors
 /// Returns error if the file cannot be read or written.
 pub fn disable_for_game(name: &str) -> Result<()> {
-    let format = read_format();
-    let mut t = read_config_as(format)?;
+    disable_for_game_at(installed(), &config_path(), name)
+}
+
+fn disable_for_game_at(installed: Install, config: &Path, name: &str) -> Result<()> {
+    let Some(format) = format_for(installed, config)? else {
+        return Ok(());
+    };
+    let mut t = read_config_at(config, format)?;
     if take(format, &mut t, name).is_some() {
-        write_config(format, &t)?;
+        write_config_at(config, format, &t)?;
     }
     Ok(())
 }
@@ -1734,6 +1761,32 @@ multiplier = 4
         let s = read_state_at(&state);
         assert_eq!(s.paused.len(), 1);
         assert_eq!(paused_exe(&s.paused[0]), Some("SOTTR.exe"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_without_its_lsfg_vk_keeps_its_layout() {
+        let (dir, config, state) = fg_files("no-library");
+        let shared = "version = 2\n[global]\n[[profile]]\nname = \"both\"\nactive_in = [\"a.exe\", \"b.exe\"]\nmultiplier = 2\npacing_mode = \"fifo\"\n";
+        let own = "[[profile]]\nname = \"c\"\nactive_in = \"c.exe\"\nmultiplier = 3\n";
+        std::fs::write(&config, format!("{shared}{own}")).unwrap();
+        for missing in [Install::Missing, Install::Unknown] {
+            assert_eq!(format_for(missing, &config).unwrap(), Some(Format::V2));
+        }
+        disable_for_game_at(Install::Missing, &config, "c.exe").unwrap();
+        let left = read_table(&config).unwrap();
+        assert_eq!(left, shared.parse::<Table>().unwrap());
+
+        // One that is there converts the file, whatever it says.
+        let v1 = Install::Reads(Format::V1);
+        assert_eq!(format_for(v1, &config).unwrap(), Some(Format::V1));
+
+        // A later version's file is left alone.
+        let later = "version = 3\n[[profile]]\nactive_in = \"c.exe\"\nmultiplier = 3\n";
+        std::fs::write(&config, later).unwrap();
+        disable_for_game_at(Install::Unknown, &config, "c.exe").unwrap();
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), later);
+        drop(state);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

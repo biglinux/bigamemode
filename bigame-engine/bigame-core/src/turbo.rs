@@ -1293,8 +1293,8 @@ async fn note_put_back(report: &mut Report, power_due: Option<String>) {
         );
     }
     for name in left {
-        report.push(
-            Kind::Scheduler,
+        report.push_knob(
+            name.clone(),
             Section::Failed,
             "falcond",
             Text::with(N_("Still to be restored: %s"), [name]),
