@@ -513,6 +513,10 @@ msgstr "%s, a játék összeomlás-jelentője, megnyílt, amikor a játék bezá
 msgid "%s. %s"
 msgstr "%s. %s"
 
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "%s. Copies were kept: %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/error.rs:96
 msgid "%s: %s"
 msgstr "%s: %s"
@@ -5923,6 +5927,10 @@ msgstr "Mented a választásodat?"
 msgid "Save, then start the game with Launch (Turbo) or from its own launcher."
 msgstr "Mentsd, majd indítsd el a játékot az Indítás (Turbo) ponttal vagy a saját indítójából."
 
+#: bigame-ui/src/views/tuning.rs
+msgid "Saved, but falcond does not run with these settings"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:107
 msgid "Saved, but the session environment could not be updated: games started now do not get the change until you log in again"
 msgstr "Mentve, de a munkamenet környezetét nem sikerült frissíteni: a most indított játékok csak újbóli bejelentkezés után kapják meg a módosítást"
@@ -7628,6 +7636,10 @@ msgstr "Amit csak egy mérés tud megmondani"
 msgid "What only the game's own menu can do."
 msgstr "Amit csak a játék saját menüje tud."
 
+#: bigame-core/src/health.rs
+msgid "What ran before Turbo"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:28
 msgid "What showed each crash, what the game said, and what was in it besides the game itself. The same extras in every crash of a game are worth leaving out of it."
 msgstr "Mi jelezte az egyes összeomlásokat, mit üzent a játék, és mi volt benne magán a játékon kívül. Ha egy játék minden összeomlásánál ugyanazok a kiegészítők szerepelnek, érdemes kihagyni őket abból a játékból."
@@ -8276,6 +8288,10 @@ msgstr "A falcond a performance profilt kéri a power-profiles-daemontól, amíg
 msgid "falcond asks scx_loader when the game starts; a failure is in Logs (scx_loader, falcond). Turning Turbo off and on again makes it retry."
 msgstr "A falcond a játék indulásakor az scx_loadert kéri meg; a hibák a Naplókban láthatók (scx_loader, falcond). A Turbo ki- és újra bekapcsolása újrapróbálkozásra készteti."
 
+#: bigame-core/src/config.rs
+msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:440
 msgid "falcond could not protect a game's VRAM: %s"
 msgstr "a falcond nem tudta megvédeni egy játék VRAM-ját: %s"
@@ -8424,6 +8440,10 @@ msgstr "A falcond azonnal észleli egy játék indulását a kernel folyamatesem
 msgid "falcond sets it for each game from the game's profile; when the game exits it puts back the profile that was in use when falcond started, not one chosen later"
 msgstr "a falcond minden játékhoz a játék profilja alapján állítja be; amikor a játék kilép, azt a profilt állítja vissza, amely a falcond indulásakor volt használatban, nem egy később választottat"
 
+#: bigame-core/src/health.rs
+msgid "falcond settings file"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/info.rs:202
 msgid "falcond ships ready-made profiles for well-known games, in three sets. The set decides which of them falcond uses; the profiles you make here apply in every set. falcond reloads its profiles after a change."
 msgstr "A falcond kész profilokat szállít ismert játékokhoz, három készletben. A készlet dönti el, melyiket használja a falcond; az itt létrehozott profilok minden készletben érvényesek. A falcond módosítás után újratölti a profiljait."
@@ -8437,6 +8457,10 @@ msgstr "A falcond olyan utasításnál állt meg, amelyet ez a processzor elutas
 #: bigame-engine/bigame-ui/src/standing.rs:197
 msgid "falcond stopped unexpectedly"
 msgstr "A falcond váratlanul leállt"
+
+#: bigame-core/src/config.rs
+msgid "falcond stopped, and Turbo with it"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:232
 msgid "falcond then gives no game the performance profile. Turn it on in Tuning → Performance."
@@ -8675,6 +8699,10 @@ msgstr "a naplója megnevezi, mi hiányzik; a Big Game Mode nem módosítja a f�
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs
 msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
+msgstr ""
+
+#: bigame-core/src/health.rs
+msgid "its record was damaged, so the power profile and the scheduler may not be the ones from before Turbo; choose the ones you want, then remove the damaged record"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:758

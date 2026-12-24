@@ -317,7 +317,10 @@ async fn put_back(path: &Path, machine: &impl Machine) -> Result<Vec<RestoreOutc
             left = ?record.applied,
             "some knobs could not be restored; keeping them in the journal for retry"
         );
-        record.save_to(path)?;
+        // The fuller record on disk still serves the next attempt.
+        if let Err(e) = record.save_to(path) {
+            tracing::warn!(target: "booster", error = %format!("{e:#}"), "the journal could not be shortened");
+        }
     }
     Ok(outcomes)
 }

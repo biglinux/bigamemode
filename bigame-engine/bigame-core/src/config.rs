@@ -12,6 +12,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
+use crate::error::UserError;
+use crate::text::{N_, Text};
+
 /// falcond's configuration file.
 ///
 /// This is `config.conf`, **not** `falcond.conf`: falcond never opens the
@@ -116,90 +119,224 @@ fn text_of(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// One `key = value` of the file: its value as written, and where it is.
-struct Assignment<'a> {
-    key: &'a str,
-    value: &'a str,
+/// One of [`KEYS`] in the file, with its value.
+struct Setting<'a> {
+    key: &'static str,
+    /// The value, without quotes falcond stops at; `None` when nothing falcond
+    /// can take is written.
+    value: Option<&'a str>,
+    /// Whether falcond takes the value as written.
+    is_sound: bool,
+    /// Where the value is, with what else was written for it.
     span: Range<usize>,
 }
 
-/// Every assignment of `text`, in order. falcond needs no line break between
-/// two, and reads a list spread over lines.
-fn assignments(text: &str) -> Vec<Assignment<'_>> {
-    let mut found = Vec::new();
-    let mut rest = text;
-    while let Some(first) = rest.chars().next() {
-        if first == '#' {
-            rest = &rest[line_length(rest)..];
-            continue;
-        }
-        let key = &rest[..word_length(rest)];
-        if key.is_empty() {
-            rest = &rest[first.len_utf8()..];
-            continue;
-        }
-        let start = text.len() - rest.len();
-        rest = &rest[key.len()..];
-        let Some(value) = rest.trim_start_matches(BLANK).strip_prefix('=') else {
-            continue;
-        };
-        let value = value.trim_start_matches(BLANK);
-        let (value, after) = value.split_at(value_length(value));
-        rest = after;
-        found.push(Assignment {
-            key,
-            value,
-            span: start..text.len() - rest.len(),
-        });
-    }
-    found
+/// What falcond finds in a file, read by its rules: words, blanks, line breaks
+/// and comments go anywhere between a key, its `=` and its value; a key it does
+/// not know takes the rest of the line its value starts on; anything else
+/// stops it.
+struct Scan<'a> {
+    settings: Vec<Setting<'a>>,
+    /// Where falcond stops at something that is none of [`KEYS`]'s values.
+    stops_at: Option<usize>,
+    /// The file ends inside a value, so a setting written after it is lost.
+    is_open: bool,
 }
 
-const BLANK: [char; 2] = [' ', '\t'];
+fn scan(text: &str) -> Scan<'_> {
+    let mut found = Scan {
+        settings: Vec::new(),
+        stops_at: None,
+        is_open: false,
+    };
+    let mut reader = Reader { text, at: 0 };
+    loop {
+        reader.skip_gaps();
+        let start = reader.at;
+        let Some(first) = reader.rest().chars().next() else {
+            return found;
+        };
+        let key = reader.word();
+        if key.is_empty() {
+            reader.at += first.len_utf8();
+            found.stops_at.get_or_insert(start);
+            continue;
+        }
+        let after_key = reader.at;
+        reader.skip_gaps();
+        if !reader.rest().starts_with('=') {
+            reader.at = after_key;
+            found.stops_at.get_or_insert(start);
+            continue;
+        }
+        reader.at += 1;
+        if let Some(key) = KEYS.into_iter().find(|known| *known == key) {
+            found.settings.push(reader.setting(key));
+            continue;
+        }
+        reader.skip_gaps();
+        found.is_open = reader.rest().is_empty();
+        if key == "system_processes" {
+            let list = reader.at;
+            if !reader.skip_names() {
+                found.stops_at.get_or_insert(start);
+                reader.at = list + line_length(&text[list..]);
+            }
+        } else {
+            reader.at += line_length(reader.rest());
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Reader<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn rest(&self) -> &'a str {
+        &self.text[self.at..]
+    }
+
+    /// Skip blanks, line breaks and comments.
+    fn skip_gaps(&mut self) {
+        loop {
+            let rest = self.rest();
+            self.at += rest.len() - rest.trim_start_matches([' ', '\t', '\r', '\n']).len();
+            if !self.rest().starts_with('#') {
+                return;
+            }
+            self.at += line_length(self.rest());
+        }
+    }
+
+    fn word(&mut self) -> &'a str {
+        let word = &self.rest()[..word_length(self.rest())];
+        self.at += word.len();
+        word
+    }
+
+    /// Whether a `=` comes next: the word just read is a key.
+    fn is_after_key(mut self) -> bool {
+        self.skip_gaps();
+        self.rest().starts_with('=')
+    }
+
+    /// The value of `key`, whose `=` was just read.
+    fn setting(&mut self, key: &'static str) -> Setting<'a> {
+        let after_equals = self.at;
+        self.skip_gaps();
+        let start = self.at;
+        let rest = self.rest();
+        let line = line_length(rest);
+        let is_quoted = rest.starts_with('"');
+        let written = if is_quoted {
+            let inner = &rest[1..line];
+            let inner = &inner[..inner.find('"').unwrap_or(inner.len())];
+            self.at += (inner.len() + 2).min(line);
+            inner.trim_end()
+        } else if key == "poll_interval_ms" {
+            let digits = rest.find(|c: char| !c.is_ascii_digit());
+            self.at += digits.unwrap_or(rest.len());
+            &rest[..digits.unwrap_or(rest.len())]
+        } else {
+            self.word()
+        };
+        // The word there is the next setting's key: this one has no value.
+        let has_none = rest.is_empty() || !is_quoted && !written.is_empty() && self.is_after_key();
+        if has_none {
+            self.at = after_equals;
+            return Setting {
+                key,
+                value: None,
+                is_sound: false,
+                span: after_equals..after_equals,
+            };
+        }
+        let after_value = self.at;
+        self.skip_leftover();
+        let is_whole = self.at == after_value;
+        let value = Some(written)
+            .filter(|value| falcond_reads(key, value))
+            // Half a number is another number.
+            .filter(|_| is_whole || key != "poll_interval_ms");
+        Setting {
+            key,
+            value,
+            is_sound: value.is_some() && is_whole && !is_quoted,
+            span: start..self.at,
+        }
+    }
+
+    /// Skip what is left on the line up to a comment or the next setting.
+    fn skip_leftover(&mut self) {
+        let mut ahead = *self;
+        loop {
+            let rest = ahead.rest();
+            ahead.at += rest.len() - rest.trim_start_matches([' ', '\t', '\r']).len();
+            let Some(first) = ahead.rest().chars().next() else {
+                return;
+            };
+            if matches!(first, '#' | '\n') {
+                return;
+            }
+            if ahead.word().is_empty() {
+                ahead.at += first.len_utf8();
+            } else if ahead.is_after_key() {
+                return;
+            }
+            self.at = ahead.at;
+        }
+    }
+
+    /// Skip a list of quoted names; `false` when it is not one.
+    fn skip_names(&mut self) -> bool {
+        if !self.rest().starts_with('[') {
+            return false;
+        }
+        self.at += 1;
+        loop {
+            self.skip_gaps();
+            if let Some(name) = self.rest().strip_prefix('"') {
+                let Some(end) = name.find('"') else {
+                    return false;
+                };
+                self.at += end + 2;
+                self.skip_gaps();
+                if self.rest().starts_with(',') {
+                    self.at += 1;
+                    continue;
+                }
+            }
+            let is_closed = self.rest().starts_with(']');
+            self.at += usize::from(is_closed);
+            return is_closed;
+        }
+    }
+}
 
 fn line_length(text: &str) -> usize {
     text.find('\n').unwrap_or(text.len())
 }
 
 fn word_length(text: &str) -> usize {
-    text.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-        .unwrap_or(text.len())
+    text.find(|c: char| !is_word(c)).unwrap_or(text.len())
 }
 
-/// How much of `text` is the value it starts with: a quoted string, a list, or
-/// a bare word. One that is not closed ends with its line.
-fn value_length(text: &str) -> usize {
-    let line = line_length(text);
-    if let Some(inner) = text[..line].strip_prefix('"') {
-        return inner.find('"').map_or(line, |end| end + 2);
-    }
-    if !text.starts_with('[') {
-        return text
-            .find(|c: char| c.is_whitespace() || c == '#')
-            .unwrap_or(text.len());
-    }
-    let mut at = 1;
-    while let Some(next) = text[at..].chars().next() {
-        at += match next {
-            ']' => return at + 1,
-            '#' => line_length(&text[at..]),
-            '"' => value_length(&text[at..]),
-            other => other.len_utf8(),
-        };
-    }
-    line
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '-')
 }
 
-/// Whether falcond takes `value`, as written, for `key`. It stops at a quoted
-/// name or number. A name Big Game Mode does not know may be a newer
-/// falcond's.
+/// Whether falcond takes `value` for `key`. A name Big Game Mode does not know
+/// may be a newer falcond's.
 fn falcond_reads(key: &str, value: &str) -> bool {
     match key {
         "enable_performance_mode" => matches!(value, "true" | "false"),
         "poll_interval_ms" => {
             value.bytes().all(|b| b.is_ascii_digit()) && value.parse::<u32>().is_ok()
         }
-        _ => !value.is_empty() && word_length(value) == value.len(),
+        _ => !value.is_empty() && value.chars().all(is_word),
     }
 }
 
@@ -209,8 +346,7 @@ fn falcond_reads(key: &str, value: &str) -> bool {
 pub fn parse(content: &str) -> FalcondConfig {
     let defaults = FalcondConfig::default();
     let mut cfg = defaults.clone();
-    for Assignment { key, value, .. } in assignments(content) {
-        let value = Some(value.trim_matches('"')).filter(|value| falcond_reads(key, value));
+    for Setting { key, value, .. } in scan(content).settings {
         let name = |default: &str| value.unwrap_or(default).to_owned();
         match key {
             "enable_performance_mode" => {
@@ -232,60 +368,81 @@ pub fn parse(content: &str) -> FalcondConfig {
     cfg
 }
 
-/// `content` with each setting of `asked` set, and what falcond would stop at
-/// or ignore in the other [`KEYS`] put right: a value it cannot read is
-/// written as [`parse`] reads it, and of a key given twice the last stays,
-/// which is the one falcond uses. Everything else stays as written.
+/// Why falcond does not start with its file as it is, when a line of it is
+/// one no setting of Big Game Mode's puts right.
+#[must_use]
+pub fn cannot_start() -> Option<Text> {
+    let content = text_of(Path::new(CONFIG_PATH)).ok()??;
+    let (number, line) = unreadable_line(&content)?;
+    Some(Text::with(
+        N_(
+            "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator",
+        ),
+        [
+            number.to_string(),
+            CONFIG_PATH.to_owned(),
+            line.escape_debug().to_string(),
+        ],
+    ))
+}
+
+/// The number and text of the line falcond stops at and [`rewritten`] does not
+/// put right: something that is neither a comment nor a setting, or a list of
+/// `system_processes` it cannot read.
+fn unreadable_line(content: &str) -> Option<(usize, &str)> {
+    let (before, from) = content.split_at(scan(content).stops_at?);
+    let line = before.rfind('\n').map_or(0, |end| end + 1);
+    let end = before.len() + line_length(from);
+    Some((before.matches('\n').count() + 1, content[line..end].trim()))
+}
+
+/// `content` with each setting of `asked` set and every value of [`KEYS`]
+/// that stops falcond written as [`parse`] reads it. A key given twice is set
+/// both times: falcond uses the last, and stops at either. Everything else
+/// stays as written.
 #[must_use]
 pub fn rewritten(content: &str, asked: &[(&str, &str)]) -> String {
-    let found = assignments(content);
-    let read = parse(content).settings();
+    let found = scan(content);
+    let defaults = FalcondConfig::default().settings();
     let mut out = String::with_capacity(content.len());
     let mut copied = 0;
-    for (i, item) in found.iter().enumerate() {
-        let Some((key, was)) = read.iter().find(|(key, _)| *key == item.key) else {
-            continue;
-        };
-        // What follows the value on its line and is neither a comment nor
-        // another setting belongs to a value written wrong.
-        let next = found.get(i + 1).map_or(content.len(), |n| n.span.start);
-        let tail = &content[item.span.end..next];
-        let tail = &tail[..tail.find(['#', '\n']).unwrap_or(tail.len())];
-        let is_last = !found[i + 1..].iter().any(|later| later.key == *key);
-        let wanted = asked
+    for item in &found.settings {
+        let value = asked
             .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, value)| *value);
-        if is_last {
-            if wanted.is_none_or(|value| value == item.value)
-                && falcond_reads(key, item.value)
-                && tail.trim().is_empty()
-            {
-                continue;
-            }
-            out.push_str(&content[copied..item.span.start]);
-            let _ = write!(out, "{key} = {}", wanted.unwrap_or(was));
-            copied = item.span.end + tail.trim_end().len();
+            .find(|(key, _)| *key == item.key)
+            .map(|(_, value)| *value)
+            .or(item.value)
+            .or_else(|| {
+                let default = defaults.iter().find(|(key, _)| *key == item.key);
+                default.map(|(_, value)| value.as_str())
+            });
+        if item.is_sound && value == item.value {
             continue;
         }
         out.push_str(&content[copied..item.span.start]);
-        copied = item.span.end + tail.len();
-        let line = out.rfind('\n').map_or(0, |end| end + 1);
-        if out[line..].trim().is_empty() && content[copied..].starts_with('\n') {
-            out.truncate(line);
-            copied += 1;
+        if item.span.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(value.unwrap_or_default());
+        copied = item.span.end;
+        if content[copied..].starts_with(is_word) {
+            out.push(' ');
         }
     }
     out.push_str(&content[copied..]);
+    let mut added = String::new();
     for (key, value) in asked {
-        if !found.iter().any(|item| item.key == *key) {
-            if !out.is_empty() && !out.ends_with('\n') {
-                out.push('\n');
-            }
-            let _ = writeln!(out, "{key} = {value}");
+        if !found.settings.iter().any(|item| item.key == *key) {
+            let _ = writeln!(added, "{key} = {value}");
         }
     }
-    out
+    if found.is_open {
+        return added + &out;
+    }
+    if !added.is_empty() && !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out + &added
 }
 
 /// Change falcond's configuration from `was` to `now`: only the settings
@@ -295,14 +452,16 @@ pub fn rewritten(content: &str, asked: &[(&str, &str)]) -> String {
 /// The privileged helper writes it as root and reloads falcond with `SIGHUP`,
 /// or restarts it when a setting falcond reads only at start-up changed.
 ///
+/// `Ok(Some(_))`: written, but falcond does not run with it, and why.
+///
 /// Blocks, so never on the GTK main loop.
 ///
 /// # Errors
 /// Returns an error if the file exists and cannot be read, or the helper
 /// refuses a value or cannot be reached.
-pub fn change_blocking(was: &FalcondConfig, now: &FalcondConfig) -> Result<()> {
+pub fn change_blocking(was: &FalcondConfig, now: &FalcondConfig) -> Result<Option<anyhow::Error>> {
     if was == now {
-        return Ok(());
+        return Ok(None);
     }
     let is_new = text_of(Path::new(CONFIG_PATH))?.is_none();
     let asked: Vec<(&str, String)> = now
@@ -317,18 +476,19 @@ pub fn change_blocking(was: &FalcondConfig, now: &FalcondConfig) -> Result<()> {
 
 /// Set every setting to falcond's default, whatever the file gives for it.
 /// `before` runs first when that changes the file; its failure stops it.
+/// `Ok(Some(_))` as in [`change_blocking`].
 ///
 /// Blocks, so never on the GTK main loop.
 ///
 /// # Errors
 /// As [`change_blocking`], and what `before` returns.
-pub fn restore_blocking(before: impl FnOnce() -> Result<()>) -> Result<()> {
+pub fn restore_blocking(before: impl FnOnce() -> Result<()>) -> Result<Option<anyhow::Error>> {
     let Some(content) = text_of(Path::new(CONFIG_PATH))? else {
-        return Ok(());
+        return Ok(None);
     };
     let defaults = FalcondConfig::default().settings();
     if with_settings(&content, &defaults) == content {
-        return Ok(());
+        return Ok(cannot_start().map(|why| UserError::from(why).into()));
     }
     before()?;
     send(&defaults)
@@ -339,8 +499,30 @@ fn with_settings(content: &str, settings: &[(&str, String)]) -> String {
     rewritten(content, &settings)
 }
 
-/// Have the helper set `settings`.
-fn send(settings: &[(&str, String)]) -> Result<()> {
+/// Have the helper set `settings`, and see whether falcond, when it was
+/// running, still is: the helper has restarted it where they need that.
+fn send(settings: &[(&str, String)]) -> Result<Option<anyhow::Error>> {
+    let is_running = || crate::turbo::read_backend().map(|unit| (unit.is_active(), unit.failure()));
+    let ran = is_running().is_some_and(|(active, _)| active);
+    write(settings)?;
+    if let Some(why) = cannot_start() {
+        return Ok(Some(UserError::from(why).into()));
+    }
+    let Some((false, failure)) = is_running().filter(|_| ran) else {
+        return Ok(None);
+    };
+    let stopped = UserError::plain(N_("falcond stopped, and Turbo with it"));
+    Ok(Some(match failure {
+        Some(failure) => {
+            let why =
+                crate::turbo::explain_backend_failure(&failure, &crate::isa::CpuIsa::detect());
+            stopped.caused_by(UserError::from(why.summary)).into()
+        }
+        None => stopped.into(),
+    }))
+}
+
+fn write(settings: &[(&str, String)]) -> Result<()> {
     let payload = with_settings("", settings);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -386,25 +568,55 @@ mod tests {
                     scx_sched = lavd\nadmin_note = keep scx_sched_props=gaming\npoll_interval_ms = 5000";
         let asked = [
             ("enable_performance_mode", "false"),
-            ("scx_sched_props", "latency"),
+            ("scx_sched", "none"),
             ("vcache_mode", "cache"),
         ];
         assert_eq!(
             rewritten(file, &asked),
             file.replace("mode = true", "mode = false")
-                .replace("scx_sched_props=gaming", "scx_sched_props = latency")
+                .replace("lavd", "none")
                 + "\nvcache_mode = cache\n"
         );
         assert_eq!(rewritten(file, &[]), file);
     }
 
-    /// falcond 2.0.14 stops at each of these files but the last two, whose
-    /// second value it takes.
+    /// What falcond 2.0.14 wrote in its status for each file.
+    #[test]
+    fn a_file_is_read_as_falcond_reads_it() {
+        for (file, vcache) in [
+            ("vcache_mode =\nfreq\n", "freq"),
+            ("vcache_mode # c\n= # c\n\nfreq#c\n", "freq"),
+            ("vcache_mode = freq\r\nprofile_mode = none\r\n", "freq"),
+            ("vcache_mode = freq vcache_mode = cache\n", "cache"),
+            ("poll_interval_ms = 5000 vcache_mode = freq\n", "freq"),
+            // A key falcond does not know takes the line its value is on.
+            ("vcache_mode = freq\na-b = was vcache_mode = none\n", "freq"),
+            ("vcache_mode = freq\nadmin =\nvcache_mode = cache\n", "freq"),
+            (
+                "system_processes =\n[\"a\n\", #]\n] vcache_mode = freq\n",
+                "freq",
+            ),
+            ("Vcache_mode = freq\n", "none"),
+        ] {
+            assert_eq!(parse(file).vcache_mode, vcache, "{file}");
+            assert_eq!(rewritten(file, &[]), file);
+            assert_eq!(unreadable_line(file), None, "{file}");
+            let changed = rewritten(file, &[("vcache_mode", "cache")]);
+            assert_eq!(parse(&changed).vcache_mode, "cache", "{changed}");
+        }
+        assert_eq!(
+            rewritten("admin =\n", &[("vcache_mode", "cache")]),
+            "vcache_mode = cache\nadmin =\n"
+        );
+    }
+
+    /// falcond 2.0.14 stops at each of these files, and runs with the second.
     #[test]
     fn what_falcond_stops_at_is_put_right() {
         for (written, right) in [
             ("scx_sched = \"lavd\"\n", "scx_sched = lavd\n"),
             ("vcache_mode = \"freq\" # x\n", "vcache_mode = freq # x\n"),
+            ("vcache_mode = freq x, y\n", "vcache_mode = freq\n"),
             (
                 "enable_performance_mode = \"false\"",
                 "enable_performance_mode = false",
@@ -414,26 +626,58 @@ mod tests {
                 "enable_performance_mode = true\n",
             ),
             ("poll_interval_ms = fast\n", "poll_interval_ms = 9000\n"),
-            ("poll_interval_ms = 5 000\n", "poll_interval_ms = 5\n"),
+            ("poll_interval_ms = 5 000\n", "poll_interval_ms = 9000\n"),
+            ("poll_interval_ms = 500.5\n", "poll_interval_ms = 9000\n"),
             (
                 "profile_mode =\nadmin = 1\n",
                 "profile_mode = none\nadmin = 1\n",
+            ),
+            (
+                "vcache_mode=profile_mode=htpc",
+                "vcache_mode= none profile_mode=htpc",
             ),
             (
                 "scx_sched = \"lavd\nadmin = 1\n",
                 "scx_sched = lavd\nadmin = 1\n",
             ),
             (
+                "scx_sched = \"lavd\"\nscx_sched = rusty\n",
                 "scx_sched = lavd\nscx_sched = rusty\n",
-                "scx_sched = rusty\n",
-            ),
-            (
-                "admin = 1 scx_sched = lavd\nscx_sched = rusty\n",
-                "admin = 1 \nscx_sched = rusty\n",
             ),
         ] {
             assert_eq!(rewritten(written, &[]), right, "{written}");
             assert_eq!(parse(written), parse(right), "{written}");
+            assert_eq!(rewritten(right, &[]), right);
+        }
+    }
+
+    /// falcond 2.0.14 stops at each of these files, and still does once its
+    /// settings are put right.
+    #[test]
+    fn a_line_no_repair_covers_is_named() {
+        for (file, number, line) in [
+            ("vcache_mode = \"freq\"\nhello\n", 2, "hello"),
+            (
+                "\u{feff}vcache_mode = freq\n",
+                1,
+                "\u{feff}vcache_mode = freq",
+            ),
+            ("# c\n\n[games] # c\n", 3, "[games] # c"),
+            ("admin vcache_mode = freq\n", 1, "admin vcache_mode = freq"),
+            (
+                "system_processes = [a, b]\n",
+                1,
+                "system_processes = [a, b]",
+            ),
+            (
+                "system_processes = [\"a\" \"b\"]",
+                1,
+                "system_processes = [\"a\" \"b\"]",
+            ),
+        ] {
+            assert_eq!(unreadable_line(file), Some((number, line)));
+            let defaults = FalcondConfig::default().settings();
+            assert!(unreadable_line(&with_settings(file, &defaults)).is_some());
         }
     }
 

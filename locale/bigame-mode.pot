@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bigame-mode\n"
 "Report-Msgid-Bugs-To: https://github.com/biglinux/bigamemode/issues\n"
-"POT-Creation-Date: 2026-12-24 10:53-0300\n"
+"POT-Creation-Date: 2026-12-24 11:06-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -40,7 +40,7 @@ msgstr ""
 msgid "%a was asked for, but %c is set"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1657
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1664
 msgid "%c now, set by power-profiles-daemon through the power profile (available: %a)"
 msgstr ""
 
@@ -190,11 +190,11 @@ msgstr ""
 msgid "%s accepts only %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:411
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:416
 msgid "%s already has %s %s installed (%s); remove it first"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:192
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:197
 msgid "%s became a symlink; refusing to replace it"
 msgstr ""
 
@@ -255,7 +255,7 @@ msgstr ""
 msgid "%s does not accept %s on this machine (accepted: %s)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:498
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:503
 msgid "%s does not match what was placed"
 msgstr ""
 
@@ -291,12 +291,12 @@ msgstr ""
 msgid "%s is compiled into the game's executable instead of shipped as a DLL: turn it on in the game's own graphics menu. OptiScaler takes over an upscaler through the calls the game makes to it; with a built-in FSR that works in some games and not in others, depending on how the game built it — OptiScaler's compatibility list says which. Nothing else can replace it from outside the game."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:306
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:311
 msgid "%s is in the game's folder more than once, in different letter case; remove one of them first"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/capabilities.rs:58
-#: bigame-engine/bigame-core/src/health.rs:1004
+#: bigame-engine/bigame-core/src/health.rs:1017
 msgid "%s is not installed"
 msgstr ""
 
@@ -327,7 +327,7 @@ msgstr ""
 msgid "%s is running without a profile"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:955
+#: bigame-engine/bigame-core/src/graphics/mod.rs:958
 msgid "%s is running; close it before changing its files"
 msgstr ""
 
@@ -352,7 +352,7 @@ msgstr ""
 msgid "%s processor"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:970
+#: bigame-engine/bigame-core/src/graphics/mod.rs:973
 #: bigame-engine/bigame-core/src/graphics/plan.rs:334
 msgid "%s protects this game (%s): external graphics injection is disabled to avoid compatibility problems or account penalties"
 msgstr ""
@@ -361,11 +361,11 @@ msgstr ""
 msgid "%s resumed"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:996
+#: bigame-engine/bigame-core/src/health.rs:1009
 msgid "%s schedulers installed, but scx-tools (scx_loader) is not, so game profiles cannot switch scheduler"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:984
+#: bigame-engine/bigame-core/src/health.rs:997
 msgid "%s schedulers, scx_loader available"
 msgstr ""
 
@@ -516,6 +516,10 @@ msgstr ""
 msgid "%s. %s"
 msgstr ""
 
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:788
+msgid "%s. Copies were kept: %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/error.rs:96
 msgid "%s: %s"
 msgstr ""
@@ -576,7 +580,7 @@ msgstr ""
 msgid "/dev/ntsync exists, but this user cannot open it, so games fall back to fsync or esync"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:862
+#: bigame-engine/bigame-ui/src/views/tuning.rs:869
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:533
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:725
 msgid "0 = sharpest · 20 = softest"
@@ -586,8 +590,8 @@ msgstr ""
 msgid "1% low"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1098
-#: bigame-engine/bigame-core/src/health.rs:1101
+#: bigame-engine/bigame-core/src/health.rs:1111
+#: bigame-engine/bigame-core/src/health.rs:1114
 msgid "32-bit Vulkan"
 msgstr ""
 
@@ -595,14 +599,14 @@ msgstr ""
 msgid "32-bit game"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1181
-#: bigame-engine/bigame-core/src/health.rs:1188
+#: bigame-engine/bigame-core/src/health.rs:1194
+#: bigame-engine/bigame-core/src/health.rs:1201
 #: bigame-engine/bigame-ui/src/profile_offer.rs:481
 #: bigame-engine/bigame-ui/src/profile_offer.rs:483
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:59
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:344
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:142
-#: bigame-engine/bigame-ui/src/views/tuning.rs:680
+#: bigame-engine/bigame-ui/src/views/tuning.rs:687
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:389
 #: bigame-engine/bigame-ui/src/widgets/info.rs:187
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:387
@@ -654,7 +658,7 @@ msgstr ""
 msgid "A game library on a hard disk, or adaptive sync switched off, is pointed out"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1705
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1712
 msgid "A game reads switches such as WINE_FULLSCREEN_FSR and ENABLE_VKBASALT from its environment, which it gets from whatever starts it. The file is read at login; the systemd user manager is updated at once, so a launcher opened afterwards passes them on. A launcher already open (Steam) keeps its old environment until it is reopened. A Turbo preset adds its own switches only while it is in force."
 msgstr ""
 
@@ -802,7 +806,7 @@ msgstr ""
 msgid "AI Graphics is off for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1129
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1136
 msgid "AI Graphics is per game"
 msgstr ""
 
@@ -936,7 +940,7 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1387
 #: bigame-engine/bigame-ui/src/views/settings.rs:858
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1619
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1626
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:318
 msgid "Advanced"
 msgstr ""
@@ -1089,7 +1093,7 @@ msgstr ""
 msgid "Applied and verified"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:572
+#: bigame-engine/bigame-ui/src/views/tuning.rs:579
 msgid "Applied by falcond while Turbo is on, and undone when it is turned off. Saved through the privileged helper."
 msgstr ""
 
@@ -1249,7 +1253,7 @@ msgstr ""
 msgid "Available in 29 languages"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1667
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1674
 msgid "Available — falcond applies the scheduler you configure above"
 msgstr ""
 
@@ -1338,8 +1342,8 @@ msgstr ""
 msgid "Big Game Mode failed while reading it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:325
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:882
+#: bigame-engine/bigame-core/src/graphics/mod.rs:328
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:906
 msgid "Big Game Mode has installed nothing in %s"
 msgstr ""
 
@@ -1351,8 +1355,8 @@ msgstr ""
 msgid "Big Game Mode has no profile for this game yet. This is the profile it would create, and why each value was chosen."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1205
-#: bigame-engine/bigame-core/src/health.rs:1211
+#: bigame-engine/bigame-core/src/health.rs:1218
+#: bigame-engine/bigame-core/src/health.rs:1224
 #: bigame-engine/bigame-ui/src/views/logs.rs:52
 msgid "Big Game Mode helper"
 msgstr ""
@@ -1361,7 +1365,7 @@ msgstr ""
 msgid "Big Game Mode installed OptiScaler in this game, and with the choice below it is not needed. Restore puts the game's own files back."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:331
+#: bigame-engine/bigame-core/src/graphics/mod.rs:334
 msgid "Big Game Mode installed into %s, which is not this game's folder (%s): the game was moved without its files, or the record is another game's. Nothing was changed"
 msgstr ""
 
@@ -1451,7 +1455,7 @@ msgstr ""
 msgid "Built-in profile"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1175
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1182
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:267
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:286
 msgid "CAS sharpening"
@@ -1472,8 +1476,8 @@ msgid "CPU energy preference"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/knob.rs:62
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1631
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1637
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1638
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1644
 msgid "CPU governor"
 msgstr ""
 
@@ -1482,7 +1486,7 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/profile_offer.rs:479
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:319
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
-#: bigame-engine/bigame-ui/src/views/tuning.rs:597
+#: bigame-engine/bigame-ui/src/views/tuning.rs:604
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:277
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:635
 msgid "CPU scheduler"
@@ -1522,7 +1526,7 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1572
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1956
 #: bigame-engine/bigame-ui/src/views/settings.rs:546
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1324
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1331
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:781
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:800
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:819
@@ -1684,7 +1688,7 @@ msgstr ""
 msgid "Close Heroic and apply"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:529
+#: bigame-engine/bigame-ui/src/views/tuning.rs:536
 msgid "Close Steam and apply"
 msgstr ""
 
@@ -1755,7 +1759,7 @@ msgstr ""
 msgid "Compatible — not yet verified in practice"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1195
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1202
 msgid "Configuration file"
 msgstr ""
 
@@ -1892,7 +1896,7 @@ msgstr ""
 msgid "Could not apply"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1515
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1522
 msgid "Could not change MangoHud's file"
 msgstr ""
 
@@ -1911,7 +1915,7 @@ msgstr ""
 msgid "Could not change the DNS"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1297
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1304
 msgid "Could not change vkBasalt's file"
 msgstr ""
 
@@ -1927,7 +1931,7 @@ msgstr ""
 msgid "Could not delete profile: %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1345
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1352
 msgid "Could not download the shaders"
 msgstr ""
 
@@ -1975,12 +1979,12 @@ msgstr ""
 msgid "Could not restore"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/window.rs:706
+#: bigame-engine/bigame-ui/src/window.rs:717
 msgid "Could not restore Gamescope's settings"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/window.rs:687
-#: bigame-engine/bigame-ui/src/window.rs:697
+#: bigame-engine/bigame-ui/src/window.rs:698
 msgid "Could not restore falcond's settings"
 msgstr ""
 
@@ -2001,7 +2005,7 @@ msgstr ""
 msgid "Could not save the Lossless.dll path"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:80
+#: bigame-engine/bigame-ui/src/views/tuning.rs:81
 msgid "Could not save the launch settings"
 msgstr ""
 
@@ -2024,16 +2028,16 @@ msgstr ""
 msgid "Could not turn lsfg-vk off"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:513
+#: bigame-engine/bigame-ui/src/views/tuning.rs:520
 msgid "Could not update Gamescope in Steam's launch options"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:434
+#: bigame-engine/bigame-ui/src/views/tuning.rs:441
 msgid "Could not update Heroic's settings for a game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1401
-#: bigame-engine/bigame-ui/src/window.rs:724
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1408
+#: bigame-engine/bigame-ui/src/window.rs:735
 msgid "Could not update lsfg-vk's file"
 msgstr ""
 
@@ -2149,7 +2153,7 @@ msgstr ""
 
 #: bigame-engine/bigame-core/src/optimization.rs:53
 #: bigame-engine/bigame-ui/src/views/settings.rs:57
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1468
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1475
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:307
 msgid "Default"
 msgstr ""
@@ -2248,7 +2252,7 @@ msgid "Dismiss"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:68
-#: bigame-engine/bigame-ui/src/views/tuning.rs:721
+#: bigame-engine/bigame-ui/src/views/tuning.rs:728
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1557
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:294
 msgid "Display"
@@ -2270,11 +2274,11 @@ msgstr ""
 msgid "Don't ask again for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1325
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1332
 msgid "Download and use"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1319
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1326
 msgid "Download the Nara Linux style's shaders?"
 msgstr ""
 
@@ -2299,7 +2303,7 @@ msgstr ""
 msgid "Each game that closed with an error: when, what showed it, what the game said, and what else was in it. The same extras in every crash of a game are worth leaving out of it."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1430
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1437
 msgid "Each game's frame generation is in its profile"
 msgstr ""
 
@@ -2352,8 +2356,8 @@ msgstr ""
 msgid "Enter the exact name of the executable you want to trigger this profile.\nExamples: minecraft, dota2, steam"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1695
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1704
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1702
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1711
 msgid "Environment file"
 msgstr ""
 
@@ -2422,7 +2426,7 @@ msgstr ""
 msgid "Evidence: the parent processes of the game."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1757
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1764
 msgid "Example command line"
 msgstr ""
 
@@ -2450,8 +2454,8 @@ msgstr ""
 msgid "Experimental combinations, frame generation and the OptiScaler version"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:598
-#: bigame-engine/bigame-ui/src/views/tuning.rs:627
+#: bigame-engine/bigame-ui/src/views/tuning.rs:605
+#: bigame-engine/bigame-ui/src/views/tuning.rs:634
 msgid "Experimental: no scheduler made games faster in Big Game Mode's measurements. Loaded while Turbo is on; a game whose profile names another switches to it while it runs."
 msgstr ""
 
@@ -2531,7 +2535,7 @@ msgstr ""
 msgid "FSR path"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:767
+#: bigame-engine/bigame-ui/src/views/tuning.rs:774
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:532
 msgid "FSR sharpness"
 msgstr ""
@@ -2563,8 +2567,8 @@ msgstr ""
 msgid "Favours the game's threads and steady frame pacing over background work. The usual choice for playing."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1069
-#: bigame-engine/bigame-core/src/health.rs:1076
+#: bigame-engine/bigame-core/src/health.rs:1082
+#: bigame-engine/bigame-core/src/health.rs:1089
 #: bigame-engine/bigame-core/src/health.rs:175
 #: bigame-engine/bigame-core/src/health.rs:184
 #: bigame-engine/bigame-ui/src/views/report.rs:71
@@ -2603,7 +2607,7 @@ msgstr ""
 msgid "First, do no harm: nothing Big Game Mode offers costs frames without saying so, it stays out of the way while a game runs, and a simple mode shows only what anyone needs."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1320
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1327
 msgid "Five small files (about 30 KB) from GitHub: Colourfulness and FilmGrain2 from ReShade's shaders, FakeHDR from SweetFX, and the headers they include. Each is a fixed version, checked against its SHA-256 before it is used, and goes into ~/.local/share/reshade. Without them vkBasalt would stop the game, so the style is written only after they are in place."
 msgstr ""
 
@@ -2642,7 +2646,7 @@ msgstr ""
 msgid "For a Steam game the choice is written into Steam's launch options, with Steam closed; Steam started before the change keeps the old options."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:722
+#: bigame-engine/bigame-ui/src/views/tuning.rs:729
 msgid "For games started from Big Game Mode (Games → Launch (Turbo)). A game's profile can force Gamescope on or off, or set any of these values for itself."
 msgstr ""
 
@@ -2662,7 +2666,7 @@ msgstr ""
 msgid "For this game when Big Game Mode starts it, and in its Steam launch options or its settings in Heroic when one of them starts it (written when you save, with that launcher closed)."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1620
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1627
 msgid "For those who want to look under the hood. The defaults suit almost everyone: nothing here needs changing to play."
 msgstr ""
 
@@ -2701,7 +2705,7 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:65
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
 #: bigame-engine/bigame-ui/src/views/home.rs:1591
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1364
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1371
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1573
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:698
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:306
@@ -2744,7 +2748,7 @@ msgstr ""
 #: bigame-engine/bigame-core/src/graphics/backend.rs:240
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:120
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:139
-#: bigame-engine/bigame-core/src/health.rs:1109
+#: bigame-engine/bigame-core/src/health.rs:1122
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:37
 #: bigame-engine/bigame-ui/src/views/home.rs:151
 #: bigame-engine/bigame-ui/src/views/home.rs:1629
@@ -2894,12 +2898,12 @@ msgstr ""
 msgid "Games with files installed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1431
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1438
 msgid "Games → the game → Edit profile → Frame generation. A game whose AI Graphics has OptiScaler generating frames launches with lsfg-vk off."
 msgstr ""
 
 #: bigame-engine/bigame-core/src/game_crash.rs:66
-#: bigame-engine/bigame-core/src/health.rs:1131
+#: bigame-engine/bigame-core/src/health.rs:1144
 msgid "Gamescope"
 msgstr ""
 
@@ -2912,8 +2916,8 @@ msgid "Gamescope for games started from Big Game Mode: filter, sharpness, render
 msgstr ""
 
 #: bigame-engine/bigame-core/src/gamescope.rs:149
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1717
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1731
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1724
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1738
 msgid "Gamescope is not installed"
 msgstr ""
 
@@ -2925,7 +2929,7 @@ msgstr ""
 msgid "Gamescope is turned on for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1713
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1720
 msgid "Gamescope options this build accepts"
 msgstr ""
 
@@ -2949,7 +2953,7 @@ msgstr ""
 msgid "Gamescope resolution needs both width and height"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:520
+#: bigame-engine/bigame-ui/src/views/tuning.rs:527
 msgid "Gamescope updated in Steam's launch options: %s"
 msgstr ""
 
@@ -2962,7 +2966,7 @@ msgstr ""
 msgid "Gamescope upscaling for this game: two upscalers in series"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1071
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1078
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1653
 msgid "Gamescope upscaling is on; Wine FSR was turned off"
 msgstr ""
@@ -3168,7 +3172,7 @@ msgstr ""
 msgid "Heroic is open: it keeps this game's settings in memory and would discard the change"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:462
+#: bigame-engine/bigame-ui/src/views/tuning.rs:469
 msgid "Heroic is open: its games with launch settings of their own keep the old ones until it is closed"
 msgstr ""
 
@@ -3181,7 +3185,7 @@ msgstr ""
 msgid "Heroic is running a game: close the game first. Heroic keeps this game's settings in memory and would discard the change."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:455
+#: bigame-engine/bigame-ui/src/views/tuning.rs:462
 msgid "Heroic is running a game: its games keep their old launch settings until Heroic is closed and Tuning is saved again"
 msgstr ""
 
@@ -3267,7 +3271,7 @@ msgstr ""
 msgid "How much every disk reads and writes each second, together."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1539
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1546
 msgid "How often falcond looks for a running game. Lower reacts sooner and costs more; the default is 9000."
 msgstr ""
 
@@ -3292,7 +3296,7 @@ msgstr ""
 msgid "Hybrid graphics"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:878
+#: bigame-engine/bigame-ui/src/views/tuning.rs:885
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1564
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:301
 msgid "Image quality"
@@ -3328,7 +3332,7 @@ msgstr ""
 msgid "In Heroic's Flatpak, vkBasalt reads its own file inside Heroic's folder, not the look chosen in Tuning: without one it uses its own sharpening (CAS)."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:974
+#: bigame-engine/bigame-core/src/health.rs:987
 msgid "In Optimization, open Tuning (shown in advanced mode) and choose Desktop as the profile set"
 msgstr ""
 
@@ -3392,7 +3396,7 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:341
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:336
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:561
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1684
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1691
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Installed"
 msgstr ""
@@ -3422,7 +3426,7 @@ msgstr ""
 msgid "Installed, but the game did not load it"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1455
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1462
 msgid "Installed. Shown per game, from its profile (Off, On, Forced); Details says whether it loaded in the running game."
 msgstr ""
 
@@ -3467,7 +3471,7 @@ msgstr ""
 msgid "It is kept in the game's settings and written once that is possible."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1272
+#: bigame-engine/bigame-core/src/health.rs:1285
 msgid "It is set in the computer's firmware (Above 4G Decoding and Re-Size BAR). Some games gain from it; it has not been measured on this machine, and Big Game Mode does not change firmware settings"
 msgstr ""
 
@@ -3514,7 +3518,7 @@ msgid "Journal and log files"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1968
-#: bigame-engine/bigame-ui/src/views/tuning.rs:983
+#: bigame-engine/bigame-ui/src/views/tuning.rs:990
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1294
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:865
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:207
@@ -3623,7 +3627,7 @@ msgstr ""
 msgid "Launch settings"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:441
+#: bigame-engine/bigame-ui/src/views/tuning.rs:448
 msgid "Launch settings updated in Heroic's settings: %s"
 msgstr ""
 
@@ -3762,7 +3766,7 @@ msgstr ""
 msgid "Logs show why. Turning Turbo off and on again starts it again."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1169
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1176
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:935
 msgid "Look"
 msgstr ""
@@ -3823,7 +3827,7 @@ msgstr ""
 msgid "Managed per game"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1125
+#: bigame-engine/bigame-core/src/health.rs:1138
 msgid "MangoHud"
 msgstr ""
 
@@ -3835,11 +3839,11 @@ msgstr ""
 msgid "MangoHud counts generated frames: the number shown is presented frames, not rendered ones"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1163
+#: bigame-engine/bigame-core/src/health.rs:1176
 msgid "MangoHud in Heroic (Flatpak)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1165
+#: bigame-engine/bigame-core/src/health.rs:1178
 msgid "MangoHud in Lutris (Flatpak)"
 msgstr ""
 
@@ -3958,7 +3962,7 @@ msgid "Mode %s applied"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:850
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1444
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1451
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1579
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:313
 msgid "Monitoring"
@@ -4001,8 +4005,8 @@ msgstr ""
 msgid "Multiplier, flow scale, HDR and present mode"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1166
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1469
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1173
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1476
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:263
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:285
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:310
@@ -4033,7 +4037,7 @@ msgstr ""
 msgid "Nara Linux (ReShade)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1178
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1185
 msgid "Nara Linux (ReShade, three full-screen effects: costs frames)"
 msgstr ""
 
@@ -4175,7 +4179,7 @@ msgstr ""
 msgid "No connection carries the default route: this computer is offline"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1655
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1662
 msgid "No cpufreq driver reports a governor"
 msgstr ""
 
@@ -4358,27 +4362,27 @@ msgstr ""
 msgid "Not installed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1368
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1375
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1188
 msgid "Not installed. Generates extra frames between rendered ones (Lossless Scaling's method, as a Vulkan layer). It needs your own Lossless.dll."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:729
+#: bigame-engine/bigame-ui/src/views/tuning.rs:736
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:481
 msgid "Not installed. It wraps the game in a micro-compositor: scaling, a frame limit, a stable fullscreen."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1448
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1455
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1430
 msgid "Not installed. The performance overlay; it also captures the frametimes Measure in this game uses."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1120
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1127
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:954
 msgid "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1603
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1610
 msgid "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable."
 msgstr ""
 
@@ -4441,7 +4445,7 @@ msgstr ""
 msgid "Not supported"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1766
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1773
 msgid "Not supported by this Gamescope"
 msgstr ""
 
@@ -4570,11 +4574,11 @@ msgstr ""
 msgid "Now"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:622
+#: bigame-engine/bigame-ui/src/views/tuning.rs:629
 msgid "Now: %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:623
+#: bigame-engine/bigame-ui/src/views/tuning.rs:630
 msgid "Now: the kernel's own scheduler"
 msgstr ""
 
@@ -4702,7 +4706,7 @@ msgstr ""
 msgid "Only an administrator can write these lines there, by hand:"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:864
+#: bigame-engine/bigame-ui/src/views/tuning.rs:871
 msgid "Only for the FSR filter"
 msgstr ""
 
@@ -4805,7 +4809,7 @@ msgstr ""
 msgid "OptiScaler %s as installed is neither in the cache nor a known release"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1356
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1359
 msgid "OptiScaler %s is already installed"
 msgstr ""
 
@@ -5035,12 +5039,12 @@ msgstr ""
 msgid "Outcome"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:784
+#: bigame-engine/bigame-ui/src/views/tuning.rs:791
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:553
 msgid "Output size"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1472
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1479
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1462
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:295
 msgid "Overlay style"
@@ -5092,7 +5096,7 @@ msgstr ""
 msgid "Peak today"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1462
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1469
 msgid "Per game"
 msgstr ""
 
@@ -5111,7 +5115,7 @@ msgstr ""
 #: bigame-engine/bigame-core/src/turbo_preset.rs:85
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:33
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:121
-#: bigame-engine/bigame-ui/src/views/tuning.rs:563
+#: bigame-engine/bigame-ui/src/views/tuning.rs:570
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1533
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:133
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:213
@@ -5132,7 +5136,7 @@ msgid "Performance impact not measured"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:471
-#: bigame-engine/bigame-ui/src/views/tuning.rs:577
+#: bigame-engine/bigame-ui/src/views/tuning.rs:584
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1211
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:222
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:623
@@ -5334,7 +5338,7 @@ msgid "Profile saved. Written into Heroic's settings for this game."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:161
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1579
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1586
 #: bigame-engine/bigame-ui/src/widgets/info.rs:201
 msgid "Profile set"
 msgstr ""
@@ -5473,7 +5477,7 @@ msgstr ""
 msgid "Raises the presented frame rate, not the rendered one, and adds latency. Evidence: liblsfg-vk mapped in the game, and lsfg-vk's entry for it."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1375
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1382
 msgid "Raises the presented frame rate, not the rendered one, and adds latency. Off sets every entry aside; on puts them back."
 msgstr ""
 
@@ -5530,8 +5534,8 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1436
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1457
 #: bigame-engine/bigame-ui/src/views/report.rs:172
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1632
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1715
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1639
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1722
 msgid "Reading…"
 msgstr ""
 
@@ -5632,7 +5636,7 @@ msgid "Rename this profile?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:341
-#: bigame-engine/bigame-ui/src/views/tuning.rs:776
+#: bigame-engine/bigame-ui/src/views/tuning.rs:783
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:543
 msgid "Render size"
 msgstr ""
@@ -5667,7 +5671,7 @@ msgstr ""
 msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1758
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1778
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr ""
 
@@ -5706,12 +5710,12 @@ msgstr ""
 msgid "Rescan game library"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1256
-#: bigame-engine/bigame-core/src/health.rs:1266
+#: bigame-engine/bigame-core/src/health.rs:1269
+#: bigame-engine/bigame-core/src/health.rs:1279
 msgid "Resizable BAR"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:949
+#: bigame-engine/bigame-ui/src/views/tuning.rs:956
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1097
 msgid "Resolved: %s is the only upscaler"
 msgstr ""
@@ -5924,12 +5928,16 @@ msgstr ""
 msgid "Save, then start the game with Launch (Turbo) or from its own launcher."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:135
+#: bigame-engine/bigame-ui/src/views/tuning.rs:144
+msgid "Saved, but falcond does not run with these settings"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/tuning.rs:137
 msgid "Saved, but the session environment could not be updated: games started now do not get the change until you log in again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1291
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1509
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1298
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1516
 msgid "Saved. It applies the next time a game starts."
 msgstr ""
 
@@ -5938,11 +5946,11 @@ msgstr ""
 msgid "Saving…"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1544
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1551
 msgid "Scan interval"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1534
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1541
 msgid "Scan interval (ms)"
 msgstr ""
 
@@ -5963,7 +5971,7 @@ msgstr ""
 msgid "Scheduler at boot"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:637
+#: bigame-engine/bigame-ui/src/views/tuning.rs:644
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:291
 #: bigame-engine/bigame-ui/src/widgets/info.rs:166
 msgid "Scheduler mode"
@@ -6258,7 +6266,7 @@ msgstr ""
 msgid "Stays in the tray when the window is closed"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1119
+#: bigame-engine/bigame-core/src/health.rs:1132
 msgid "Steam"
 msgstr ""
 
@@ -6266,12 +6274,12 @@ msgstr ""
 msgid "Steam Activity"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1478
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1485
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:308
 msgid "Steam Deck — basic"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1479
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1486
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:309
 msgid "Steam Deck — full"
 msgstr ""
@@ -6280,7 +6288,7 @@ msgstr ""
 msgid "Steam app %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:543
+#: bigame-engine/bigame-ui/src/views/tuning.rs:550
 msgid "Steam could not be opened again"
 msgstr ""
 
@@ -6292,7 +6300,7 @@ msgstr ""
 msgid "Steam did not close within a minute"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:528
+#: bigame-engine/bigame-ui/src/views/tuning.rs:535
 msgid "Steam is open: its games with Gamescope keep the old sizes until it is closed"
 msgstr ""
 
@@ -6596,7 +6604,7 @@ msgstr ""
 msgid "The game could not be read again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:777
+#: bigame-engine/bigame-ui/src/views/tuning.rs:784
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:544
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:748
 msgid "The game draws at this size"
@@ -6667,7 +6675,7 @@ msgstr ""
 msgid "The game's own setting could not be put back yet"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:778
+#: bigame-engine/bigame-ui/src/views/tuning.rs:785
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:546
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:754
 msgid "The game's own size"
@@ -6711,7 +6719,7 @@ msgstr ""
 msgid "The journal and log files of a game session (advanced mode)."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1638
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1645
 msgid "The kernel's rule for the CPU's clock. Big Game Mode does not set it: power-profiles-daemon does, from the power profile. Performance mode (above) asks for the performance profile while a game runs, and it goes back afterwards."
 msgstr ""
 
@@ -6808,7 +6816,7 @@ msgstr ""
 msgid "The performance overlay: frame rate, frame times, processor and graphics card. How it looks is chosen in Tuning → Monitoring."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:578
+#: bigame-engine/bigame-ui/src/views/tuning.rs:585
 msgid "The performance power profile while a game whose profile asks for it runs. Off, no game gets it."
 msgstr ""
 
@@ -6889,7 +6897,7 @@ msgstr ""
 msgid "The runs varied too much to say whether Turbo helps. Close other programs and measure again, with more runs."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:786
+#: bigame-engine/bigame-ui/src/views/tuning.rs:793
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:556
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:766
 msgid "The same as the render size"
@@ -6964,7 +6972,7 @@ msgstr ""
 msgid "These games generate frames, so they are not capped: %s."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:503
+#: bigame-engine/bigame-ui/src/views/tuning.rs:510
 msgid "These games' launch options already run a Gamescope of their own, so Big Game Mode's was not added: %s"
 msgstr ""
 
@@ -6993,7 +7001,7 @@ msgstr ""
 msgid "This copy is a Linux build: it runs here without Proton or Wine."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1202
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1209
 msgid "This file does not exist"
 msgstr ""
 
@@ -7290,7 +7298,7 @@ msgstr ""
 msgid "Two upscalers in series"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:888
+#: bigame-engine/bigame-ui/src/views/tuning.rs:895
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:857
 msgid "Two upscalers in series scale the image twice. Until one is chosen, Wine FSR is switched off at launch for games Gamescope upscales."
 msgstr ""
@@ -7358,7 +7366,7 @@ msgstr ""
 msgid "Update or reinstall falcond with a build for this processor. Turning Turbo off and on again does not help: the same package crashes the same way."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:785
+#: bigame-engine/bigame-ui/src/views/tuning.rs:792
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:554
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:760
 msgid "Upscaled to this size, usually the screen's"
@@ -7396,7 +7404,7 @@ msgstr ""
 msgid "Upscaling filters"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1130
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1137
 msgid "Upscaling inside the game (FSR 4, XeSS, DLSS through OptiScaler) is set from the game's card in Games. A game with it launches without Wine FSR and without a Gamescope render size."
 msgstr ""
 
@@ -7406,7 +7414,7 @@ msgid "Use"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1988
-#: bigame-engine/bigame-ui/src/views/tuning.rs:992
+#: bigame-engine/bigame-ui/src/views/tuning.rs:999
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1306
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:877
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:208
@@ -7474,11 +7482,11 @@ msgstr ""
 msgid "Variable"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:755
+#: bigame-engine/bigame-ui/src/views/tuning.rs:762
 msgid "Version %v · wraps games started from Big Game Mode"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1735
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1742
 msgid "Version %v — %n option detected from --help"
 msgid_plural "Version %v — %n options detected from --help"
 msgstr[0] ""
@@ -7516,7 +7524,7 @@ msgstr ""
 msgid "Visual filters (sharpening, colour) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1149
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1156
 msgid "Visual filters (sharpening, colour), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off."
 msgstr ""
 
@@ -7626,6 +7634,10 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:992
 msgid "What only the game's own menu can do."
+msgstr ""
+
+#: bigame-engine/bigame-core/src/health.rs:960
+msgid "What ran before Turbo"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:28
@@ -7744,7 +7756,7 @@ msgstr ""
 msgid "Which CCD games prefer on an AMD X3D processor"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:681
+#: bigame-engine/bigame-ui/src/views/tuning.rs:688
 msgid "Which CCD games prefer while Turbo is on"
 msgstr ""
 
@@ -7786,7 +7798,7 @@ msgstr ""
 msgid "Wine FSR"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:887
+#: bigame-engine/bigame-ui/src/views/tuning.rs:894
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:856
 msgid "Wine FSR and Gamescope upscaling are both on"
 msgstr ""
@@ -7815,12 +7827,12 @@ msgstr ""
 msgid "Wine FSR is also on for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1023
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1030
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1647
 msgid "Wine FSR is on; Gamescope now renders at the game's own size"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1696
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1703
 msgid "Wine FSR is written to ~/.config/environment.d/bigame-mode.conf and pushed into the user systemd manager, so every game started afterwards inherits it. vkBasalt is not: a Vulkan layer in ~/.local/share/vulkan/implicit_layer.d gives it to the games Steam starts, and to no other program."
 msgstr ""
 
@@ -7832,7 +7844,7 @@ msgstr ""
 msgid "Wine FSR quality modes"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:879
+#: bigame-engine/bigame-ui/src/views/tuning.rs:886
 msgid "Wine FSR, and the file vkBasalt reads, are set in the session environment for every game started afterwards. A launcher already running (Steam) keeps its old environment: close and reopen it. vkBasalt itself reaches games only."
 msgstr ""
 
@@ -7844,7 +7856,7 @@ msgstr ""
 msgid "Wine's own upscaling for Proton games in exclusive fullscreen"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:897
+#: bigame-engine/bigame-ui/src/views/tuning.rs:904
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1019
 msgid "Wine's own upscaling for Proton games in exclusive fullscreen (WINE_FULLSCREEN_FSR=1)"
 msgstr ""
@@ -7879,7 +7891,7 @@ msgstr ""
 msgid "Without it"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1419
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1426
 msgid "Without it lsfg-vk loads and generates nothing, so it is switched off at launch."
 msgstr ""
 
@@ -7891,7 +7903,7 @@ msgstr ""
 msgid "Working: %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:741
+#: bigame-engine/bigame-ui/src/views/tuning.rs:748
 msgid "Wraps games started from Big Game Mode"
 msgstr ""
 
@@ -7952,11 +7964,11 @@ msgstr ""
 msgid "Written into this game's Steam launch options when you save, with Steam closed; your own options there are kept."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1473
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1480
 msgid "Written to ~/.config/MangoHud/MangoHud.conf; your own file is kept and comes back with “My own file”."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1170
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1177
 msgid "Written to ~/.config/vkBasalt/vkBasalt.conf; your own file is kept and comes back with “My own file”."
 msgstr ""
 
@@ -8081,7 +8093,7 @@ msgstr ""
 msgid "anti-cheat"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:508
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:513
 msgid "apply failed and was rolled back"
 msgstr ""
 
@@ -8117,7 +8129,7 @@ msgstr ""
 msgid "available: Proton and Wine synchronise game threads through the kernel when they support it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:862
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:886
 msgid "backup %s is damaged; not restoring it"
 msgstr ""
 
@@ -8276,6 +8288,10 @@ msgstr ""
 msgid "falcond asks scx_loader when the game starts; a failure is in Logs (scx_loader, falcond). Turning Turbo off and on again makes it retry."
 msgstr ""
 
+#: bigame-engine/bigame-core/src/config.rs:378
+msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:544
 msgid "falcond could not protect a game's VRAM: %s"
 msgstr ""
@@ -8309,7 +8325,7 @@ msgstr ""
 msgid "falcond failed"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:956
+#: bigame-engine/bigame-core/src/health.rs:969
 msgid "falcond features"
 msgstr ""
 
@@ -8395,7 +8411,7 @@ msgstr ""
 msgid "falcond owns the scheduler; Booster does not write it to avoid two controllers contending for the same state"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:971
+#: bigame-engine/bigame-core/src/health.rs:984
 msgid "falcond profile set"
 msgstr ""
 
@@ -8415,12 +8431,16 @@ msgstr ""
 msgid "falcond restarts"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1545
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1552
 msgid "falcond sees a game start at once, from the kernel's process events. The scan is its safety net: every so many milliseconds, once no process has started for that long, it reads the process list again, which catches a game whose name changes after it starts. 9000 ms (9 s) is falcond's default; lower costs a little CPU for nothing on most machines."
 msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:270
 msgid "falcond sets it for each game from the game's profile; when the game exits it puts back the profile that was in use when falcond started, not one chosen later"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/health.rs:954
+msgid "falcond settings file"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/info.rs:202
@@ -8435,6 +8455,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/app.rs:551
 #: bigame-engine/bigame-ui/src/standing.rs:212
 msgid "falcond stopped unexpectedly"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/config.rs:514
+msgid "falcond stopped, and Turbo with it"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:232
@@ -8576,7 +8600,7 @@ msgstr ""
 msgid "graphics injection is disabled for games with anti-cheat"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:973
+#: bigame-engine/bigame-core/src/health.rs:986
 msgid "handheld profiles on a machine that is not a handheld: games run in power-saving mode"
 msgstr ""
 
@@ -8632,7 +8656,7 @@ msgstr ""
 msgid "installed, but the running game did not load it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1071
+#: bigame-engine/bigame-core/src/health.rs:1084
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"
 msgstr ""
 
@@ -8672,8 +8696,12 @@ msgstr ""
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1673
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1687
 msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/health.rs:962
+msgid "its record was damaged, so the power profile and the scheduler may not be the ones from before Turbo; choose the ones you want, then remove the damaged record"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:779
@@ -8740,7 +8768,7 @@ msgstr ""
 msgid "lsfg-vk cannot generate frames with this Lossless.dll (%s): update Lossless Scaling and choose its Lossless.dll again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1374
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1381
 msgid "lsfg-vk for every game with an entry"
 msgstr ""
 
@@ -8774,7 +8802,7 @@ msgstr ""
 msgid "lsfg-vk loads and generates nothing, so Big Game Mode switches it off at launch."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1418
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1425
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1281
 msgid "lsfg-vk needs your Lossless.dll"
 msgstr ""
@@ -8821,7 +8849,7 @@ msgstr ""
 msgid "median"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1103
+#: bigame-engine/bigame-core/src/health.rs:1116
 msgid "missing: many Proton games and Steam itself need it"
 msgstr ""
 
@@ -8894,7 +8922,7 @@ msgid "no profile yet"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:447
-#: bigame-engine/bigame-core/src/health.rs:1111
+#: bigame-engine/bigame-core/src/health.rs:1124
 msgid "no render GPU was identified"
 msgstr ""
 
@@ -8923,7 +8951,7 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:657
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1451
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1476
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1686
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1693
 msgid "none"
 msgstr ""
 
@@ -8956,19 +8984,19 @@ msgstr ""
 msgid "not held off"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1128
+#: bigame-engine/bigame-core/src/health.rs:1141
 msgid "not installed · frame-time capture and the in-game overlay"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1078
+#: bigame-engine/bigame-core/src/health.rs:1091
 msgid "not installed · no conflict with falcond"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1122
+#: bigame-engine/bigame-core/src/health.rs:1135
 msgid "not installed · the launcher for most games here"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1134
+#: bigame-engine/bigame-core/src/health.rs:1147
 msgid "not installed · the micro-compositor used for scaling and frame limiting"
 msgstr ""
 
@@ -8984,11 +9012,11 @@ msgstr ""
 msgid "not offered: %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1213
+#: bigame-engine/bigame-core/src/health.rs:1226
 msgid "not reachable: Turbo and profile changes cannot be made"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1058
+#: bigame-engine/bigame-core/src/health.rs:1071
 msgid "not reachable: game profiles cannot switch the power profile"
 msgstr ""
 
@@ -9000,7 +9028,7 @@ msgstr ""
 msgid "nothing in this profile needs Gamescope, so the game runs directly"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:422
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:427
 msgid "nothing to install"
 msgstr ""
 
@@ -9012,7 +9040,7 @@ msgstr ""
 msgid "of %t in use (%p)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1269
+#: bigame-engine/bigame-core/src/health.rs:1282
 msgid "off: the CPU reaches %s of the card's %s of video memory at a time"
 msgstr ""
 
@@ -9020,7 +9048,7 @@ msgstr ""
 msgid "on battery, holding the performance power profile costs more in heat and throttling than it returns"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1259
+#: bigame-engine/bigame-core/src/health.rs:1272
 msgid "on: the CPU can reach all %s of video memory"
 msgstr ""
 
@@ -9062,8 +9090,8 @@ msgstr ""
 msgid "power limit"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1049
-#: bigame-engine/bigame-core/src/health.rs:1056
+#: bigame-engine/bigame-core/src/health.rs:1062
+#: bigame-engine/bigame-core/src/health.rs:1069
 msgid "power-profiles-daemon"
 msgstr ""
 
@@ -9081,12 +9109,12 @@ msgid "prefers the cache-stacked CCD while the game runs, as falcond's profiles 
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/report.rs:266
-#: bigame-engine/bigame-core/src/health.rs:1098
-#: bigame-engine/bigame-core/src/health.rs:1144
+#: bigame-engine/bigame-core/src/health.rs:1111
+#: bigame-engine/bigame-core/src/health.rs:1157
 msgid "present"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1183
+#: bigame-engine/bigame-core/src/health.rs:1196
 msgid "present; game profiles can prefer the cache CCD"
 msgstr ""
 
@@ -9102,7 +9130,7 @@ msgstr ""
 msgid "proxy"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1207
+#: bigame-engine/bigame-core/src/health.rs:1220
 msgid "reachable"
 msgstr ""
 
@@ -9165,15 +9193,15 @@ msgid "runs DLSS"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:1002
-#: bigame-engine/bigame-core/src/health.rs:1007
-#: bigame-engine/bigame-core/src/health.rs:981
-#: bigame-engine/bigame-core/src/health.rs:989
-#: bigame-engine/bigame-core/src/health.rs:993
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1677
+#: bigame-engine/bigame-core/src/health.rs:1006
+#: bigame-engine/bigame-core/src/health.rs:1015
+#: bigame-engine/bigame-core/src/health.rs:1020
+#: bigame-engine/bigame-core/src/health.rs:994
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1684
 msgid "sched-ext"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1664
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1671
 msgid "sched-ext availability"
 msgstr ""
 
@@ -9181,7 +9209,7 @@ msgstr ""
 msgid "sched-ext is available, but no scheduler has been measured faster for games in general; the game's profile can choose one"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1678
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1685
 msgid "sched-ext lets a CPU scheduler run as a program the kernel loads (scx_lavd, scx_bpfland…), instead of the kernel's own. It needs a kernel built with it (6.12 or later) and the scx-scheds package. The scheduler chosen in Performance is loaded while Turbo is on."
 msgstr ""
 
@@ -9287,11 +9315,11 @@ msgstr ""
 msgid "the Nara Linux style's shaders are not downloaded"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:346
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:351
 msgid "the backup of %s does not match the original"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1032
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1056
 msgid "the cached copy of %s is not what was installed"
 msgstr ""
 
@@ -9337,7 +9365,7 @@ msgstr ""
 msgid "the game is running without FSR4_UPGRADE=1 in its environment, so Proton did not hand its FSR to the FSR 4 provider"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:981
+#: bigame-engine/bigame-core/src/graphics/mod.rs:984
 #: bigame-engine/bigame-core/src/graphics/plan.rs:352
 msgid "the game list blocks graphics injection for this game: %s"
 msgstr ""
@@ -9407,17 +9435,17 @@ msgstr ""
 msgid "the game's XeSS"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1001
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1004
 msgid "the game's executable was not found"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1733
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1745
 msgid "the game's files were put back, but its own setting could not be (%s); Restore tries it again"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1011
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1045
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:672
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1035
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1069
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:677
 msgid "the game's folder %s is not there; nothing was changed"
 msgstr ""
 
@@ -9465,11 +9493,11 @@ msgstr ""
 msgid "the game's own upscaler that OptiScaler takes over is off: choose it in the game's graphics menu (the plan names it)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1134
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1137
 msgid "the game's setting could not be recorded, nor put back: it stays switched on in the game's settings"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1130
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1133
 msgid "the game's setting could not be recorded; it was put back"
 msgstr ""
 
@@ -9489,7 +9517,7 @@ msgstr ""
 msgid "the kernel has the dmem controller, but it is not handed down to the game's cgroup"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1352
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1355
 msgid "the last change to %s did not finish"
 msgstr ""
 
@@ -9509,7 +9537,7 @@ msgstr ""
 msgid "the neural pass runs on the game's own FSR output; documented for Windows, not established under Proton"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1292
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1295
 msgid "the new choice could not be installed; the game has its own files, as after Restore"
 msgstr ""
 
@@ -9570,11 +9598,11 @@ msgstr ""
 msgid "the session environment did not change: missing %s, still set %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1405
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1408
 msgid "the update failed, and putting OptiScaler %s back failed too (%s); the game has its own files"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1398
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1401
 msgid "the update failed; OptiScaler %s was put back"
 msgstr ""
 
@@ -9592,7 +9620,7 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/home.rs:303
 #: bigame-engine/bigame-ui/src/views/home.rs:764
 #: bigame-engine/bigame-ui/src/views/profiles.rs:884
-#: bigame-engine/bigame-ui/src/views/tuning.rs:328
+#: bigame-engine/bigame-ui/src/views/tuning.rs:335
 #: bigame-engine/bigame-ui/src/widgets/error_indicator.rs:187
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:745
 #: bigame-engine/bigame-ui/src/window.rs:673
@@ -9600,15 +9628,15 @@ msgstr ""
 msgid "the worker thread stopped"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1428
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1431
 msgid "there is no earlier version to go back to"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:782
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:805
 msgid "these files could not be put back, and Restore tries them again: %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1481
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1484
 msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
 msgstr ""
 
@@ -9617,7 +9645,7 @@ msgstr ""
 msgid "this CPU has no 3D V-Cache"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1190
+#: bigame-engine/bigame-core/src/health.rs:1203
 msgid "this CPU has none"
 msgstr ""
 
@@ -9633,11 +9661,11 @@ msgstr ""
 msgid "this falcond build crashed on this processor (illegal instruction), so it is not started again until the package changes; Turbo applies the general settings without per-game profiles"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:961
+#: bigame-engine/bigame-core/src/health.rs:974
 msgid "this falcond predates VRAM protection (DMEM) and split-lock handling"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:959
+#: bigame-engine/bigame-core/src/health.rs:972
 msgid "this falcond predates VRAM protection (DMEM) and split-lock handling; the kernel supports DMEM, so a newer falcond could use it"
 msgstr ""
 
@@ -9669,7 +9697,7 @@ msgstr ""
 msgid "this kernel or its cgroup setup does not let falcond protect a game's VRAM (DMEM); games run without that protection"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/health.rs:1171
+#: bigame-engine/bigame-core/src/health.rs:1184
 msgid "this launcher runs as a Flatpak and cannot see the system's MangoHud: games it starts get no overlay (Heroic refuses to start one with its MangoHud switch on) until MangoHud's Flatpak extension for its runtime is installed"
 msgstr ""
 
@@ -9677,9 +9705,9 @@ msgstr ""
 msgid "this machine exposes no CPU frequency control"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1109
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1278
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1345
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1112
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1281
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1348
 msgid "this plan installs nothing"
 msgstr ""
 
@@ -9743,7 +9771,7 @@ msgstr ""
 #: bigame-engine/bigame-core/src/graphics/report.rs:154
 #: bigame-engine/bigame-core/src/graphics/scan.rs:130
 #: bigame-engine/bigame-ui/src/views/report.rs:194
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1743
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1750
 msgid "unknown"
 msgstr ""
 
@@ -9792,11 +9820,11 @@ msgstr ""
 msgid "vkBasalt sharpening"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1203
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1210
 msgid "vkBasalt then uses its own defaults."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/tuning.rs:1165
+#: bigame-engine/bigame-ui/src/views/tuning.rs:1172
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:284
 msgid "vkBasalt's default"
 msgstr ""

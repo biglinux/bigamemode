@@ -950,6 +950,19 @@ pub fn collect() -> Vec<Check> {
     {
         out.push(c);
     }
+    if let Some(why) = crate::config::cannot_start().filter(|_| caps.falcond_installed) {
+        out.push(check(N_("falcond settings file"), Status::Error, why, None));
+    }
+    let set_aside = Path::new(crate::turbo::BEFORE_RECORD).with_extension("unusable.json");
+    if set_aside.exists() {
+        let file = set_aside.display().to_string();
+        out.push(check(
+            N_("What ran before Turbo"),
+            Status::Warning,
+            N_("its record was damaged, so the power profile and the scheduler may not be the ones from before Turbo; choose the ones you want, then remove the damaged record"),
+            cmd(format!("sudo rm {file}")),
+        ));
+    }
     if status.as_ref().is_some_and(|s| s.dmem_cgroup.is_none()) && caps.falcond_installed {
         let kernel_can = Path::new("/sys/fs/cgroup/dmem.capacity").exists();
         out.push(check(
