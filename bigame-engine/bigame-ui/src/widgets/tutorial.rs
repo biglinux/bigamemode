@@ -33,7 +33,7 @@ struct Help {
 
 /// Show the help for the page named `tab` (its `AdwViewStack` child name).
 pub fn show(widget: &impl IsA<gtk4::Widget>, tab: &str) {
-    let help = content(tab);
+    let help = content(tab, crate::settings::load().advanced_mode);
 
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
     page.set_margin_start(24);
@@ -157,13 +157,13 @@ fn step_row(n: u32, text: &str) -> gtk4::Box {
     row
 }
 
-/// The help for a page.
+/// The help for a page, with what only `advanced` mode shows when it is on.
 #[expect(
     clippy::too_many_lines,
     reason = "one entry per page; splitting the table would only scatter it"
 )]
-fn content(tab: &str) -> Help {
-    match tab {
+fn content(tab: &str, advanced: bool) -> Help {
+    let mut help = match tab {
         "home" => Help {
             icon: "go-home-symbolic",
             title: i18n("Home"),
@@ -219,13 +219,21 @@ fn content(tab: &str) -> Help {
             title: i18n("Games"),
             lead: i18n("Your installed games, and the profile that tunes each one."),
             steps: vec![
-                i18n("Find the game: search by name, or filter by launcher and by whether it has a profile."),
+                if advanced {
+                    i18n("Find the game: search by name, or filter by launcher and by whether it has a profile.")
+                } else {
+                    i18n("Find the game: search by name.")
+                },
                 i18n(
                     "Open its menu (⋮) and choose Create with Wizard, or Edit when it already has a profile.",
                 ),
-                i18n(
-                    "Change only what this game needs. Options left on “General configuration” follow Tuning.",
-                ),
+                if advanced {
+                    i18n(
+                        "Change only what this game needs. Options left on “General configuration” follow Tuning.",
+                    )
+                } else {
+                    i18n("Change only what this game needs.")
+                },
                 i18n("Save, then start the game with Launch (Turbo) or from its own launcher."),
             ],
             parts: vec![
@@ -440,7 +448,7 @@ fn content(tab: &str) -> Help {
                     ),
                 ),
                 (
-                    "dialog-error-symbolic",
+                    "input-gaming-symbolic",
                     i18n("Games that crashed"),
                     i18n(
                         "Each game that closed with an error: when, what showed it, what the game said, and what else was in it. The same extras in every crash of a game are worth leaving out of it.",
@@ -545,10 +553,29 @@ fn content(tab: &str) -> Help {
                     i18n("Profiles that can never match their game, and the fix."),
                 ),
                 (
+                    "bigame-shield-symbolic",
+                    i18n("Game Information"),
+                    i18n(
+                        "Whether ProtonDB, Are We Anti-Cheat Yet? and Steam are asked about your games, and what of it the cards show.",
+                    ),
+                ),
+                (
                     "edit-undo-symbolic",
-                    i18n("Hand falcond back"),
+                    i18n("Control of falcond"),
                     i18n(
                         "Return falcond to exactly the state it was in before Big Game Mode first changed it.",
+                    ),
+                ),
+                (
+                    "preferences-other-symbolic",
+                    i18n("Show advanced options"),
+                    i18n("More pages and settings for people who know their hardware"),
+                ),
+                (
+                    "view-refresh-symbolic",
+                    i18n("Restore every game's graphics"),
+                    i18n(
+                        "Takes OptiScaler and every file AI Graphics placed out of all games, from their backups. Do it before removing Big Game Mode.",
                     ),
                 ),
             ],
@@ -561,9 +588,19 @@ fn content(tab: &str) -> Help {
             steps: Vec::new(),
             parts: vec![
                 (
+                    "input-gaming-symbolic",
+                    i18n("Right now"),
+                    i18n("While a game runs: what is in force for it, read as the page is shown."),
+                ),
+                (
                     "object-select-symbolic",
                     i18n("Applied and verified"),
                     i18n("Changed, then read back from the system to confirm it took."),
+                ),
+                (
+                    "edit-undo-symbolic",
+                    i18n("Put back"),
+                    i18n("What was put back when Turbo was turned off."),
                 ),
                 (
                     "system-users-symbolic",
@@ -582,8 +619,17 @@ fn content(tab: &str) -> Help {
                     i18n("Did not take effect"),
                     i18n("Attempted, and the system did not change: the reason is on the row."),
                 ),
+                (
+                    "document-send-symbolic",
+                    i18n("Support report"),
+                    i18n(
+                        "Everything a supporter needs about this machine. Your username, home \
+                         directory, hostname and public network addresses are removed as the \
+                         report is built.",
+                    ),
+                ),
             ],
-            tip: i18n("Each new Turbo report replaces this one; Home shows its summary under Now."),
+            tip: i18n("Each new Turbo report replaces this one."),
         },
         _ => Help {
             icon: "help-about-symbolic",
@@ -593,7 +639,16 @@ fn content(tab: &str) -> Help {
             parts: Vec::new(),
             tip: i18n("The welcome screen can be opened again from the main menu, under Welcome."),
         },
+    };
+    if !advanced {
+        let hidden = [
+            i18n("Live readings"),
+            i18n("Import and export"),
+            i18n("Control of falcond"),
+        ];
+        help.parts.retain(|(_, name, _)| !hidden.contains(name));
     }
+    help
 }
 
 #[cfg(test)]
@@ -615,9 +670,11 @@ mod tests {
             .chain(tabs.iter().map(|(p, t)| crate::window::help_key(p, t)));
         for page in places {
             let page = page.as_str();
-            let help = content(page);
-            assert!(!help.parts.is_empty(), "{page} has no help");
-            assert!(!help.lead.is_empty() && !help.tip.is_empty(), "{page}");
+            for advanced in [false, true] {
+                let help = content(page, advanced);
+                assert!(!help.parts.is_empty(), "{page} has no help");
+                assert!(!help.lead.is_empty() && !help.tip.is_empty(), "{page}");
+            }
         }
     }
 }
