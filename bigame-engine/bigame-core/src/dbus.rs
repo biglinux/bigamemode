@@ -4,11 +4,11 @@ use crate::bus::SYSTEM;
 
 // ── PowerProfiles ───────────────────────────────────────────────────────────
 
-/// Proxy for `net.hadess.PowerProfiles` (power-profiles-daemon).
+/// Proxy for power-profiles-daemon, or `tuned-ppd` in its place.
 #[zbus::proxy(
-    interface = "net.hadess.PowerProfiles",
-    default_service = "net.hadess.PowerProfiles",
-    default_path = "/net/hadess/PowerProfiles"
+    interface = "org.freedesktop.UPower.PowerProfiles",
+    default_service = "org.freedesktop.UPower.PowerProfiles",
+    default_path = "/org/freedesktop/UPower/PowerProfiles"
 )]
 trait PowerProfiles {
     /// Current active power profile.

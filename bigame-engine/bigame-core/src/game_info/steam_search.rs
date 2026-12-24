@@ -77,12 +77,6 @@ pub fn search_url(title: &str) -> String {
     format!("https://store.steampowered.com/api/storesearch/?term={term}&l=english&cc=US")
 }
 
-/// The game's page on Steam, for people.
-#[must_use]
-pub fn store_url(app_id: u32) -> String {
-    format!("https://store.steampowered.com/app/{app_id}/")
-}
-
 /// Ask Steam's store for the game called `title`.
 ///
 /// # Errors
@@ -251,10 +245,6 @@ mod tests {
         assert_eq!(
             search_url("LEGO®"),
             "https://store.steampowered.com/api/storesearch/?term=LEGO%C2%AE&l=english&cc=US"
-        );
-        assert_eq!(
-            store_url(870_780),
-            "https://store.steampowered.com/app/870780/"
         );
     }
 }
