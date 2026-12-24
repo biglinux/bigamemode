@@ -925,21 +925,21 @@ fn with_hash_cache<R>(f: impl FnOnce(&mut HashCache) -> R) -> R {
     f(cache.get_or_insert_with(HashCache::new))
 }
 
-/// Check every file of `m` against what was placed.
+/// Check every file of `m` against what was placed. One that is there but
+/// cannot be read, or became a link, is not what was placed: it is
+/// [`FileState::Changed`], which [`repair_missing`] leaves alone.
 #[must_use]
 pub fn verify(m: &Manifest) -> Vec<(PathBuf, FileState)> {
     m.entries
         .iter()
         .map(|e| {
-            let state = resolve_inside(&m.install_root, &e.path)
-                .ok()
-                .and_then(|t| hash_for_status(&t).ok())
-                .map_or(FileState::Missing, |h| match h {
-                    None => FileState::Missing,
-                    Some(h) if h == e.sha256 => FileState::Intact,
-                    Some(_) if e.kind == FileKind::Config => FileState::Edited,
-                    Some(_) => FileState::Changed,
-                });
+            let found = resolve_inside(&m.install_root, &e.path).and_then(|t| hash_for_status(&t));
+            let state = match found {
+                Ok(None) => FileState::Missing,
+                Ok(Some(h)) if h == e.sha256 => FileState::Intact,
+                Ok(Some(_)) if e.kind == FileKind::Config => FileState::Edited,
+                Ok(Some(_)) | Err(_) => FileState::Changed,
+            };
             (e.path.clone(), state)
         })
         .collect()
@@ -1642,6 +1642,24 @@ mod tests {
             .map(|e| read(&e.path()))
             .collect();
         assert_eq!(aside, [b"[{\"copy\": \"/where/it/is"]);
+    }
+
+    #[test]
+    fn repair_leaves_what_it_cannot_read() {
+        let fx = fixture();
+        let files = [
+            planned(&fx, "dxgi.dll", b"ours", FileKind::Binary),
+            planned(&fx, "nvngx.dll", b"ours too", FileKind::Binary),
+        ];
+        let m = apply(&fx.state, &g(&fx), src(), &files, &[]).unwrap();
+        // Another tool's: a folder and a link where the files were.
+        std::fs::remove_file(fx.game.join("dxgi.dll")).unwrap();
+        std::fs::create_dir(fx.game.join("dxgi.dll")).unwrap();
+        std::fs::remove_file(fx.game.join("nvngx.dll")).unwrap();
+        std::os::unix::fs::symlink("/elsewhere.dll", fx.game.join("nvngx.dll")).unwrap();
+        assert!(verify(&m).iter().all(|(_, s)| *s == FileState::Changed));
+        assert!(repair_missing(&m, &files).unwrap().is_empty());
+        assert!(fx.game.join("nvngx.dll").is_symlink());
     }
 
     #[test]
