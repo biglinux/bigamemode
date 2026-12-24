@@ -14,7 +14,7 @@
 //! Uses `bigame_core::profiles` for CRUD operations. Saves go through the
 //! privileged helper (D-Bus, Polkit) into falcond's user profile directory.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -675,25 +675,27 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
     // (Steam's counts after 15 minutes), so most looks ask nothing.
     {
         let weak = Rc::downgrade(&view);
+        let timer = Rc::new(Cell::new(None::<glib::SourceId>));
+        let stop = Rc::clone(&timer);
         view.grid.connect_map(move |_| {
             let weak = weak.clone();
-            glib::timeout_add_seconds_local(300, move || {
-                let Some(v) = weak.upgrade() else {
-                    return glib::ControlFlow::Break;
+            timer.set(Some(glib::timeout_add_seconds_local(300, move || {
+                let active = |v: &Rc<LibraryView>| {
+                    v.grid
+                        .root()
+                        .and_downcast::<gtk4::Window>()
+                        .is_some_and(|w| w.is_active())
                 };
-                if !v.grid.is_mapped() {
-                    return glib::ControlFlow::Break;
-                }
-                let active = v
-                    .grid
-                    .root()
-                    .and_downcast::<gtk4::Window>()
-                    .is_some_and(|w| w.is_active());
-                if active {
+                if let Some(v) = weak.upgrade().filter(active) {
                     v.request_game_info();
                 }
                 glib::ControlFlow::Continue
-            });
+            })));
+        });
+        view.grid.connect_unmap(move |_| {
+            if let Some(timer) = stop.take() {
+                timer.remove();
+            }
         });
     }
     {
