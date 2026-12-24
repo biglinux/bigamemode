@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::proc_stat::Stat;
 use crate::text::N_;
 
 // ── Process snapshot ─────────────────────────────────────────────────────────
@@ -60,10 +61,6 @@ pub fn snapshot() -> Vec<Proc> {
 /// `status`'s `Uid:` line was read for; the `stat` of the directory costs
 /// no open and no parse, for the hundreds of processes that are not the
 /// user's.
-#[expect(
-    clippy::similar_names,
-    reason = "pid and ppid are what /proc calls them"
-)]
 fn snapshot_in(root: &Path) -> Vec<Proc> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: getuid cannot fail and has no side effects.
@@ -79,9 +76,8 @@ fn snapshot_in(root: &Path) -> Vec<Proc> {
             if entry.metadata().ok()?.uid() != uid {
                 return None;
             }
-            let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
-            let (ppid, state, cpu_ticks) = parse_stat(&stat)?;
-            if state == 'Z' {
+            let stat = Stat::read(&dir)?;
+            if stat.state == 'Z' {
                 return None;
             }
             let raw = std::fs::read(dir.join("cmdline")).ok()?;
@@ -101,10 +97,10 @@ fn snapshot_in(root: &Path) -> Vec<Proc> {
             .to_owned();
             Some(Proc {
                 pid,
-                ppid,
+                ppid: stat.parent,
                 argv0,
                 cmdline,
-                cpu_ticks,
+                cpu_ticks: stat.cpu_ticks,
             })
         })
         .collect()
@@ -138,18 +134,6 @@ fn argv0_of(raw: &[u8]) -> String {
 /// the program itself.
 fn is_chromium_helper(p: &Proc) -> bool {
     p.cmdline.contains(" --type=")
-}
-
-/// `(ppid, state, utime + stime)` from `/proc/<pid>/stat`.
-fn parse_stat(stat: &str) -> Option<(u32, char, u64)> {
-    // Fields after the parenthesised comm, which may contain ") ".
-    let rest = &stat[stat.rfind(')')? + 1..];
-    let fields: Vec<&str> = rest.split_whitespace().collect();
-    let state = fields.first()?.chars().next()?;
-    let ppid = fields.get(1)?.parse().ok()?;
-    let utime: u64 = fields.get(11)?.parse().ok()?;
-    let stime: u64 = fields.get(12)?.parse().ok()?;
-    Some((ppid, state, utime + stime))
 }
 
 /// The name falcond will see for this process: the basename of `argv[0]`,
@@ -536,9 +520,10 @@ fn reaper_app_id(proc: &Proc) -> Option<String> {
 fn proton_tool(tree: &[&Proc]) -> Option<String> {
     tree.iter().find_map(|p| {
         let path = p.cmdline.split(" waitforexitandrun").next()?;
-        let path = path
-            .strip_prefix("python3 ")
-            .or_else(|| path.strip_prefix("python "))?;
+        let (python, path) = path.split_once(' ')?;
+        if !falcond_name(python).starts_with("python") {
+            return None;
+        }
         let dir = Path::new(path.trim()).parent()?;
         (Path::new(path.trim()).file_name()? == "proton")
             .then(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -693,8 +678,14 @@ pub fn identify_ranked<S: std::hash::BuildHasher>(
         });
     }
 
+    let unclaimed = || {
+        procs
+            .iter()
+            .filter(|p| !claimed.contains(&p.pid) && !is_chromium_helper(p))
+    };
+
     // Wine outside Steam: a busy .exe that is not machinery.
-    for p in procs.iter().filter(|p| !claimed.contains(&p.pid)) {
+    for p in unclaimed() {
         let name = falcond_name(&p.argv0);
         if !name.to_ascii_lowercase().ends_with(".exe") || is_infrastructure(name) {
             continue;
@@ -704,56 +695,58 @@ pub fn identify_ranked<S: std::hash::BuildHasher>(
         if p.cpu_ticks < 100 {
             continue;
         }
-        found.push(GameIdentity {
-            display_name: name.to_owned(),
-            steam_app_id: None,
-            install_path: None,
-            compatdata_path: None,
-            pid: p.pid,
-            process_name: name.to_owned(),
-            executable: p.argv0.clone(),
-            runtime: Runtime::Wine,
-            graphics: Graphics::Unknown,
-            render_card: None,
-            tree: vec![(p.pid, name.to_owned())],
-        });
+        found.push(outside_steam_game(p, name.to_owned(), Runtime::Wine));
     }
 
     // Native games outside Steam: an executable the machine lists as a game.
     // Only the busiest process of each name counts, so a game that forks
     // helpers under its own name is still one game.
-    let mut native_found: HashMap<&str, &Proc> = HashMap::new();
-    for p in procs.iter().filter(|p| !claimed.contains(&p.pid)) {
+    let mut native_found: HashMap<String, &Proc> = HashMap::new();
+    for p in unclaimed() {
         let name = falcond_name(&p.argv0);
-        if !native.contains_key(name) || is_infrastructure(name) || p.cpu_ticks < 100 {
+        let listed = name.to_ascii_lowercase();
+        if !native.contains_key(&listed) || is_infrastructure(name) || p.cpu_ticks < 100 {
             continue;
         }
-        let best = native_found.entry(name).or_insert(p);
+        let best = native_found.entry(listed).or_insert(p);
         if p.cpu_ticks > best.cpu_ticks {
             *best = p;
         }
     }
-    for (name, p) in native_found {
-        found.push(GameIdentity {
-            display_name: native[name].clone(),
-            steam_app_id: None,
-            install_path: None,
-            compatdata_path: None,
-            pid: p.pid,
-            process_name: name.to_owned(),
-            executable: p.argv0.clone(),
-            runtime: Runtime::Native,
-            graphics: Graphics::Unknown,
-            render_card: None,
-            tree: vec![(p.pid, name.to_owned())],
-        });
+    for (listed, p) in native_found {
+        found.push(outside_steam_game(
+            p,
+            native[&listed].clone(),
+            Runtime::Native,
+        ));
     }
     found
 }
 
+fn outside_steam_game(p: &Proc, display_name: String, runtime: Runtime) -> GameIdentity {
+    let name = falcond_name(&p.argv0);
+    GameIdentity {
+        display_name,
+        steam_app_id: None,
+        install_path: None,
+        compatdata_path: None,
+        pid: p.pid,
+        process_name: name.to_owned(),
+        executable: p.argv0.clone(),
+        runtime,
+        graphics: Graphics::Unknown,
+        render_card: None,
+        tree: vec![(p.pid, name.to_owned())],
+    }
+}
+
 // ── Native games the machine knows about ─────────────────────────────────────
 
-/// Executable name → display name for every native game this machine lists:
+/// Whether the last [`detect`] found a game.
+static PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Executable name in lowercase, as falcond ignores the case → display name
+/// for every native game this machine lists:
 /// the games of the library ([`crate::games::detect_all`]) that run here
 /// directly, menu entries in the `Game` category among them, and the
 /// process names falcond has a profile for — a profile is falcond's own
@@ -765,9 +758,6 @@ pub fn identify_ranked<S: std::hash::BuildHasher>(
 /// happens only when what it is read from changed
 /// ([`crate::games::detect_all_changed`]): a look at an unchanged library
 /// costs the stat of its files, not a walk of every install folder.
-/// Whether the last [`detect`] found a game.
-static PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 #[must_use]
 pub fn known_native_games() -> HashMap<String, String> {
     use std::sync::Mutex;
@@ -844,7 +834,7 @@ fn native_games_from(
             && !name.to_ascii_lowercase().ends_with(".exe")
             && !is_infrastructure(name)
         {
-            games.insert(name.clone(), name.clone());
+            games.insert(name.to_ascii_lowercase(), name.clone());
         }
     }
     let usable = |name: &str| {
@@ -862,13 +852,30 @@ fn native_games_from(
             _ => Vec::new(),
         };
         for name in names {
-            games.insert(name.clone(), game.name.clone());
+            games.insert(name.to_ascii_lowercase(), game.name.clone());
         }
     }
     games
 }
 
 // ── Enrichment (reads the live system for one process) ───────────────────────
+
+/// The memory map of process `pid`, whatever bytes its paths hold.
+fn maps_of(pid: u32) -> Option<String> {
+    let maps = std::fs::read(format!("/proc/{pid}/maps")).ok()?;
+    Some(String::from_utf8_lossy(&maps).into_owned())
+}
+
+/// The file a line of a memory map names: all that follows its five fields,
+/// spaces included.
+fn mapped_file(line: &str) -> Option<&str> {
+    let mut rest = line;
+    for _ in 0..5 {
+        rest = rest.split_once(' ')?.1.trim_start();
+    }
+    let path = rest.strip_suffix(" (deleted)").unwrap_or(rest);
+    (!path.is_empty()).then_some(path)
+}
 
 /// The graphics path, from the libraries a process has mapped.
 ///
@@ -883,7 +890,7 @@ fn native_games_from(
 pub fn graphics_from_maps(maps: &str) -> Graphics {
     let libraries: std::collections::HashSet<String> = maps
         .lines()
-        .filter_map(|line| line.split_whitespace().nth(5))
+        .filter_map(mapped_file)
         .map(|path| falcond_name(path).to_ascii_lowercase())
         .collect();
     let has = |name: &str| libraries.contains(name);
@@ -989,9 +996,8 @@ fn graphics_of(pid: u32, executable: &str) -> Graphics {
     KEPT.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(pid, executable, || {
-            std::fs::read_to_string(format!("/proc/{pid}/maps"))
+            maps_of(pid)
                 .map(|maps| graphics_from_maps(&maps))
-                .ok()
                 .filter(|g| *g != Graphics::Unknown)
         })
         .unwrap_or(Graphics::Unknown)
@@ -1466,21 +1472,19 @@ pub struct InGame {
 pub fn frame_cap_in(environ: &[u8]) -> Option<u32> {
     environ
         .split(|b| *b == 0)
-        .filter_map(|e| std::str::from_utf8(e).ok())
-        .find_map(|e| {
-            if let Some(v) = e.strip_prefix("VKD3D_FRAME_RATE=") {
-                return v.trim().parse().ok();
-            }
-            let config = e.strip_prefix("DXVK_CONFIG=")?;
-            config.split(';').find_map(|kv| {
-                let (k, v) = kv.split_once('=')?;
-                k.trim()
-                    .ends_with("maxFrameRate")
-                    .then(|| v.trim().parse().ok())
-                    .flatten()
-            })
+        .filter_map(|e| std::str::from_utf8(e).ok()?.split_once('='))
+        .flat_map(|(name, value)| match name {
+            "VKD3D_FRAME_RATE" | "DXVK_FRAME_RATE" => vec![value],
+            "DXVK_CONFIG" => value
+                .split(';')
+                .filter_map(|kv| kv.split_once('='))
+                .filter(|(k, _)| k.trim().ends_with("maxFrameRate"))
+                .map(|(_, v)| v)
+                .collect(),
+            _ => Vec::new(),
         })
-        .filter(|fps| *fps > 0)
+        .filter_map(|cap| cap.trim().parse().ok())
+        .find(|fps| *fps > 0)
 }
 
 /// The Gamescope process names: the X11 and Wayland builds, and the reaper
@@ -1508,43 +1512,19 @@ pub fn wrapped_by_gamescope<'a>(names: impl IntoIterator<Item = &'a str>, enviro
 /// `pid`'s ancestors, nearest first, up to init: (pid, name).
 fn ancestors(process: u32) -> Vec<(u32, String)> {
     let mut names = Vec::new();
-    let mut current = process;
-    for _ in 0..64 {
-        let Some((_, _, parent)) = std::fs::read_to_string(format!("/proc/{current}/stat"))
-            .ok()
-            .and_then(|stat| parse_stat_name(&stat))
-        else {
-            break;
-        };
-        if parent <= 1 {
-            break;
-        }
-        current = parent;
-        if let Some((_, name, _)) = std::fs::read_to_string(format!("/proc/{current}/stat"))
-            .ok()
-            .and_then(|stat| parse_stat_name(&stat))
-        {
-            names.push((current, name));
-        }
+    let mut parent = Stat::of(process).map(|stat| stat.parent);
+    while let Some(pid) = parent.filter(|pid| *pid > 1 && names.len() < 64) {
+        let Some(stat) = Stat::of(pid) else { break };
+        names.push((pid, stat.comm));
+        parent = Some(stat.parent);
     }
     names
-}
-
-/// `(process, comm, parent)` from a `/proc/<pid>/stat` line; the name is in
-/// parentheses and may hold spaces.
-fn parse_stat_name(stat: &str) -> Option<(u32, String, u32)> {
-    let open = stat.find('(')?;
-    let close = stat.rfind(')')?;
-    let process = stat[..open].trim().parse().ok()?;
-    let name = stat[open + 1..close].to_owned();
-    let parent = stat[close + 1..].split_whitespace().nth(1)?.parse().ok()?;
-    Some((process, name, parent))
 }
 
 /// Read [`InGame`] for `game`.
 #[must_use]
 pub fn in_game(game: &GameIdentity) -> InGame {
-    let maps = std::fs::read_to_string(format!("/proc/{}/maps", game.pid)).unwrap_or_default();
+    let maps = maps_of(game.pid).unwrap_or_default();
     let layers = layers_from_maps(&maps);
     let environ = std::fs::read(format!("/proc/{}/environ", game.pid)).unwrap_or_default();
     let ancestors = ancestors(game.pid);
@@ -1561,10 +1541,7 @@ pub fn in_game(game: &GameIdentity) -> InGame {
         .iter()
         .chain(ancestors.iter())
         .filter(|(_, n)| n == "gamescope" || n == "gamescope-wl")
-        .any(|(pid, _)| {
-            std::fs::read_to_string(format!("/proc/{pid}/maps"))
-                .is_ok_and(|m| layers_from_maps(&m).vkbasalt)
-        });
+        .any(|(pid, _)| maps_of(*pid).is_some_and(|m| layers_from_maps(&m).vkbasalt));
     let frame_generation = layers
         .lsfg
         .then(|| crate::fg::read_profile(&game.process_name).0);
@@ -1607,7 +1584,7 @@ fn layers_from_maps(maps: &str) -> Layers {
     let mut l = Layers::default();
     for name in maps
         .lines()
-        .filter_map(|line| line.split_whitespace().nth(5))
+        .filter_map(mapped_file)
         .filter_map(|path| path.rsplit('/').next())
     {
         let name = name.to_ascii_lowercase();
@@ -1637,11 +1614,7 @@ pub fn loaded_scheduler() -> Option<String> {
 /// system's uptime.
 #[must_use]
 pub fn running_for(pid: u32) -> Option<u64> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let rest = &stat[stat.rfind(')')? + 1..];
-    // starttime is proc(5) field 22; counted from the state field (3) it is
-    // index 19.
-    let start_ticks: u64 = rest.split_whitespace().nth(19)?.parse().ok()?;
+    let start_ticks = Stat::of(pid)?.start_ticks;
     let uptime: f64 = std::fs::read_to_string("/proc/uptime")
         .ok()?
         .split_whitespace()
@@ -2090,6 +2063,18 @@ mod tests {
         assert_eq!(g.runtime, Runtime::Proton("Proton - Experimental".into()));
         // The tree is kept, root first, for the details view.
         assert_eq!(g.tree.first().map(|t| t.1.as_str()), Some("reaper"));
+        // Proton under an interpreter called by its version.
+        let mut tree = sottr_tree();
+        for proc in &mut tree {
+            if proc.argv0 == "python3" {
+                proc.cmdline = proc.cmdline.replace("python3 ", "/usr/bin/python3.13 ");
+                proc.argv0 = "/usr/bin/python3.13".into();
+            }
+        }
+        assert_eq!(
+            identify(&tree)[0].runtime,
+            Runtime::Proton("Proton - Experimental".into())
+        );
     }
 
     #[test]
@@ -2413,25 +2398,18 @@ mod tests {
     }
 
     #[test]
-    fn a_stat_line_gives_the_name_and_parent_even_with_spaces_in_the_name() {
-        assert_eq!(
-            parse_stat_name("1355477 (SOTTR.exe) S 1355400 1 2 0 -1"),
-            Some((1_355_477, "SOTTR.exe".into(), 1_355_400))
-        );
-        assert_eq!(
-            parse_stat_name("7 (my game (x)) R 3 7 7 0 -1"),
-            Some((7, "my game (x)".into(), 3))
-        );
-        assert_eq!(parse_stat_name("garbage"), None);
-    }
-
-    #[test]
     fn the_frame_cap_is_read_from_the_games_environment() {
         let env = b"HOME=/h\0VKD3D_FRAME_RATE=60\0X=1\0";
         assert_eq!(frame_cap_in(env), Some(60));
         let env = b"DXVK_CONFIG=dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60\0";
         assert_eq!(frame_cap_in(env), Some(60));
         assert_eq!(frame_cap_in(b"DXVK_CONFIG=dxgi.syncInterval = 0\0"), None);
+        assert_eq!(frame_cap_in(b"DXVK_FRAME_RATE=90\0"), Some(90));
+        // Zero is no cap, and does not hide the next one.
+        assert_eq!(
+            frame_cap_in(b"VKD3D_FRAME_RATE=0\0DXVK_FRAME_RATE=72\0"),
+            Some(72)
+        );
         assert_eq!(frame_cap_in(b"VKD3D_FRAME_RATE=0\0"), None);
         assert_eq!(frame_cap_in(b""), None);
     }
@@ -2587,6 +2565,28 @@ mod tests {
     }
 
     #[test]
+    fn a_chromium_helper_outside_steam_is_not_the_game() {
+        let native = "/g/supertuxkart";
+        let wine = "C:\\G\\Game.exe";
+        for game in [native, wine] {
+            let procs = [
+                p(10, 1, game, 300),
+                p(11, 10, &format!("{game}|--type=renderer"), 5_000),
+            ];
+            let found = identify_with(&procs, &known());
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].pid, 10, "{game}");
+        }
+    }
+
+    #[test]
+    fn a_native_game_is_known_whatever_its_case() {
+        let found = identify_with(&[p(10, 1, "/g/SuperTuxKart", 5_000)], &known());
+        assert_eq!(found[0].process_name, "SuperTuxKart");
+        assert_eq!(found[0].display_name, "SuperTuxKart");
+    }
+
+    #[test]
     fn a_wine_game_outside_steam_is_found_when_busy() {
         let procs = vec![
             p(1, 0, "/usr/bin/lutris|", 500),
@@ -2599,6 +2599,17 @@ mod tests {
         assert_eq!(games.len(), 1, "{games:?}");
         assert_eq!(games[0].process_name, "Game.exe");
         assert_eq!(games[0].runtime, Runtime::Wine);
+    }
+
+    #[test]
+    fn a_mapped_path_keeps_its_spaces() {
+        let line = "7f03 r-xp 00000000 00:2a 77                         /g/Proton - Experimental/d3d12.dll (deleted)";
+        assert_eq!(
+            mapped_file(line),
+            Some("/g/Proton - Experimental/d3d12.dll")
+        );
+        assert_eq!(mapped_file("7f03 rw-p 00000000 00:00 0 "), None);
+        assert_eq!(graphics_from_maps(line), Graphics::Vkd3dProton);
     }
 
     #[test]
@@ -2667,12 +2678,6 @@ mod tests {
     fn this_process_has_been_running_a_short_while() {
         let secs = running_for(std::process::id()).expect("readable");
         assert!(secs < 3600, "{secs}");
-    }
-
-    #[test]
-    fn stat_is_parsed_past_a_comm_with_parentheses() {
-        let stat = "2238202 (SOTTR.exe (1)) S 2238018 2238018 0 0 -1 4194304 1 0 0 0 1200 370 0 0 20 0 60 0";
-        assert_eq!(parse_stat(stat), Some((2238018, 'S', 1570)));
     }
 
     // ── Regression: store clients, wrappers, ranking ──────────────────────
@@ -2911,7 +2916,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("stat"),
-            "4242 (Game.exe) S 4000 4242 0 0 -1 0 0 0 0 0 1200 370 0 0 20 0 60 0 99",
+            "4242 (Game.exe) S 4000 4242 0 0 -1 0 0 0 0 0 1200 370 0 0 20 0 60 0 99 0 0",
         )
         .unwrap();
         std::fs::write(dir.join("cmdline"), b"C:\\g\\Game.exe\0-dx12\0").unwrap();
@@ -2927,7 +2932,7 @@ mod tests {
         std::fs::create_dir_all(&helper).unwrap();
         std::fs::write(
             helper.join("stat"),
-            "4243 (heroic) S 4000 4243 0 0 -1 0 0 0 0 0 10 5 0 0 20 0 60 0 99",
+            "4243 (heroic) S 4000 4243 0 0 -1 0 0 0 0 0 10 5 0 0 20 0 60 0 99 0 0",
         )
         .unwrap();
         std::fs::write(
@@ -2988,9 +2993,9 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "Altered Beast Remake",
-                "GameBinary",
+                "altered beast remake",
                 "cs2",
+                "gamebinary",
                 "kmines",
                 "supertuxkart"
             ]
