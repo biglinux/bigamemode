@@ -358,11 +358,12 @@ fn counted_none(before: &str, word: &str, after: &str) -> bool {
     let Some(before) = before.strip_suffix(' ') else {
         return false;
     };
-    let count = before.rfind([' ', ',', '(']).map_or(0, |at| at + 1);
-    let (clause, count) = before.split_at(count);
-    match count {
+    // A version or a device's name holds a 0 that counts nothing.
+    let in_count = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-');
+    let clause = before.trim_end_matches(in_count);
+    match &before[clause.len()..] {
         "no" => true,
-        "0" if word.ends_with('s') => true,
+        "0" if word.ends_with('s') || after.starts_with("(s)") => true,
         "0" => !clause.trim_end().ends_with(char::is_alphanumeric) && !after.starts_with(' '),
         _ => false,
     }
@@ -741,14 +742,19 @@ struct Place {
 /// [`FILE_TAIL`] bytes, and the place to continue from.
 ///
 /// A file that is shorter, or that starts otherwise, was written anew or
-/// rotated, and is read from its end again. A line still being written waits
-/// for the next read.
+/// rotated, and is read from its end again, unless nothing was written to it
+/// for [`FILE_MAX_AGE`]. A line still being written waits for the next read.
 fn read_new(path: &Path, place: Option<&Place>) -> Option<(String, Place)> {
     let mut file = open_plain(path).ok()?;
-    let len = file.metadata().ok()?.len();
+    let meta = file.metadata().ok()?;
+    let len = meta.len();
     let mut head = Vec::new();
     file.by_ref().take(HEAD).read_to_end(&mut head).ok()?;
     let place = place.filter(|p| p.offset <= len && head.starts_with(&p.head));
+    let age = meta.modified().ok().and_then(|m| m.elapsed().ok());
+    if place.is_none() && age.is_some_and(|age| age >= FILE_MAX_AGE) {
+        return None;
+    }
     let from = place.map_or(0, |p| p.offset);
     let start = from.max(len.saturating_sub(FILE_TAIL));
     if start >= len {
@@ -1009,24 +1015,14 @@ impl Reader {
             let (parsed, cursor) = parse_journal(&output);
             entries = parsed;
             self.behind = self.cursor.is_some()
+                && cursor.is_some()
                 && u32::try_from(output.lines().count()).is_ok_and(|n| n >= lines);
             if cursor.is_some() {
                 self.cursor = cursor;
             }
         });
         for LogFile { path, id, format } in files {
-            let Ok(meta) = std::fs::metadata(&path) else {
-                continue;
-            };
-            let modified = meta.modified().ok();
-            let place = self.places.get(&id);
-            let recent = modified
-                .and_then(|m| m.elapsed().ok())
-                .is_some_and(|age| age < FILE_MAX_AGE);
-            if place.is_none() && !recent {
-                continue;
-            }
-            let Some((text, next)) = read_new(&path, place) else {
+            let Some((text, next)) = read_new(&path, self.places.get(&id)) else {
                 continue;
             };
             self.places.insert(id, next);
@@ -1036,7 +1032,9 @@ impl Reader {
             entries.extend(match &format {
                 FileFormat::SteamConsole => parse_steam_console(&text),
                 FileFormat::OptiScaler(title) => {
-                    let modified = modified
+                    let modified = std::fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .ok()
                         .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
                         .and_then(|d| i64::try_from(d.as_secs()).ok())
                         .unwrap_or(0);
@@ -1801,6 +1799,26 @@ mod tests {
     }
 
     #[test]
+    fn an_old_kept_copy_is_not_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let (live, copy) = (dir.path().join("a.log"), dir.path().join("kept.log"));
+        std::fs::write(&live, "[2026-09-27 10:00:00] Game process added : 1\n").unwrap();
+        std::fs::write(&copy, "[2026-09-23 10:00:00] Game process added : 1\n").unwrap();
+        let long_ago = std::time::SystemTime::now() - 2 * FILE_MAX_AGE;
+        let kept = std::fs::File::options().write(true).open(&copy).unwrap();
+        kept.set_modified(long_ago).unwrap();
+        let mut reader = Reader::default();
+        let mut read = |path| {
+            reader
+                .take(9, Ok(String::new()), vec![steam_log(path, "a")])
+                .0
+        };
+        assert_eq!(read(&live).len(), 1);
+        assert_eq!(read(&copy).len(), 0);
+        assert_eq!(read(&live).len(), 0);
+    }
+
+    #[test]
     fn a_later_read_that_comes_full_leaves_more_to_read() {
         let record = |n: u32| {
             format!(r#"{{"__CURSOR":"{n}","MESSAGE":"x","_SYSTEMD_UNIT":"falcond.service"}}"#)
@@ -1812,6 +1830,9 @@ mod tests {
             let _ = reader.take(2, Ok(output), Vec::new());
             assert_eq!(reader.behind(), behind, "{records}");
         }
+        // Nothing in it says where the next one starts.
+        let _ = reader.take(2, Ok("?\n?\n".into()), Vec::new());
+        assert!(!reader.behind());
     }
 
     #[test]
@@ -1929,6 +1950,11 @@ mod tests {
             ("done (0 errors, 0 warnings)", Level::Info),
             ("5 passed; 0 failed; 1 ignored", Level::Info),
             ("no error was found", Level::Info),
+            ("[0 errors]", Level::Info),
+            ("status: \"no error\"", Level::Info),
+            ("result:0 errors\n0 warnings", Level::Info),
+            ("found 0 error(s)", Level::Info),
+            ("found 2 error(s)", Level::Error),
             // A device and a version, not a count.
             ("GPU 0 error: hang", Level::Error),
             ("GPU 0 failed", Level::Error),
