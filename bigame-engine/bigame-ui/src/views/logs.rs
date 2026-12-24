@@ -96,7 +96,9 @@ impl State {
     /// Whether the filter and the search let `entry` be seen.
     fn shows(&self, entry: &Entry) -> bool {
         self.filter.accepts(entry)
-            && (self.search.is_empty() || entry.message.to_lowercase().contains(&self.search))
+            && (self.search.is_empty()
+                || entry.source.label().contains(&self.search)
+                || entry.message.to_lowercase().contains(&self.search))
     }
 
     /// Keep `new`, oldest first, among the entries. Each one that is seen is
@@ -261,12 +263,13 @@ pub fn build() -> gtk4::Widget {
 
     let render = {
         let state = Rc::clone(&state);
-        let buffer = view.buffer();
+        let view = view.clone();
         let summary = Rc::clone(&summary);
         Rc::new(move || {
             let state = state.borrow();
-            render(&state, &buffer);
+            render(&state, &view.buffer());
             summary.show(&state);
+            scroll_to_end(&view);
         })
     };
 
@@ -712,6 +715,18 @@ mod tests {
         let many = (0..KEEP - 3).map(|_| at(50, Level::Info, "x")).collect();
         assert_eq!(state.merge(many, |_, _| ()), 4);
         assert_eq!(state.entries.len(), KEEP);
+    }
+
+    #[test]
+    fn a_search_finds_the_source_and_the_message() {
+        let mut state = state(vec![
+            entry(Source::Steam, Level::Info, "Game process added"),
+            entry(Source::Falcond, Level::Info, "Steam found"),
+            entry(Source::Kernel, Level::Info, "amdgpu"),
+        ]);
+        state.search = "steam".into();
+        let found: Vec<Source> = visible(&state).map(|e| e.source).collect();
+        assert_eq!(found, [Source::Steam, Source::Falcond]);
     }
 
     #[test]
