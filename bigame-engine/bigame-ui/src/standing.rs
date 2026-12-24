@@ -28,6 +28,7 @@ const POLL_UNFOLLOWED: Duration = Duration::from_secs(10);
 const SOON: Duration = Duration::from_secs(3);
 
 type Listener = Box<dyn Fn(&Standing)>;
+type HeldListener = Box<dyn Fn(bool)>;
 
 thread_local! {
     static CURRENT: RefCell<Option<Standing>> = const { RefCell::new(None) };
@@ -37,6 +38,7 @@ thread_local! {
     static STALE: Cell<bool> = const { Cell::new(false) };
     static LOOKING_SOON: Cell<bool> = const { Cell::new(false) };
     static HELD: Cell<bool> = const { Cell::new(false) };
+    static ON_HELD: RefCell<Vec<HeldListener>> = const { RefCell::new(Vec::new()) };
     /// systemd tells of changes to falcond's unit.
     static FOLLOWED: Cell<bool> = const { Cell::new(false) };
 }
@@ -50,13 +52,26 @@ impl Hold {
     /// Stop following Turbo until the returned value is dropped.
     pub fn new() -> Self {
         HELD.set(true);
+        ON_HELD.with_borrow(|all| all.iter().for_each(|f| f(true)));
         Self(())
     }
+}
+
+/// Whether a measurement holds Turbo now.
+#[must_use]
+pub fn held() -> bool {
+    HELD.get()
+}
+
+/// Call `f` when a measurement takes hold of Turbo and when it lets go.
+pub fn connect_held(f: impl Fn(bool) + 'static) {
+    ON_HELD.with_borrow_mut(|all| all.push(Box::new(f)));
 }
 
 impl Drop for Hold {
     fn drop(&mut self) {
         HELD.set(false);
+        ON_HELD.with_borrow(|all| all.iter().for_each(|f| f(false)));
         refresh();
     }
 }
