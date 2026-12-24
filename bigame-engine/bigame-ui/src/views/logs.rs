@@ -17,7 +17,7 @@ use libadwaita as adw;
 
 use bigame_core::logs::{Entry, LABEL_WIDTH, Level, Reader, Source};
 
-use crate::i18n::i18n;
+use crate::i18n::{error_text, i18n, labelled};
 use crate::widgets::layout::{self, fixed_label};
 
 /// Entries kept in memory; older ones scroll away.
@@ -87,6 +87,8 @@ struct State {
     reader: Option<Reader>,
     filter: Filter,
     search: String,
+    /// How the last read ended, once there was one: why it failed, if it did.
+    last_read: Option<Result<(), String>>,
     loading: bool,
 }
 
@@ -141,13 +143,18 @@ pub fn build() -> gtk4::Widget {
     ));
 
     // ── At a glance ─────────────────────────────────────────────────────
-    let counts = Rc::new(Counts {
+    let summary = Rc::new(Summary {
         shown: count_card(&i18n("Shown"), "view-list-bullet-symbolic"),
         errors: count_card(&i18n("Errors"), "dialog-error-symbolic"),
         warnings: count_card(&i18n("Warnings"), "dialog-warning-symbolic"),
+        problem: adw::Banner::builder().use_markup(false).build(),
+        empty: adw::StatusPage::builder()
+            .css_classes(["compact"])
+            .visible(false)
+            .build(),
     });
     let glance = layout::row_box();
-    for (card, _) in [&counts.shown, &counts.errors, &counts.warnings] {
+    for (card, _) in [&summary.shown, &summary.errors, &summary.warnings] {
         glance.append(card);
     }
     page.stack_when_tiny(&glance);
@@ -235,7 +242,10 @@ pub fn build() -> gtk4::Widget {
         .build();
     scroll.add_css_class("telemetry-tile");
     scroll.set_overflow(gtk4::Overflow::Hidden);
-    group.append(&scroll);
+    let list = gtk4::Overlay::builder().child(&scroll).build();
+    list.add_overlay(&summary.empty);
+    group.append(&summary.problem);
+    group.append(&list);
     page.add(&group);
 
     let state = Rc::new(RefCell::new(State {
@@ -243,17 +253,18 @@ pub fn build() -> gtk4::Widget {
         reader: Some(Reader::default()),
         filter: Filter::All,
         search: String::new(),
+        last_read: None,
         loading: false,
     }));
 
     let render = {
         let state = Rc::clone(&state);
         let buffer = view.buffer();
-        let counts = Rc::clone(&counts);
+        let summary = Rc::clone(&summary);
         Rc::new(move || {
             let state = state.borrow();
             render(&state, &buffer);
-            counts.show(&state);
+            summary.show(&state);
         })
     };
 
@@ -275,7 +286,7 @@ pub fn build() -> gtk4::Widget {
                 LATER_READ
             };
             let state = Rc::clone(&state);
-            let counts = Rc::clone(&counts);
+            let summary = Rc::clone(&summary);
             let place = place.clone();
             let view = view.clone();
             glib::spawn_future_local(async move {
@@ -292,19 +303,21 @@ pub fn build() -> gtk4::Widget {
                     return;
                 };
                 s.reader = Some(sources);
-                let Ok(new) = new else {
-                    return;
+                let (new, read) = match new {
+                    Ok(new) => (new, Ok(())),
+                    Err(e) => (Vec::new(), Err(error_text(&e))),
                 };
-                if new.is_empty() && !s.entries.is_empty() {
+                if new.is_empty() && s.last_read.as_ref() == Some(&read) {
                     return;
                 }
+                s.last_read = Some(read);
                 let follow = at_end(&place);
                 let buffer = view.buffer();
                 let gone = s.merge(new, |line, entry| {
                     write_entry(&buffer, &mut line_start(&buffer, line), entry);
                 });
                 buffer.delete(&mut buffer.start_iter(), &mut line_start(&buffer, gone));
-                counts.show(&s);
+                summary.show(&s);
                 drop(s);
                 if follow {
                     scroll_to_end(&view);
@@ -372,38 +385,69 @@ pub fn build() -> gtk4::Widget {
     page.widget().clone().upcast()
 }
 
-/// The three numbers over the list: a card each, as on Telemetry.
-struct Counts {
+/// What the page says about the list: the three numbers over it, a card each
+/// as on Telemetry, and why it is empty or no longer follows the journal.
+struct Summary {
     shown: (gtk4::Box, gtk4::Label),
     errors: (gtk4::Box, gtk4::Label),
     warnings: (gtk4::Box, gtk4::Label),
+    /// Over the list, which keeps what was read before.
+    problem: adw::Banner,
+    /// In place of the list.
+    empty: adw::StatusPage,
 }
 
-impl Counts {
+impl Summary {
     fn show(&self, state: &State) {
-        let errors = state
-            .entries
-            .iter()
-            .filter(|e| e.level == Level::Error)
-            .count();
-        let warnings = state
-            .entries
-            .iter()
-            .filter(|e| e.level == Level::Warning)
-            .count();
-        self.shown.1.set_label(&visible(state).count().to_string());
-        self.errors.1.set_label(&errors.to_string());
-        self.warnings.1.set_label(&warnings.to_string());
+        let Some(read) = &state.last_read else {
+            return;
+        };
+        let reason = read.as_ref().err();
+        let nothing_read = reason.is_some() && state.entries.is_empty();
+        let of_level = |level| state.entries.iter().filter(|e| e.level == level).count();
+        let shown = visible(state).count();
         for (label, n, class) in [
-            (&self.errors.1, errors, "error"),
-            (&self.warnings.1, warnings, "warning"),
+            (&self.shown.1, shown, None),
+            (&self.errors.1, of_level(Level::Error), Some("error")),
+            (&self.warnings.1, of_level(Level::Warning), Some("warning")),
         ] {
-            if n > 0 {
-                label.add_css_class(class);
+            label.set_label(&if nothing_read {
+                String::new()
             } else {
-                label.remove_css_class(class);
+                n.to_string()
+            });
+            if let Some(class) = class {
+                if n > 0 {
+                    label.add_css_class(class);
+                } else {
+                    label.remove_css_class(class);
+                }
             }
         }
+        let failure = i18n("Could not read the journal");
+        if let Some(reason) = reason {
+            self.problem.set_title(&labelled(&failure, reason));
+        }
+        let (icon, title) = if !state.entries.is_empty() {
+            ("system-search-symbolic", i18n("Nothing matches."))
+        } else if reason.is_some() {
+            ("dialog-error-symbolic", failure)
+        } else {
+            (
+                "utilities-terminal-symbolic",
+                i18n("Nothing was logged in the last 12 hours"),
+            )
+        };
+        self.empty.set_icon_name(Some(icon));
+        self.empty.set_title(&title);
+        self.empty.set_description(
+            reason
+                .filter(|_| nothing_read)
+                .map(|r| glib::markup_escape_text(r))
+                .as_deref(),
+        );
+        self.problem.set_revealed(reason.is_some() && !nothing_read);
+        self.empty.set_visible(shown == 0);
     }
 }
 
@@ -600,6 +644,7 @@ mod tests {
             reader: None,
             filter: Filter::All,
             search: String::new(),
+            last_read: Some(Ok(())),
             loading: false,
         }
     }
