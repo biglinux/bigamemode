@@ -214,20 +214,21 @@ pub const JOURNAL_MATCHES: &[&str] = &[
 const JOURNAL_FIELDS: &str =
     "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,UNIT,_COMM,_TRANSPORT,COREDUMP_COMM";
 
-/// The `journalctl` arguments for the last `lines` records of every source,
-/// after `after_cursor` if given.
+/// The `journalctl` arguments for the last `lines` records of every source in
+/// the last twelve hours, or for the first `lines` after `after_cursor`.
 #[must_use]
 pub fn journal_args(lines: u32, after_cursor: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--no-pager".into(),
         "--output=json".into(),
         format!("--output-fields={JOURNAL_FIELDS}"),
-        "--since=-12h".into(),
         format!("--lines={lines}"),
+        // journalctl refuses the two together.
+        after_cursor.map_or_else(
+            || "--since=-12h".into(),
+            |cursor| format!("--after-cursor={cursor}"),
+        ),
     ];
-    if let Some(cursor) = after_cursor {
-        args.push(format!("--after-cursor={cursor}"));
-    }
     for (i, m) in JOURNAL_MATCHES.iter().enumerate() {
         if i > 0 {
             args.push("+".into());
@@ -1440,6 +1441,18 @@ mod tests {
             .count();
         assert_eq!(pluses, matches - 1);
         assert_eq!(matches, JOURNAL_MATCHES.len());
+    }
+
+    #[test]
+    fn a_read_is_bounded_by_the_cursor_or_by_the_hours_never_by_both() {
+        // journalctl refuses --since beside --after-cursor.
+        let of = |cursor| {
+            let args = journal_args(200, cursor);
+            let has = |option: &str| args.iter().any(|a| a.starts_with(option));
+            (has("--since="), has("--after-cursor="))
+        };
+        assert_eq!(of(None), (true, false));
+        assert_eq!(of(Some("s=abc")), (false, true));
     }
 
     #[test]
