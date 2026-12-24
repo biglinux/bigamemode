@@ -43,9 +43,7 @@ fn main() -> anyhow::Result<()> {
             experimental: frame_generation,
             ..config::AiGraphicsConfig::default()
         };
-        let mut settings = bigame_core::game_settings::load(process).unwrap_or_default();
-        settings.ai_graphics = cfg.clone();
-        bigame_core::game_settings::save(process, &settings)?;
+        bigame_core::game_settings::change(process, |s| s.ai_graphics = cfg.clone())?;
         cfg
     } else {
         config::AiGraphicsConfig {

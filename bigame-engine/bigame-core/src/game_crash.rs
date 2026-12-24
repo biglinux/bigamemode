@@ -782,18 +782,19 @@ pub struct LeftOut {
 /// Returns an error when the game's settings cannot be read or saved; then
 /// nothing was written anywhere.
 pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
-    let mut settings = crate::game_settings::load(process)?;
     let mut off = Vec::new();
-    for extra in extras.iter().copied().filter(|e| e.can_leave_out()) {
+    crate::game_settings::change(process, |settings| {
         let launch = &mut settings.launch;
-        match extra {
-            Extra::VkBasalt => launch.vkbasalt = Some(false),
-            Extra::Fsr4Upgrade => launch.fsr4_upgrade_off = true,
-            Extra::WineFsr => launch.wine_fsr = Some(false),
-            _ => continue,
+        for extra in extras.iter().copied().filter(|e| e.can_leave_out()) {
+            match extra {
+                Extra::VkBasalt => launch.vkbasalt = Some(false),
+                Extra::Fsr4Upgrade => launch.fsr4_upgrade_off = true,
+                Extra::WineFsr => launch.wine_fsr = Some(false),
+                _ => continue,
+            }
+            off.push(extra);
         }
-        off.push(extra);
-    }
+    })?;
     if off.is_empty() {
         return Ok(LeftOut {
             off,
@@ -801,7 +802,6 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
             heroic: None,
         });
     }
-    crate::game_settings::save(process, &settings)?;
     tracing::info!(game = %process, ?off, "extras left out of the game's next start");
     let steam = match crate::steam_gamescope::apply(
         process,

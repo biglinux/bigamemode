@@ -90,7 +90,7 @@ fn take_out(words: &mut Vec<&str>, seq: &[&str]) -> bool {
 }
 
 /// The words joined, nothing for a lone `%command%`.
-fn joined(words: &[&str]) -> String {
+pub(crate) fn joined(words: &[&str]) -> String {
     let rest = words.join(" ");
     if rest == COMMAND { String::new() } else { rest }
 }

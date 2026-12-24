@@ -823,25 +823,21 @@ impl GameOptimization {
 
 /// Write what changed of the settings of the game `name` into its file in
 /// `folder`, keeping everything else there. A damaged file is set aside first
-/// ([`crate::game_settings::load_to_change_from`]), and where is returned.
+/// ([`crate::game_settings::change_or_start_over`]), and where is returned.
 fn save_settings(
     folder: &Path,
     name: &str,
     launch: Option<crate::game_launch::GameLaunch>,
     ai: Option<AiGraphicsConfig>,
 ) -> Result<Option<PathBuf>> {
-    let (mut settings, aside) = crate::game_settings::load_to_change_from(folder, name)?;
-    let before = settings.clone();
-    if let Some(launch) = launch {
-        settings.launch = launch;
-    }
-    if let Some(ai) = ai {
-        settings.ai_graphics = ai;
-    }
-    if settings != before {
-        crate::game_settings::save_to(folder, name, &settings)?;
-    }
-    Ok(aside)
+    crate::game_settings::change_or_start_over(folder, name, |settings| {
+        if let Some(launch) = launch {
+            settings.launch = launch;
+        }
+        if let Some(ai) = ai {
+            settings.ai_graphics = ai;
+        }
+    })
 }
 
 /// Bring every Steam game that has a Gamescope wrapper or variables from
@@ -1011,14 +1007,26 @@ impl GameOptimization {
     /// Returns an error when a settings file cannot be read, is not JSON,
     /// or cannot be written.
     pub fn apply_heroic(&self) -> Result<crate::heroic_launch::Applied> {
+        let fsr4 =
+            crate::game_settings::load(&self.profile.name).is_ok_and(|s| s.heroic_fsr4_upgrade);
+        self.apply_heroic_with(fsr4, |_| {})
+    }
+
+    /// [`Self::apply_heroic`], with Proton's FSR 4 upgrade on or off and
+    /// `choice` made in the game's saved settings.
+    fn apply_heroic_with(
+        &self,
+        fsr4: bool,
+        choice: impl FnOnce(&mut crate::game_settings::GameSettings),
+    ) -> Result<crate::heroic_launch::Applied> {
         let video = crate::video_config::load();
         let optiscaler =
             optiscaler_features(&self.profile.name).contains(&Feature::OptiScalerUpscaling);
-        let fsr4 =
-            crate::game_settings::load(&self.profile.name).is_ok_and(|s| s.heroic_fsr4_upgrade);
-        crate::heroic_launch::apply(&self.profile.name, |target| {
-            self.heroic_wanted(&video, optiscaler, fsr4, target)
-        })
+        crate::heroic_launch::apply(
+            &self.profile.name,
+            |target| self.heroic_wanted(&video, optiscaler, fsr4, target),
+            choice,
+        )
     }
 
     /// What a Heroic game's settings get from Big Game Mode. Gamescope only
@@ -1121,22 +1129,22 @@ pub fn apply_heroic(process: &str) -> Result<crate::heroic_launch::Applied> {
 /// Returns an error when the game's settings or Heroic's cannot be read
 /// or written.
 pub fn set_heroic_fsr4_upgrade(process: &str, on: bool) -> Result<crate::heroic_launch::Applied> {
-    let mut settings = crate::game_settings::load(process)?;
-    let before = settings.heroic_fsr4_upgrade;
-    settings.heroic_fsr4_upgrade = on;
-    crate::game_settings::save(process, &settings)?;
-    let applied = apply_heroic(process);
-    if !matches!(
-        applied,
-        Ok(crate::heroic_launch::Applied::Written | crate::heroic_launch::Applied::Unchanged)
-    ) {
-        // Not in effect: the saved choice goes back to what it was. The
-        // record `apply_heroic` may have saved is reloaded, not overwritten.
-        let mut settings = crate::game_settings::load(process)?;
-        settings.heroic_fsr4_upgrade = before;
-        crate::game_settings::save(process, &settings)?;
-    }
-    applied
+    GameOptimization::load(process).apply_heroic_with(on, |s| s.heroic_fsr4_upgrade = on)
+}
+
+/// `MangoHud` for the Heroic game whose process is `process`, written into
+/// its settings in Heroic. The choice is kept only when it was written.
+///
+/// # Errors
+/// As [`set_heroic_fsr4_upgrade`].
+pub(crate) fn set_heroic_mangohud(
+    process: &str,
+    mode: crate::mangohud::Mode,
+) -> Result<crate::heroic_launch::Applied> {
+    let mut game = GameOptimization::load(process);
+    game.mangohud = mode;
+    let fsr4 = crate::game_settings::load(process)?.heroic_fsr4_upgrade;
+    game.apply_heroic_with(fsr4, |s| s.mangohud = mode)
 }
 
 /// Bring every Heroic game that has settings from Big Game Mode, or launch

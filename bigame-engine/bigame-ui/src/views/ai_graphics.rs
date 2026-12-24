@@ -2486,9 +2486,8 @@ fn save_version_choice(page: &Page, change: impl Fn(&mut AiGraphicsConfig)) -> b
     change(&mut page.cfg.borrow_mut());
     let mut saved = page.saved.borrow().clone();
     change(&mut saved);
-    let result = bigame_core::game_settings::load(&page.target.process).and_then(|mut s| {
+    let result = bigame_core::game_settings::change(&page.target.process, |s| {
         s.ai_graphics = saved.clone();
-        bigame_core::game_settings::save(&page.target.process, &s)
     });
     match result {
         Ok(()) => {
@@ -2509,9 +2508,8 @@ fn save_version_choice(page: &Page, change: impl Fn(&mut AiGraphicsConfig)) -> b
 
 fn save_settings(page: &Page) -> bool {
     let cfg = page.cfg.borrow().clone();
-    let result = bigame_core::game_settings::load(&page.target.process).and_then(|mut s| {
+    let result = bigame_core::game_settings::change(&page.target.process, |s| {
         s.ai_graphics = cfg.clone();
-        bigame_core::game_settings::save(&page.target.process, &s)
     });
     match result {
         Ok(()) => {

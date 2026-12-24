@@ -951,41 +951,25 @@ fn remove_from_launchers(process: &str) -> Deleted {
     let mut deleted = Deleted::default();
     let mut mangohud = crate::mangohud::Mode::Off;
     let mut fsr4 = false;
-    match crate::game_settings::load(process) {
-        Ok(mut settings) => {
-            mangohud = settings.mangohud;
-            fsr4 = settings
-                .steam_fsr4_upgrade
-                .as_ref()
-                .is_some_and(|added| !added.is_empty());
-            // Cleared first: Heroic's path writes what is saved for the
-            // game, and Tuning's refresh would put them back into Steam's
-            // and Heroic's settings for a game with no profile.
-            if !settings.launch.is_empty() || settings.heroic_fsr4_upgrade {
-                settings.launch = crate::game_launch::GameLaunch::default();
-                settings.heroic_fsr4_upgrade = false;
-                if let Err(e) = crate::game_settings::save(process, &settings) {
-                    deleted.settings = Some(e);
-                }
-            }
-        }
-        Err(e) => deleted.settings = Some(e),
-    }
+    // Cleared first: Heroic's path writes what is saved for the game, and
+    // Tuning's refresh would put them back into Steam's and Heroic's settings
+    // for a game with no profile.
+    let cleared = crate::game_settings::change(process, |settings| {
+        mangohud = std::mem::take(&mut settings.mangohud);
+        fsr4 = settings
+            .steam_fsr4_upgrade
+            .as_ref()
+            .is_some_and(|added| !added.is_empty());
+        settings.launch = crate::game_launch::GameLaunch::default();
+        settings.heroic_fsr4_upgrade = false;
+    });
+    deleted.settings = cleared.err();
     if mangohud != crate::mangohud::Mode::Off {
-        let applied = crate::mangohud::apply(process, crate::mangohud::Mode::Off);
-        if matches!(applied, Ok(crate::mangohud::Applied::SteamRunning)) {
-            // Steam keeps its options in memory: the choice is Off now, and
-            // the word comes out once Steam is closed (Turbo's launcher
-            // follow-up, crate::turbo_preset::follow_owed).
-            if let Ok(mut settings) = crate::game_settings::load(process) {
-                settings.mangohud = crate::mangohud::Mode::Off;
-                if let Err(e) = crate::game_settings::save(process, &settings) {
-                    tracing::warn!(game = %process, error = %format!("{e:#}"), "MangoHud's choice could not be kept off");
-                }
-            }
-            crate::turbo_preset::mark_launchers_owed();
-        }
-        deleted.mangohud = Some(applied);
+        // An open Steam keeps its options in memory, and the program may end
+        // before the word is out: it then comes out with Turbo's launcher
+        // follow-up (`crate::turbo_preset::follow_owed`).
+        crate::turbo_preset::mark_launchers_owed();
+        deleted.mangohud = Some(crate::mangohud::take_out(process, mangohud));
     }
     deleted.steam_launch = Some(crate::steam_gamescope::apply(
         process,
@@ -999,9 +983,11 @@ fn remove_from_launchers(process: &str) -> Deleted {
             .map(|app| crate::graphics::fsr4_upgrade::apply(process, Some(app), false))
             .collect();
     }
-    deleted.heroic = Some(crate::heroic_launch::apply(process, |_| {
-        crate::heroic_launch::Wanted::default()
-    }));
+    deleted.heroic = Some(crate::heroic_launch::apply(
+        process,
+        |_| crate::heroic_launch::Wanted::default(),
+        |_| {},
+    ));
     deleted
 }
 
