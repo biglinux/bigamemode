@@ -16,7 +16,7 @@ use std::net::IpAddr;
 use std::rc::Rc;
 
 use bigame_core::dns_config::{
-    self, Availability, Backup, Connection, DnsSettings, Kept, Outcome, SystemResolver,
+    self, Availability, Backup, Connection, DnsSettings, Kept, Latest, Outcome, SystemResolver,
 };
 use bigame_core::network::Resolver;
 use bigame_core::text::Text;
@@ -42,7 +42,7 @@ struct Reading {
     /// Of the connection whose DNS can be changed.
     in_use: Option<(anyhow::Result<DnsSettings>, anyhow::Result<Option<Backup>>)>,
     /// The newest backup, when that connection has none.
-    elsewhere: Option<(Connection, Backup)>,
+    elsewhere: Option<Latest>,
 }
 
 impl Reading {
@@ -56,7 +56,7 @@ impl Reading {
             Availability::Unavailable(_) => None,
         };
         let elsewhere = match &in_use {
-            None | Some((_, Ok(None))) => dns_config::latest_backup(),
+            None | Some((_, Ok(None))) => Some(dns_config::latest_backup()),
             Some(_) => None,
         };
         Self {
@@ -204,14 +204,17 @@ impl ComputerDns {
                     }
                     known.settings = settings.ok();
                 }
-                if let Some((connection, backup)) = read.elsewhere {
-                    lines.push(Text::fill(
-                        &i18n(
-                            "Big Game Mode set %s on the connection “%s”; its previous settings are kept",
-                        ),
-                        &[backup.applied, connection.name.clone()],
-                    ));
-                    known.restorable = Some(connection);
+                if let Some(latest) = read.elsewhere {
+                    if let Some(backup) = latest.backup {
+                        lines.push(Text::fill(
+                            &i18n(
+                                "Big Game Mode set %s on the connection “%s”; its previous settings are kept",
+                            ),
+                            &[backup.applied.clone(), backup.name.clone()],
+                        ));
+                        known.restorable = Some(backup.connection());
+                    }
+                    lines.extend(latest.unreadable.as_ref().map(unreadable));
                 }
             }
         }
@@ -248,10 +251,7 @@ impl ComputerDns {
             }
             Ok(None) => false,
             Err(e) => {
-                lines.push(crate::i18n::labelled(
-                    &i18n("The backup of the previous settings cannot be read"),
-                    &error_text(e),
-                ));
+                lines.push(unreadable(e));
                 false
             }
         }
@@ -339,16 +339,23 @@ impl ComputerDns {
         glib::spawn_future_local(async move {
             let asked = connection.clone();
             let question = gio::spawn_blocking(move || {
-                let backup = dns_config::load_backup(&asked.uuid).ok().flatten()?;
-                let current = dns_config::current(&asked).ok()?;
-                question(&backup, &current)
+                let Some(backup) = dns_config::load_backup(&asked.uuid)? else {
+                    return Ok(None);
+                };
+                Ok(question(&backup, &dns_config::current(&asked)?))
             })
-            .await
-            .ok()
-            .flatten();
+            .await;
             let kept = match question {
-                None => Some(Kept::Original),
-                Some(question) => this.answer(&connection.name, &question).await,
+                Ok(Ok(None)) => Some(Kept::Original),
+                Ok(Ok(Some(question))) => this.answer(&connection.name, &question).await,
+                Ok(Err(e)) => {
+                    toast::show(&this.row, &not_restored(Some(&e)));
+                    None
+                }
+                Err(_) => {
+                    toast::show(&this.row, &not_restored(None));
+                    None
+                }
             };
             if let Some(kept) = kept {
                 this.restore(connection, kept).await;
@@ -411,11 +418,8 @@ impl ComputerDns {
                 Kept::ByHand => i18n("The DNS settings set by hand are back"),
             },
             Ok(Ok(None)) => i18n("There was nothing to restore"),
-            Ok(Err(e)) => crate::i18n::labelled(
-                &i18n("Could not restore the previous DNS settings"),
-                &error_text(&e),
-            ),
-            Err(_) => i18n("Could not restore the previous DNS settings"),
+            Ok(Err(e)) => not_restored(Some(&e)),
+            Err(_) => not_restored(None),
         };
         toast::show(&self.row, &text);
     }
@@ -470,6 +474,21 @@ fn verification(outcome: &Outcome, server: &str) -> (String, String) {
             .replace("%s", server);
             (text.clone(), text)
         }
+    }
+}
+
+fn unreadable(e: &anyhow::Error) -> String {
+    crate::i18n::labelled(
+        &i18n("The backup of the previous settings cannot be read"),
+        &error_text(e),
+    )
+}
+
+fn not_restored(why: Option<&anyhow::Error>) -> String {
+    let failed = i18n("Could not restore the previous DNS settings");
+    match why {
+        Some(e) => crate::i18n::labelled(&failed, &error_text(e)),
+        None => failed,
     }
 }
 

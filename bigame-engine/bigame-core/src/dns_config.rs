@@ -158,6 +158,17 @@ impl Backup {
         }
     }
 
+    /// The connection it is of, on no device: [`restore`] looks for that.
+    #[must_use]
+    pub fn connection(&self) -> Connection {
+        Connection {
+            name: self.name.clone(),
+            uuid: self.uuid.clone(),
+            kind: String::new(),
+            device: String::new(),
+        }
+    }
+
     /// Whether someone else changed the DNS Big Game Mode set since, given what
     /// the connection is set to now.
     #[must_use]
@@ -200,7 +211,7 @@ impl Backup {
             .is_empty()
             .then(|| self.applied.parse().ok())
             .flatten()
-            .map(|server| with_primary(&self.previous, current, server));
+            .map(|server| with_primary(&self.previous, &self.previous, server));
         self.touched(family)
             && !std::iter::once(&self.previous)
                 .chain(&self.written)
@@ -250,6 +261,15 @@ pub enum Availability {
     Ready(Connection),
     /// It cannot, and why.
     Unavailable(Text),
+}
+
+/// What [`latest_backup`] found.
+#[derive(Debug)]
+pub struct Latest {
+    /// The newest backup whose connection `NetworkManager` still has.
+    pub backup: Option<Backup>,
+    /// Why a backup cannot be read: it may be a newer one.
+    pub unreadable: Option<anyhow::Error>,
 }
 
 /// Whether the system resolver uses what `NetworkManager` was given.
@@ -688,12 +708,21 @@ fn change(
     Ok(())
 }
 
-/// Put the connection back to `current` after a change that failed.
-fn undo(nm: &dyn Nmcli, connection: &Connection, current: &DnsSettings) -> Result<()> {
+/// Put the connection back to `current` after a change to `wanted` that failed.
+fn undo(
+    nm: &dyn Nmcli,
+    connection: &Connection,
+    current: &DnsSettings,
+    wanted: &DnsSettings,
+) -> Result<()> {
     let now = read_settings(nm, &connection.uuid)?;
     if now.same(current) {
         return Ok(());
     }
+    anyhow::ensure!(
+        now.same(wanted),
+        "the settings are neither the ones from before nor the ones written"
+    );
     modify(nm, &connection.uuid, &now, current)?;
     reapply(nm, connection)?;
     anyhow::ensure!(
@@ -725,7 +754,7 @@ fn apply_in(
         .caused_by(e)
     })?;
     if let Err(failed) = change(nm, connection, &current, &wanted) {
-        if let Err(e) = undo(nm, connection, &current) {
+        if let Err(e) = undo(nm, connection, &current, &wanted) {
             tracing::warn!("the DNS settings from before a failed change are not back: {e:#}");
             anyhow::bail!(
                 UserError::plain(N_(
@@ -770,7 +799,16 @@ fn restore_in(
     modify(nm, &connection.uuid, &current, &wanted).map_err(|e| {
         UserError::plain(N_("NetworkManager did not accept the previous settings")).caused_by(e)
     })?;
-    reapply(nm, connection).map_err(|e| {
+    // The device it is on may have changed since the caller read it.
+    let active = active_connections(nm).and_then(|active| {
+        let on_a_device = active.into_iter().find(|c| c.uuid == connection.uuid);
+        let connection = on_a_device.unwrap_or_else(|| Connection {
+            device: String::new(),
+            ..connection.clone()
+        });
+        reapply(nm, &connection).map(|()| connection)
+    });
+    let connection = active.map_err(|e| {
         UserError::plain(N_(
             "The previous settings were saved, but NetworkManager could not apply them now",
         ))
@@ -788,7 +826,7 @@ fn restore_in(
     }
     let (device_dns, _) = settle_device(nm, &connection.device, None, wait);
     Ok(Some(Outcome {
-        connection: connection.clone(),
+        connection,
         device_dns,
         device_ok: true,
         system: SystemResolver::Unknown,
@@ -827,7 +865,7 @@ fn obstacle(nm: &dyn Nmcli, installed: bool) -> Option<Text> {
     })
 }
 
-fn active_connections(nm: &dyn Nmcli) -> Vec<Connection> {
+fn active_connections(nm: &dyn Nmcli) -> Result<Vec<Connection>> {
     nm.run(&[
         "-t",
         "-f",
@@ -837,7 +875,6 @@ fn active_connections(nm: &dyn Nmcli) -> Vec<Connection> {
         "--active",
     ])
     .map(|t| parse_active(&t))
-    .unwrap_or_default()
 }
 
 fn availability_with(nm: &dyn Nmcli, installed: bool, route_device: Option<&str>) -> Availability {
@@ -849,10 +886,16 @@ fn availability_with(nm: &dyn Nmcli, installed: bool, route_device: Option<&str>
             "No connection carries the default route: this computer is offline",
         )));
     };
-    match active_connections(nm)
-        .into_iter()
-        .find(|c| c.device == device)
-    {
+    let active = match active_connections(nm) {
+        Ok(active) => active,
+        Err(e) => {
+            tracing::warn!("NetworkManager's connections: {e:#}");
+            return Availability::Unavailable(Text::plain(N_(
+                "NetworkManager did not list its connections, so the DNS cannot be changed from here",
+            )));
+        }
+    };
+    match active.into_iter().find(|c| c.device == device) {
         Some(c) if valid_uuid(&c.uuid) => Availability::Ready(c),
         _ => Availability::Unavailable(Text::with(
             N_("The connection to the internet (%s) is not managed by NetworkManager"),
@@ -861,35 +904,46 @@ fn availability_with(nm: &dyn Nmcli, installed: bool, route_device: Option<&str>
     }
 }
 
-fn latest_backup_in(nm: &dyn Nmcli, installed: bool, dir: &Path) -> Option<(Connection, Backup)> {
-    let mut backups: Vec<Backup> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let uuid = name.strip_suffix(".json").filter(|u| valid_uuid(u))?;
-            load_backup_in(dir, uuid)
-                .inspect_err(|e| tracing::warn!("a DNS backup is left out: {e:#}"))
-                .ok()?
-        })
-        .collect();
-    if backups.is_empty() || obstacle(nm, installed).is_some() {
-        return None;
+/// The backups in `dir`, the newest first, and why one or more of them, or the
+/// folder, cannot be read.
+fn all_backups_in(dir: &Path) -> (Vec<Backup>, Option<anyhow::Error>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None),
+        Err(e) => {
+            let e = anyhow::Error::from(e).context(format!("read {}", dir.display()));
+            return (Vec::new(), Some(e));
+        }
+    };
+    let (mut backups, mut unreadable) = (Vec::new(), None);
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(uuid) = name
+            .to_str()
+            .and_then(|n| n.strip_suffix(".json"))
+            .filter(|u| valid_uuid(u))
+        else {
+            continue;
+        };
+        match load_backup_in(dir, uuid) {
+            Ok(backup) => backups.extend(backup),
+            Err(e) => unreadable = Some(e),
+        }
     }
     backups.sort_by_key(|b| std::cmp::Reverse(b.taken_at));
-    let backup = backups
-        .into_iter()
-        .find(|b| read_settings(nm, &b.uuid).is_ok())?;
-    let connection = active_connections(nm)
-        .into_iter()
-        .find(|c| c.uuid == backup.uuid)
-        .unwrap_or_else(|| Connection {
-            name: backup.name.clone(),
-            uuid: backup.uuid.clone(),
-            kind: String::new(),
-            device: String::new(),
-        });
-    Some((connection, backup))
+    (backups, unreadable)
+}
+
+fn latest_backup_in(nm: &dyn Nmcli, installed: bool, dir: &Path) -> Latest {
+    let (backups, unreadable) = all_backups_in(dir);
+    let backup = if backups.is_empty() || obstacle(nm, installed).is_some() {
+        None
+    } else {
+        backups
+            .into_iter()
+            .find(|b| read_settings(nm, &b.uuid).is_ok())
+    };
+    Latest { backup, unreadable }
 }
 
 /// `key:value` pairs of terse output with escaping on.
@@ -912,10 +966,9 @@ pub fn availability() -> Availability {
 }
 
 /// The newest backup whose connection `NetworkManager` still has, active or
-/// not, with or without the default route. The device is empty while it is not
-/// active.
+/// not, with or without the default route.
 #[must_use]
-pub fn latest_backup() -> Option<(Connection, Backup)> {
+pub fn latest_backup() -> Latest {
     latest_backup_in(&SystemNmcli, on_path("nmcli"), &backup_dir())
 }
 
@@ -1037,7 +1090,8 @@ mod tests {
         device: RefCell<Vec<String>>,
         auto: Vec<String>,
         calls: RefCell<Vec<Vec<String>>>,
-        refuse_modify: bool,
+        /// Refuses the calls that hold this word.
+        refuses: Option<&'static str>,
         /// How many times the device refuses to take the settings, `connection
         /// up` included.
         refuse_reapply: Cell<u32>,
@@ -1054,7 +1108,7 @@ mod tests {
                 device: RefCell::new(Vec::new()),
                 auto: vec!["192.168.0.1".into()],
                 calls: RefCell::new(Vec::new()),
-                refuse_modify: false,
+                refuses: None,
                 refuse_reapply: Cell::new(0),
                 long_ipv6: false,
                 deaf: false,
@@ -1088,6 +1142,10 @@ mod tests {
             self.calls
                 .borrow_mut()
                 .push(args.iter().map(|a| (*a).to_owned()).collect());
+            anyhow::ensure!(
+                self.refuses.is_none_or(|word| !args.contains(&word)),
+                "Error: not authorized"
+            );
             match args {
                 [.., "connection", "show", "uuid", u] if *u == UUID => {
                     let s = self.saved.borrow();
@@ -1106,7 +1164,6 @@ mod tests {
                     ))
                 }
                 ["connection", "modify", "uuid", u, props @ ..] if *u == UUID => {
-                    anyhow::ensure!(!self.refuse_modify, "Error: not authorized");
                     if self.deaf {
                         return Ok(String::new());
                     }
@@ -1133,6 +1190,9 @@ mod tests {
                 ["device", "reapply", "enp7s0"] => {
                     self.reapply();
                     Ok(String::new())
+                }
+                [.., "connection", "show", "--active"] => {
+                    Ok(format!("Wired:{UUID}:802-3-ethernet:enp7s0\n"))
                 }
                 [.., "device", "show", "enp7s0"] => {
                     let mut out = String::new();
@@ -1337,17 +1397,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path();
         let mut nm = FakeNm::new(manual(&["1.1.1.1"]));
-        nm.refuse_modify = true;
+        nm.refuses = Some("modify");
         let err = apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).unwrap_err();
         assert!(err.downcast_ref::<UserError>().is_some());
         assert_eq!(nm.modifies().len(), 1);
         assert_eq!(load_backup_in(dir, UUID).unwrap(), None);
 
         // One from an earlier change stays as it was.
-        nm.refuse_modify = false;
+        nm.refuses = None;
         apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).unwrap();
         let earlier = load_backup_in(dir, UUID).unwrap();
-        nm.refuse_modify = true;
+        nm.refuses = Some("modify");
         assert!(apply_in(&nm, dir, &wired(), server("9.9.9.9"), Duration::ZERO).is_err());
         assert_eq!(load_backup_in(dir, UUID).unwrap(), earlier);
     }
@@ -1496,6 +1556,27 @@ mod tests {
         assert!(apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).is_err());
         let backup = load_backup_in(dir, UUID).unwrap().unwrap();
         assert!(backup.changed_since(&nm.0.saved.borrow()));
+        assert_eq!(nm.0.modifies().len(), 1, "theirs is not written over");
+        assert_eq!(backup.previous, manual(&["1.1.1.1"]));
+    }
+
+    #[test]
+    fn a_restore_finds_the_device_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let mut nm = FakeNm::new(manual(&["1.1.1.1"]));
+        apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).unwrap();
+        let backup = load_backup_in(dir, UUID).unwrap().unwrap();
+
+        let down = backup.connection();
+        nm.refuses = Some("--active");
+        assert!(restore_in(&nm, dir, &down, Kept::Original, Duration::ZERO).is_err());
+        assert_eq!(load_backup_in(dir, UUID).unwrap(), Some(backup));
+
+        nm.refuses = None;
+        restore_in(&nm, dir, &down, Kept::Original, Duration::ZERO).unwrap();
+        assert_eq!(*nm.device.borrow(), ["1.1.1.1", "192.168.0.1"]);
+        assert_eq!(load_backup_in(dir, UUID).unwrap(), None);
     }
 
     /// Notes who asks, and takes its time over a change.
@@ -1561,16 +1642,20 @@ mod tests {
         let mut answers = vec![
             ("RUNNING general", "running\n"),
             ("general permissions", ""),
-            ("connection show --active", ""),
             (UUID, settings),
         ];
-        let (connection, backup) = latest_backup_in(&Scripted(answers.clone()), true, dir).unwrap();
-        assert_eq!(connection.uuid, UUID);
-        assert_eq!(connection.device, "", "not active");
-        assert_eq!(backup.previous, original);
+        let found = latest_backup_in(&Scripted(answers.clone()), true, dir);
+        assert_eq!(found.backup.unwrap().previous, original);
+        assert!(found.unreadable.is_none());
+        // Another connection's, damaged.
+        std::fs::write(dir.join(format!("{}.json", UUID.replace("ef", "aa"))), "{").unwrap();
+        let found = latest_backup_in(&Scripted(answers.clone()), true, dir);
+        assert!(found.backup.is_some());
+        assert!(found.unreadable.is_some());
         // Deleted from NetworkManager since.
         answers.pop();
-        assert!(latest_backup_in(&Scripted(answers), true, dir).is_none());
+        let found = latest_backup_in(&Scripted(answers), true, dir);
+        assert!(found.backup.is_none());
     }
 
     #[test]
@@ -1585,6 +1670,9 @@ mod tests {
         assert!(!backup.changed_since(&ours));
         assert!(!backup.changed_since(&original));
         assert!(backup.changed_since(&manual(&["4.4.4.4"])));
+        let mut other_family = ours.clone();
+        other_family.ipv6_dns = vec!["2606:4700:4700::1111".into()];
+        assert!(backup.changed_since(&other_family), "restoring erases it");
         assert_eq!(backup.restored(Kept::Original, &ours), Some(original));
         assert_eq!(backup.restored(Kept::ByHand, &ours), None);
     }
