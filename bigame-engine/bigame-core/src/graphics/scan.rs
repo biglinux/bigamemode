@@ -8,9 +8,11 @@
 //! An `nvngx.dll` is not "DLSS": NVIDIA's runtime is `nvngx_dlss.dll`, and a
 //! bare `nvngx.dll` in a game folder is usually `OptiScaler`'s.
 //!
-//! The walk is bounded (depth and entry count) and never follows symlinks:
-//! game folders can hold hundreds of thousands of files, and this runs
-//! whenever a profile is created.
+//! The walk stops at an entry limit: game folders can hold hundreds of
+//! thousands of files, and this runs whenever a profile is created. Runtimes
+//! and executables are taken from the folder itself, never through a symlink;
+//! anti-cheat is looked for behind one too, since the game loads it all the
+//! same.
 //!
 //! The executable a launcher records is not always the one that runs: an
 //! Unreal Engine game's `Game.exe` is a small bootstrap that starts
@@ -29,14 +31,8 @@ use serde::{Deserialize, Serialize};
 
 use super::pe;
 
-/// How deep below the install folder the walk goes. Unreal Engine games
-/// carry their upscalers as plugins, `Game/Plugins/<plugin>/Binaries/
-/// ThirdParty/Win64/` (six levels down), and AMD's FSR 4 plugin keeps its
-/// runtime deeper still, under `Source/fidelityfx-sdk/Kits/FidelityFX/
-/// signedbin/` (eight). Games pack their assets, so even at this depth an
-/// install folder is a few hundred entries.
-const MAX_DEPTH: usize = 9;
-/// How many directory entries the walk looks at before it stops.
+/// How many directory entries the walk looks at before it stops. Games pack
+/// their assets, so an install folder is a few hundred entries.
 pub(super) const MAX_ENTRIES: usize = 40_000;
 /// How much of a proxy DLL is read to tell who made it.
 const OWNER_READ_LIMIT: u64 = 48 << 20;
@@ -508,9 +504,8 @@ const ANTI_CHEAT_DEPTH: usize = 4;
 const ANTI_CHEAT_DEPTH_NEAR_EXE: usize = 2;
 
 /// The anti-cheat the entry at `path`, of type `ft`, is a marker of. A link is
-/// judged by its own name and by that of what it points to, and is not
-/// followed further; one that points to nothing is judged as a folder and as
-/// a file.
+/// judged by its own name and by that of what it points to; one that points to
+/// nothing is judged as a folder and as a file.
 fn marker_at(path: &Path, ft: std::fs::FileType) -> Option<&'static str> {
     if !ft.is_symlink() {
         return anti_cheat_marker(&lower_name(path), ft.is_dir());
@@ -612,7 +607,67 @@ struct Walked {
     unreadable: Option<PathBuf>,
 }
 
-/// Walk the tree once, bounded, collecting every file and directory name.
+/// Whether the link at `rel` is one Wine makes in a prefix, to the drives and
+/// to the person's own folders.
+fn leaves_a_prefix(rel: &Path) -> bool {
+    let parts: Vec<_> = rel
+        .components()
+        .map(std::path::Component::as_os_str)
+        .collect();
+    parts.contains(&std::ffi::OsStr::new("dosdevices"))
+        || parts.windows(2).any(|w| w == ["drive_c", "users"])
+}
+
+/// Look for anti-cheat, and for folders that cannot be listed, in what the
+/// `links` found under `root` lead to, within what is left of the walk's
+/// entries. A link that leads back into the game, or to a folder the game is
+/// in, holds nothing more.
+fn walk_links(root: &Path, links: Vec<PathBuf>, walked: &mut Walked, left: usize) {
+    let Ok(real_root) = std::fs::canonicalize(root) else {
+        return;
+    };
+    let leads_out = |link: &Path, rel: &Path| {
+        std::fs::canonicalize(link).ok().filter(|to| {
+            !leaves_a_prefix(rel)
+                && to.is_dir()
+                && !to.starts_with(&real_root)
+                && !real_root.starts_with(to)
+        })
+    };
+    let mut stack: Vec<(PathBuf, PathBuf)> = links
+        .into_iter()
+        .filter_map(|rel| Some((leads_out(&root.join(&rel), &rel)?, rel)))
+        .collect();
+    let mut listed = std::collections::HashSet::new();
+    let mut seen = 0usize;
+    while let Some((dir, rel)) = stack.pop() {
+        if !listed.insert(dir.clone()) {
+            continue;
+        }
+        let (entries, whole) = list(&dir);
+        if !whole {
+            walked.unreadable = Some(rel.clone());
+        }
+        for (entry, ft) in entries {
+            seen += 1;
+            if seen > left {
+                walked.truncated = true;
+                return;
+            }
+            let child = rel.join(entry.file_name());
+            note_marker(&mut walked.anti_cheat, &entry, ft, &child);
+            if ft.is_dir() {
+                stack.push((entry.path(), child));
+            } else if ft.is_symlink()
+                && let Some(to) = leads_out(&entry.path(), &child)
+            {
+                stack.push((to, child));
+            }
+        }
+    }
+}
+
+/// Walk the tree once, collecting every file and directory name.
 fn walk(root: &Path, max_entries: usize) -> Walked {
     let mut walked = Walked {
         files: Vec::new(),
@@ -620,15 +675,14 @@ fn walk(root: &Path, max_entries: usize) -> Walked {
         truncated: false,
         unreadable: None,
     };
-    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    let mut stack = vec![root.to_path_buf()];
+    let mut links = Vec::new();
     let mut seen = 0usize;
-    while let Some((dir, depth)) = stack.pop() {
+    while let Some(dir) = stack.pop() {
         let (entries, whole) = list(&dir);
         if !whole {
             walked.unreadable = Some(dir.strip_prefix(root).unwrap_or(&dir).to_path_buf());
         }
-        // The type does not follow symlinks: a link is neither a file nor a
-        // directory here, and only its name counts.
         for (entry, ft) in entries {
             seen += 1;
             if seen > max_entries {
@@ -640,14 +694,15 @@ fn walk(root: &Path, max_entries: usize) -> Walked {
             note_marker(&mut walked.anti_cheat, &entry, ft, &rel);
             if ft.is_dir() {
                 walked.files.push((rel, true));
-                if depth + 1 < MAX_DEPTH {
-                    stack.push((path, depth + 1));
-                }
+                stack.push(path);
             } else if ft.is_file() {
                 walked.files.push((rel, false));
+            } else if ft.is_symlink() {
+                links.push(rel);
             }
         }
     }
+    walk_links(root, links, &mut walked, max_entries - seen);
     walked
 }
 
@@ -1101,15 +1156,19 @@ fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> Game
             anti_cheat.push(ac);
         }
     }
-    if let Some(ac) = executable
-        .as_ref()
-        .and_then(|e| known_protected_executable(&lower_name(e)))
-        && !anti_cheat.iter().any(|a| a.name == ac)
+    // The name the game runs as says it too when its file was not found.
+    for exe in [executable.as_deref(), exe_hint.map(Path::new)]
+        .into_iter()
+        .flatten()
     {
-        anti_cheat.push(AntiCheat {
-            name: ac.to_owned(),
-            evidence: executable.clone().unwrap_or_default(),
-        });
+        if let Some(ac) = known_protected_executable(&lower_name(exe))
+            && !anti_cheat.iter().any(|a| a.name == ac)
+        {
+            anti_cheat.push(AntiCheat {
+                name: ac.to_owned(),
+                evidence: exe.to_path_buf(),
+            });
+        }
     }
     components.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.path.cmp(&b.path)));
     proxies.sort_by(|a, b| a.slot.cmp(&b.slot));
@@ -1540,16 +1599,47 @@ mod tests {
     }
 
     #[test]
-    fn symlinks_are_not_followed_and_the_walk_is_bounded() {
+    fn a_runtime_is_found_at_any_depth_and_never_through_a_link() {
+        let away = tempfile::tempdir().unwrap();
+        put(away.path(), "libxess.dll", b"MZ");
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
         put(r, "Game.exe", &exe(&[], 0));
         std::fs::create_dir_all(r.join("deep/a/b/c/d/e/f/g/h/i")).unwrap();
-        put(r, "deep/a/b/c/d/e/f/g/h/i/nvngx_dlss.dll", b"MZ"); // beyond MAX_DEPTH
-        std::os::unix::fs::symlink("/usr", r.join("usr-link")).unwrap();
+        put(r, "deep/a/b/c/d/e/f/g/h/i/nvngx_dlss.dll", b"MZ");
+        std::os::unix::fs::symlink(away.path(), r.join("shared")).unwrap();
         let s = scan(r, None);
-        assert!(!s.has(ComponentKind::DlssSuperResolution));
+        assert!(s.has(ComponentKind::DlssSuperResolution));
+        assert!(!s.has(ComponentKind::Xess));
         assert!(!s.truncated);
+    }
+
+    #[test]
+    fn a_link_out_of_the_game_ends_the_walk_only_at_the_entry_limit() {
+        let away = tempfile::tempdir().unwrap();
+        for i in 0..60 {
+            put(away.path(), &format!("{i}.dat"), b"x");
+        }
+        for (link, target, truncated) in [
+            ("mods", away.path(), true),
+            // The drives and the person's folders of a prefix in the game.
+            ("pfx/dosdevices/z:", away.path(), false),
+            ("pfx/drive_c/users/me/Documents", away.path(), false),
+            ("up", Path::new("/"), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            put(dir.path(), "Game.exe", &exe(&[], 0));
+            let link_at = dir.path().join(link);
+            std::fs::create_dir_all(link_at.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(target, &link_at).unwrap();
+            // A link back into the game is not walked again.
+            std::os::unix::fs::symlink(dir.path(), dir.path().join("self")).unwrap();
+            assert_eq!(
+                scan_limited(dir.path(), None, 50).truncated,
+                truncated,
+                "{link}"
+            );
+        }
     }
 
     #[test]
@@ -1579,12 +1669,17 @@ mod tests {
         let away = tempfile::tempdir().unwrap();
         put(away.path(), "BattlEye/readme.txt", b"x");
         put(away.path(), "shared/readme.txt", b"x");
+        put(away.path(), "pack/bin/BattlEye/readme.txt", b"x");
+        std::fs::create_dir(away.path().join("chain")).unwrap();
+        std::os::unix::fs::symlink(away.path().join("pack"), away.path().join("chain/on")).unwrap();
         for (link, target, want) in [
             ("EasyAntiCheat", "shared", Some("Easy Anti-Cheat")),
             ("protection", "BattlEye", Some("BattlEye")),
             ("BattlEye", "nowhere", Some("BattlEye")),
             ("a/b/c/d/e/BattlEye", "shared", Some("BattlEye")),
             ("mods", "shared", None),
+            ("mods", "pack", Some("BattlEye")),
+            ("mods", "chain", Some("BattlEye")),
         ] {
             let dir = tempfile::tempdir().unwrap();
             put(dir.path(), "Game.exe", &exe(&[], 0));
