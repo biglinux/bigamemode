@@ -933,7 +933,7 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
     let quiet = Rc::clone(&display.quiet);
     // Once resolved, the notice says what is on now instead of vanishing.
     let refresh_legacy = {
-        let (legacy, video) = (legacy.clone(), Rc::clone(video));
+        let (legacy, video, wine) = (legacy.clone(), Rc::clone(video), wine.clone());
         let had = Cell::new(!opt::general_conflicts(&cfg).is_empty());
         Rc::new(move || {
             let now = !opt::general_conflicts(&video.borrow()).is_empty();
@@ -943,7 +943,7 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
                 } else {
                     notice::feature_name(Feature::GamescopeUpscaling)
                 };
-                legacy.clear_actions();
+                legacy.resolve_actions(&wine);
                 legacy.set(
                     Kind::Success,
                     &i18n("Resolved: %s is the only upscaler").replace("%s", &kept),

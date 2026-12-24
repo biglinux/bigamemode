@@ -2517,12 +2517,12 @@ fn save_settings(page: &Page) -> bool {
 
 /// Open AI Graphics for `target`. `mode` is the starting choice (from the
 /// profile wizard, or the game's saved settings).
-pub fn open(parent: &impl IsA<gtk4::Widget>, target: Target, mode: Option<Mode>) {
+pub fn open(parent: &impl IsA<gtk4::Widget>, target: Target, mode: Option<Mode>) -> adw::Dialog {
     open_with(parent, target, move |cfg| {
         if let Some(m) = mode {
             cfg.mode = m;
         }
-    });
+    })
 }
 
 /// Open AI Graphics for `target` with `change` made to its saved choice —
@@ -2531,8 +2531,8 @@ pub fn open_to_change(
     parent: &impl IsA<gtk4::Widget>,
     target: Target,
     change: impl FnOnce(&mut AiGraphicsConfig),
-) {
-    open_with(parent, target, change);
+) -> adw::Dialog {
+    open_with(parent, target, change)
 }
 
 #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
@@ -2540,7 +2540,7 @@ fn open_with(
     parent: &impl IsA<gtk4::Widget>,
     target: Target,
     change: impl FnOnce(&mut AiGraphicsConfig),
-) {
+) -> adw::Dialog {
     tracing::info!(target: "graphics", game = %target.process, "AI Graphics page opened");
     let mut cfg = match bigame_core::game_settings::load(&target.process) {
         Ok(s) => s.ai_graphics,
@@ -3011,6 +3011,7 @@ fn open_with(
         });
     }
     dialog.present(Some(parent));
+    dialog
 }
 
 #[cfg(test)]

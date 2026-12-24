@@ -117,10 +117,16 @@ type Check = Rc<dyn Fn(Before, &gtk4::Widget)>;
 /// A game's launch values as its rows edit them. Display and Image quality
 /// change the same ones, so a change in one is checked against the other
 /// before it stands.
+///
+/// [`GameFields`] owns it, and it owns the rows it moves: a row's own
+/// handlers hold both weakly.
 #[derive(Default)]
 struct Live {
     launch: RefCell<GameLaunch>,
     mode: Cell<Mode>,
+    /// What `OptiScaler` does in the game: AI Graphics, opened from here,
+    /// changes it.
+    optiscaler: RefCell<Vec<Feature>>,
     /// Set while the page itself moves the rows.
     quiet: Cell<bool>,
     /// Set while the user is asked which of two upscalers to keep: the
@@ -155,6 +161,69 @@ impl Live {
         self.refresh();
     }
 
+    /// Whether `OptiScaler` does `feature` in the game.
+    fn optiscaler_does(&self, feature: Feature) -> bool {
+        self.optiscaler.borrow().contains(&feature)
+    }
+
+    /// Whether Gamescope upscales the game and whether Wine FSR is on for
+    /// it, with the values of `at`. `OptiScaler` upscaling it takes both
+    /// out: its launch switches them off.
+    fn upscalers(&self, general: &UpscalingSettings, reach: Reach, at: Before) -> (bool, bool) {
+        if self.optiscaler_does(Feature::OptiScalerUpscaling) {
+            return (false, false);
+        }
+        let (launch, mode) = at;
+        (
+            launch.upscales(general, mode, !reach.launcher_written()),
+            launch.over(general, mode).wine_fsr_enabled,
+        )
+    }
+
+    /// Write what the user chooses in `picker` with `change`.
+    fn follow(
+        self: &Rc<Self>,
+        picker: &Picker,
+        change: impl Fn(&str, &mut GameLaunch, &Cell<Mode>) + 'static,
+    ) {
+        let (live, row) = (Rc::downgrade(self), picker.row.downgrade());
+        picker.connect_changed(move |id| {
+            if let (Some(live), Some(row)) = (live.upgrade(), row.upgrade()) {
+                live.edit(row.upcast_ref(), |l, mode| change(id, l, mode));
+            }
+        });
+    }
+
+    /// Write the size the user chooses in `picker` with `change`.
+    fn follow_size(
+        self: &Rc<Self>,
+        picker: &Rc<SizePicker>,
+        change: impl Fn(Option<(u32, u32)>, &mut GameLaunch) + 'static,
+    ) {
+        let (live, row) = (Rc::downgrade(self), picker.row.downgrade());
+        picker.connect_choice(move |size| {
+            if let (Some(live), Some(row)) = (live.upgrade(), row.upgrade()) {
+                live.edit(row.upcast_ref(), |l, _| change(size, l));
+            }
+        });
+    }
+
+    /// Once AI Graphics, open in `dialog`, closes: what `OptiScaler` does in
+    /// `process` now, and the rows that depend on it.
+    fn reread_after(self: &Rc<Self>, dialog: &adw::Dialog, process: String) {
+        let live = Rc::downgrade(self);
+        dialog.connect_closed(move |_| {
+            let (live, process) = (live.clone(), process.clone());
+            glib::spawn_future_local(async move {
+                let found = gio::spawn_blocking(move || opt::optiscaler_features(&process)).await;
+                if let (Ok(found), Some(live)) = (found, live.upgrade()) {
+                    live.optiscaler.replace(found);
+                    live.refresh();
+                }
+            });
+        });
+    }
+
     /// A change the page makes: the rows follow it.
     fn set(&self, f: impl FnOnce(&mut GameLaunch, &Cell<Mode>)) {
         f(&mut self.launch.borrow_mut(), &self.mode);
@@ -187,20 +256,6 @@ impl Live {
         f();
         self.refresh.borrow_mut().push(Box::new(f));
     }
-}
-
-/// Whether Gamescope upscales the game and whether Wine FSR is on for it,
-/// with `launch` and `mode`. `OptiScaler` upscaling it takes both out: its
-/// launch switches them off.
-fn upscalers(general: &UpscalingSettings, game: &Game, before: Before) -> (bool, bool) {
-    if game.optiscaler.contains(&Feature::OptiScalerUpscaling) {
-        return (false, false);
-    }
-    let (launch, mode) = before;
-    (
-        launch.upscales(general, mode, !game.reach.launcher_written()),
-        launch.over(general, mode).wine_fsr_enabled,
-    )
 }
 
 // ── Performance ─────────────────────────────────────────────────────────────
@@ -297,12 +352,15 @@ impl SchedulerFields {
             .add_suffix(&crate::widgets::info::scheduler_modes_button());
         group.add(&mode.row);
         let sync = {
-            let (sched_row, mode) = (sched.row.clone(), mode.clone());
+            let (sched_row, mode) = (sched.row.downgrade(), mode.clone());
             let general_sched = m.general.scx_sched.clone();
             let general_mode = m.general.scx_sched_props.clone();
             let own_mode = Rc::new(RefCell::new(g.profile.scx_sched_props.clone()));
             let was_inherit = Cell::new(opt::inherits(&g.profile.scx_sched));
             move |sched: &str| {
+                let Some(sched_row) = sched_row.upgrade() else {
+                    return;
+                };
                 let inherit = opt::inherits(sched);
                 // Inheriting, the mode row shows the general mode it runs
                 // with; choosing a scheduler brings back the game's own.
@@ -396,8 +454,9 @@ impl VCacheFields {
             .add_suffix(&crate::widgets::info::vcache_button());
         group.add(&picker.row);
         {
-            let (row, general) = (picker.row.clone(), vcache_name(&m.general.vcache_mode));
+            let (row, general) = (picker.row.downgrade(), vcache_name(&m.general.vcache_mode));
             let sync = move |v: &str| {
+                let Some(row) = row.upgrade() else { return };
                 row.set_subtitle(&follow_subtitle(
                     &i18n("Which CCD this game prefers"),
                     opt::inherits(v).then_some(general.as_str()),
@@ -601,46 +660,18 @@ impl GamescopeFields {
         );
         group.add(collide.widget());
         // Each row writes its value; the page's own moves are quiet.
-        {
-            let (live, row) = (Rc::clone(live), mode.row.clone());
-            mode.connect_changed(move |id| {
-                let m = match id {
-                    "enabled" => Mode::Enabled,
-                    "disabled" => Mode::Disabled,
-                    _ => Mode::Auto,
-                };
-                live.edit(row.upcast_ref(), |_, mode| mode.set(m));
+        live.follow(&mode, |id, _, mode| {
+            mode.set(match id {
+                "enabled" => Mode::Enabled,
+                "disabled" => Mode::Disabled,
+                _ => Mode::Auto,
             });
-        }
-        {
-            let (live, row) = (Rc::clone(live), filter.row.clone());
-            filter.connect_changed(move |id| {
-                let f = launch::filter_of(id);
-                live.edit(row.upcast_ref(), |l, _| l.filter = f);
-            });
-        }
-        {
-            let (live, row) = (Rc::clone(live), sharpness.row.clone());
-            sharpness.connect_changed(move |id| {
-                let s = id.parse().ok();
-                live.edit(row.upcast_ref(), |l, _| l.sharpness = s);
-            });
-        }
-        {
-            let (live, row) = (Rc::clone(live), render.row.clone());
-            render.connect_choice(move |c| live.edit(row.upcast_ref(), |l, _| l.render = c));
-        }
-        {
-            let (live, row) = (Rc::clone(live), output.row.clone());
-            output.connect_choice(move |c| live.edit(row.upcast_ref(), |l, _| l.output = c));
-        }
-        {
-            let (live, row) = (Rc::clone(live), frame.row.clone());
-            frame.connect_changed(move |id| {
-                let hz = id.parse().unwrap_or(0);
-                live.edit(row.upcast_ref(), |l, _| l.frame_limit = hz);
-            });
-        }
+        });
+        live.follow(&filter, |id, l, _| l.filter = launch::filter_of(id));
+        live.follow(&sharpness, |id, l, _| l.sharpness = id.parse().ok());
+        live.follow_size(&render, |size, l| l.render = size);
+        live.follow_size(&output, |size, l| l.output = size);
+        live.follow(&frame, |id, l, _| l.frame_limit = id.parse().unwrap_or(0));
         {
             let (l, mode, filter, sharpness) = (
                 Rc::downgrade(live),
@@ -677,7 +708,6 @@ impl GamescopeFields {
             let (mode_row, filter_row, sharpness_row) = (mode.row, filter.row, sharpness.row);
             let (render_row, output_row) = (render.row.clone(), output.row.clone());
             let caps = Rc::clone(&caps);
-            let game = game.clone();
             Rc::new(move || {
                 let Some(live) = l.upgrade() else { return };
                 let (own, mode) = live.snapshot();
@@ -786,7 +816,7 @@ impl GamescopeFields {
                         tr(&d.reason)
                     ));
                 }
-                let optiscaler = game.optiscaler.contains(&Feature::OptiScalerUpscaling);
+                let optiscaler = live.optiscaler_does(Feature::OptiScalerUpscaling);
                 collide.set_visible(optiscaler && own.upscales(&general, mode, !written));
             })
         };
@@ -842,7 +872,6 @@ impl ImageQualityFields {
         let group = group_in(into);
         let general = m.video.upscaling.clone();
         let own = *live.launch.borrow();
-        let optiscaler = game.optiscaler.contains(&Feature::OptiScalerUpscaling);
         let heroic = matches!(game.reach, Reach::Heroic { .. });
         let heroic_flatpak = game.reach.heroic_flatpak();
 
@@ -889,27 +918,10 @@ impl ImageQualityFields {
             let quality = launch::wine_fsr_mode_picker(true, own.wine_fsr_mode);
             quality.row.set_subtitle_lines(4);
             group.add(&quality.row);
-            if optiscaler {
-                // Its launch switches Wine FSR off; a choice here would be
-                // a control that does nothing.
-                for row in [&wine.row, &quality.row] {
-                    row.set_sensitive(false);
-                }
-            }
-            {
-                let (live, row) = (Rc::clone(live), wine.row.clone());
-                wine.connect_changed(move |id| {
-                    let v = tri_of(id);
-                    live.edit(row.upcast_ref(), |l, _| l.wine_fsr = v);
-                });
-            }
-            {
-                let (live, row) = (Rc::clone(live), quality.row.clone());
-                quality.connect_changed(move |id| {
-                    let v = launch::wine_fsr_mode_of(id);
-                    live.edit(row.upcast_ref(), |l, _| l.wine_fsr_mode = v);
-                });
-            }
+            live.follow(&wine, |id, l, _| l.wine_fsr = tri_of(id));
+            live.follow(&quality, |id, l, _| {
+                l.wine_fsr_mode = launch::wine_fsr_mode_of(id);
+            });
 
             // Heroic's Flatpak loads Flathub's vkBasalt, not the system's,
             // and cannot see the user's configuration folder.
@@ -942,11 +954,7 @@ impl ImageQualityFields {
                     .build();
                 look.add_suffix(&launch::vkbasalt_looks_button());
                 group.add(&look);
-                let (live, row) = (Rc::clone(live), vkb.row.clone());
-                vkb.connect_changed(move |id| {
-                    let v = tri_of(id);
-                    live.edit(row.upcast_ref(), |l, _| l.vkbasalt = v);
-                });
+                live.follow(&vkb, |id, l, _| l.vkbasalt = tri_of(id));
                 Some(vkb)
             } else {
                 group.add(&missing_row(
@@ -978,11 +986,7 @@ impl ImageQualityFields {
                     .add_prefix(&gtk4::Image::from_icon_name("zoom-fit-best-symbolic"));
                 fsr4.row.set_subtitle_lines(4);
                 group.add(&fsr4.row);
-                let (l, row) = (Rc::clone(live), fsr4.row.clone());
-                fsr4.connect_changed(move |id| {
-                    let off = id == "off";
-                    l.edit(row.upcast_ref(), |l, _| l.fsr4_upgrade_off = off);
-                });
+                live.follow(&fsr4, |id, l, _| l.fsr4_upgrade_off = id == "off");
                 let l = Rc::downgrade(live);
                 live.on_resync(move || {
                     if let Some(live) = l.upgrade() {
@@ -1010,7 +1014,7 @@ impl ImageQualityFields {
             }
             {
                 let l = Rc::downgrade(live);
-                let game = game.clone();
+                let reach = game.reach;
                 // Once resolved, the notice says what is on now instead of
                 // vanishing.
                 let (conflicted, resolved) = (Cell::new(false), Cell::new(false));
@@ -1023,7 +1027,12 @@ impl ImageQualityFields {
                     let Some(live) = l.upgrade() else { return };
                     let (own, mode) = live.snapshot();
                     let effective = own.over(&general, mode);
+                    // Its launch switches Wine FSR off; a choice here would
+                    // be a control that does nothing.
+                    let optiscaler = live.optiscaler_does(Feature::OptiScalerUpscaling);
+                    wine_row.set_sensitive(!optiscaler);
                     if optiscaler {
+                        quality_row.set_sensitive(false);
                         wine_row.set_subtitle(&i18n(
                             "OptiScaler upscales this game (AI Graphics): Wine FSR is switched off for it at launch.",
                         ));
@@ -1079,7 +1088,7 @@ impl ImageQualityFields {
                                 .as_deref(),
                         ));
                     }
-                    let (up, wine_on) = upscalers(&general, &game, (own, mode));
+                    let (up, wine_on) = live.upscalers(&general, reach, (own, mode));
                     if up && wine_on && !live.asking.get() {
                         conflicted.set(true);
                         legacy.set_visible(true);
@@ -1091,7 +1100,7 @@ impl ImageQualityFields {
                         } else {
                             notice::feature_name(Feature::GamescopeUpscaling)
                         };
-                        legacy.clear_actions();
+                        legacy.resolve_actions(&wine_row);
                         legacy.set(
                             Kind::Success,
                             &i18n("Resolved: %s is the only upscaler").replace("%s", &kept),
@@ -1104,24 +1113,16 @@ impl ImageQualityFields {
             }
         }
 
-        group.add(&ai_graphics_row(game));
+        group.add(&ai_graphics_row(game, live));
         Self { group }
     }
 }
 
 /// AI Graphics for one game: it lives on its own page, opened from here.
-fn ai_graphics_row(game: &Game) -> adw::ActionRow {
+fn ai_graphics_row(game: &Game, live: &Rc<Live>) -> adw::ActionRow {
     use bigame_core::overview::State;
-    let installed = !game.optiscaler.is_empty();
     let ai = adw::ActionRow::builder()
         .title(i18n("AI Graphics"))
-        .subtitle(if game.target.is_none() {
-            i18n("Needs the game's install folder, which its launcher does not record")
-        } else if installed {
-            i18n("OptiScaler installed by Big Game Mode for this game")
-        } else {
-            i18n("Upscaling and frame generation inside the game, with backup and undo")
-        })
         .subtitle_lines(3)
         .use_markup(false)
         .build();
@@ -1129,21 +1130,39 @@ fn ai_graphics_row(game: &Game) -> adw::ActionRow {
         "applications-science-symbolic",
     ));
     let chip = crate::widgets::status::Chip::new(State::Off);
-    if installed {
-        chip.set(State::Configured, Some(&i18n("Installed")));
-    } else {
-        chip.set(State::Off, Some(&i18n("Not set up")));
-    }
     ai.add_suffix(chip.widget());
     if let Some(target) = game.target.clone() {
         let open = gtk4::Button::builder()
             .label(i18n("Open"))
             .valign(gtk4::Align::Center)
             .build();
+        let live = Rc::downgrade(live);
         open.connect_clicked(move |b| {
-            crate::views::ai_graphics::open(b, target.clone(), None);
+            let dialog = crate::views::ai_graphics::open(b, target.clone(), None);
+            if let Some(live) = live.upgrade() {
+                live.reread_after(&dialog, target.process.clone());
+            }
         });
         ai.add_suffix(&open);
+    }
+    {
+        let (l, row, known) = (Rc::downgrade(live), ai.clone(), game.target.is_some());
+        live.on_refresh(move || {
+            let Some(live) = l.upgrade() else { return };
+            let installed = !live.optiscaler.borrow().is_empty();
+            row.set_subtitle(&if !known {
+                i18n("Needs the game's install folder, which its launcher does not record")
+            } else if installed {
+                i18n("OptiScaler installed by Big Game Mode for this game")
+            } else {
+                i18n("Upscaling and frame generation inside the game, with backup and undo")
+            });
+            if installed {
+                chip.set(State::Configured, Some(&i18n("Installed")));
+            } else {
+                chip.set(State::Off, Some(&i18n("Not set up")));
+            }
+        });
     }
     ai
 }
@@ -1173,11 +1192,10 @@ impl FrameGenFields {
         clippy::too_many_lines,
         reason = "one group of rows, built top to bottom"
     )]
-    #[must_use]
-    pub fn build(
+    fn build(
         g: &GameOptimization,
         m: &Machine,
-        game: &Game,
+        live: &Rc<Live>,
         into: Option<&adw::PreferencesGroup>,
         on_use_lsfg: impl Fn(&gtk4::Widget) + 'static,
     ) -> Self {
@@ -1263,18 +1281,27 @@ impl FrameGenFields {
         group.add(note.widget());
         let general_on = opt::lsfg_general_on(&m.video);
         let dll = Rc::new(Cell::new(m.lsfg_dll));
-        let optiscaler_fg = game.optiscaler.contains(&Feature::OptiScalerFrameGen);
+        let optiscaler_fg: Rc<dyn Fn() -> bool> = {
+            let live = Rc::downgrade(live);
+            Rc::new(move || {
+                live.upgrade()
+                    .is_some_and(|l| l.optiscaler_does(Feature::OptiScalerFrameGen))
+            })
+        };
         let asking = Rc::new(Cell::new(false));
         let on_use_lsfg: Rc<dyn Fn(&gtk4::Widget)> = Rc::new(on_use_lsfg);
         // Both on — as an older version could leave a game — is named with
         // the two ways out; a game its launcher starts would run both.
         let explain: Rc<dyn Fn(bool)> = {
-            let on = on.clone();
+            let on = on.downgrade();
             let (asking, use_lsfg, dll) =
                 (Rc::clone(&asking), Rc::clone(&on_use_lsfg), Rc::clone(&dll));
+            let optiscaler_fg = Rc::clone(&optiscaler_fg);
             Rc::new(move |active: bool| {
                 details.set_sensitive(active);
-                note.clear_actions();
+                if let Some(on) = on.upgrade() {
+                    note.resolve_actions(&on);
+                }
                 if !dll.get() {
                     note.set(
                         Kind::Warning,
@@ -1282,7 +1309,7 @@ impl FrameGenFields {
                         &i18n("Set its path in the row above: one file for every game, saved at once."),
                     );
                     note.set_visible(true);
-                } else if active && optiscaler_fg {
+                } else if active && optiscaler_fg() {
                     note.set(
                         Kind::Conflict,
                         &i18n("OptiScaler and lsfg-vk both generate frames in this game"),
@@ -1295,9 +1322,11 @@ impl FrameGenFields {
                                 .replace("%s", &notice::feature_name(Feature::OptiScalerFrameGen)),
                             false,
                             move |_| {
-                                asking.set(true);
-                                on.set_active(false);
-                                asking.set(false);
+                                if let Some(on) = on.upgrade() {
+                                    asking.set(true);
+                                    on.set_active(false);
+                                    asking.set(false);
+                                }
                             },
                         );
                     }
@@ -1321,6 +1350,17 @@ impl FrameGenFields {
             })
         };
         explain(on.is_active());
+        {
+            let (explain, on) = (Rc::clone(&explain), on.clone());
+            let optiscaler_fg = Rc::clone(&optiscaler_fg);
+            let said = Cell::new(optiscaler_fg());
+            live.on_refresh(move || {
+                let now = optiscaler_fg();
+                if said.replace(now) != now {
+                    explain(on.is_active());
+                }
+            });
+        }
         // The DLL is lsfg-vk's own, shared by every game: the same row as
         // Tuning's, so a missing one is fixed where it is noticed.
         {
@@ -1337,7 +1377,7 @@ impl FrameGenFields {
             let explain = Rc::clone(&explain);
             on.connect_active_notify(move |row| {
                 explain(row.is_active());
-                if asking.get() || !row.is_active() || !optiscaler_fg {
+                if asking.get() || !row.is_active() || !optiscaler_fg() {
                     return;
                 }
                 let Some(c) = opt::conflict(Feature::LsfgVk, Feature::OptiScalerFrameGen) else {
@@ -1421,7 +1461,12 @@ pub struct MangoHudFields {
 impl MangoHudFields {
     /// Build from `g`.
     #[must_use]
-    pub fn build(g: &GameOptimization, m: &Machine, into: Option<&adw::PreferencesGroup>) -> Self {
+    pub fn build(
+        g: &GameOptimization,
+        m: &Machine,
+        reach: Reach,
+        into: Option<&adw::PreferencesGroup>,
+    ) -> Self {
         use bigame_core::mangohud::Mode;
         let group = group_in(into);
         if !m.mangohud {
@@ -1457,6 +1502,9 @@ impl MangoHudFields {
             &i18n("The performance overlay for this game. On uses MangoHud's Vulkan layer, which covers Vulkan and every Proton game; Forced uses its wrapper, which also reaches OpenGL games. It is written where the game's launcher reads it: Steam's launch options (with Steam closed), the game's settings in Heroic (with Heroic closed) or in Lutris."),
         ));
         group.add(&picker.row);
+        if reach == Reach::Steam {
+            group.add(&typed_in_steam(&g.profile.name, &picker));
+        }
         // How it looks is MangoHud's own file, the same for every game.
         let style = adw::ActionRow::builder()
             .title(i18n("Overlay style"))
@@ -1492,6 +1540,41 @@ impl MangoHudFields {
     pub fn available(&self) -> bool {
         self.picker.is_some()
     }
+}
+
+/// While `picker` says Off: that the person's own Steam launch options for
+/// `process` show `MangoHud`, which Big Game Mode leaves as they are.
+fn typed_in_steam(process: &str, picker: &Picker) -> gtk4::Widget {
+    let title = i18n("Your own Steam launch options show MangoHud in this game");
+    let note = Notice::new(Kind::Info, &title, "");
+    let typed = Rc::new(Cell::new(false));
+    let sync = {
+        let (note, typed) = (note.clone(), Rc::clone(&typed));
+        move |mode: &str| note.set_visible(typed.get() && mode == "off")
+    };
+    sync(&picker.value());
+    picker.connect_changed(sync);
+    let (process, row, picker) = (process.to_owned(), note.clone(), picker.clone());
+    glib::spawn_future_local(async move {
+        let word = gio::spawn_blocking(move || {
+            bigame_core::steam_gamescope::current_options(&process)
+                .and_then(|o| bigame_core::mangohud::word_in(&o).map(str::to_owned))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(word) = word {
+            typed.set(true);
+            row.set(
+                Kind::Info,
+                &title,
+                &i18n("Off changes only what Big Game Mode added. To hide the overlay, take %s out of the game's launch options in Steam.")
+                    .replace("%s", &word),
+            );
+            row.set_visible(picker.value() == "off");
+        }
+    });
+    note.widget().clone().upcast()
 }
 
 // ── Every block ─────────────────────────────────────────────────────────────
@@ -1585,8 +1668,10 @@ impl GameFields {
         let live = Rc::new(Live::default());
         *live.launch.borrow_mut() = g.launch;
         live.mode.set(g.profile.gamescope_mode);
+        live.optiscaler.replace(game.optiscaler.clone());
 
         let target = game.target.clone();
+        let dialog_live = Rc::downgrade(&live);
         let fields = Self {
             performance: PerformanceFields::build(g, m, performance_group.as_ref()),
             scheduler: SchedulerFields::build(g, m, performance_group.as_ref()),
@@ -1596,18 +1681,20 @@ impl GameFields {
             frame_generation: FrameGenFields::build(
                 g,
                 m,
-                game,
+                &live,
                 frame_group.as_ref(),
                 move |anchor| {
-                    if let Some(target) = target.clone() {
-                        crate::views::ai_graphics::open_to_change(anchor, target, |cfg| {
-                            cfg.frame_generation =
-                                bigame_core::graphics::config::FrameGeneration::Off;
-                        });
+                    let Some(target) = target.clone() else { return };
+                    let process = target.process.clone();
+                    let dialog = crate::views::ai_graphics::open_to_change(anchor, target, |cfg| {
+                        cfg.frame_generation = bigame_core::graphics::config::FrameGeneration::Off;
+                    });
+                    if let Some(live) = dialog_live.upgrade() {
+                        live.reread_after(&dialog, process);
                     }
                 },
             ),
-            mangohud: MangoHudFields::build(g, m, monitoring_group.as_ref()),
+            mangohud: MangoHudFields::build(g, m, game.reach, monitoring_group.as_ref()),
             live,
         };
 
@@ -1617,11 +1704,11 @@ impl GameFields {
         let check: Check = {
             let l = Rc::downgrade(&fields.live);
             let general = m.video.upscaling.clone();
-            let game = game.clone();
+            let reach = game.reach;
             Rc::new(move |before: Before, anchor: &gtk4::Widget| {
                 let Some(live) = l.upgrade() else { return };
-                let was = upscalers(&general, &game, before);
-                let now = upscalers(&general, &game, live.snapshot());
+                let was = live.upscalers(&general, reach, before);
+                let now = live.upscalers(&general, reach, live.snapshot());
                 if !(now.0 && now.1) || (was.0 && was.1) {
                     return;
                 }
