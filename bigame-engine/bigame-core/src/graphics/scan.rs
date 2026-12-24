@@ -37,7 +37,7 @@ use super::pe;
 /// install folder is a few hundred entries.
 const MAX_DEPTH: usize = 9;
 /// How many directory entries the walk looks at before it stops.
-const MAX_ENTRIES: usize = 40_000;
+pub(super) const MAX_ENTRIES: usize = 40_000;
 /// How much of a proxy DLL is read to tell who made it.
 const OWNER_READ_LIMIT: u64 = 48 << 20;
 

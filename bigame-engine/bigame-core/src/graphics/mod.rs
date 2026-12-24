@@ -612,10 +612,18 @@ pub fn analyze(target: &Target, cfg: &config::AiGraphicsConfig) -> Analysis {
 pub fn switch_game_setting_on_again(target: &Target) -> anyhow::Result<usize> {
     let state = state_dir();
     locked(&state, target, || {
-        ensure_closed(target)?;
-        let m = installed_manifest(&state, target)?;
-        ingame::switch_on_again(&m.settings)
+        switch_game_setting_on_again_in(&state, &is_running, target)
     })
+}
+
+fn switch_game_setting_on_again_in(
+    state: &Path,
+    running: Running<'_>,
+    target: &Target,
+) -> anyhow::Result<usize> {
+    ensure_closed(running, target)?;
+    let m = installed_manifest(state, target)?;
+    ingame::switch_on_again(&m.settings)
 }
 
 /// Run `change` to `target`'s files or record under the game's lock
@@ -828,9 +836,36 @@ fn release_for(
     })
 }
 
-fn ensure_closed(target: &Target) -> anyhow::Result<()> {
+/// Tells whether a game is running: [`is_running`], or a test's answer.
+type Running<'a> = &'a dyn Fn(&Target) -> bool;
+
+/// What a change to a game's files works with.
+struct Env<'a> {
+    state: &'a Path,
+    cache: &'a Path,
+    db: &'a gamedb::GameDb,
+    running: Running<'a>,
+}
+
+/// Run `change` to `target`'s files under its lock, then drop from the cache
+/// the releases it leaves unused.
+fn change<R>(target: &Target, change: impl FnOnce(&Env) -> anyhow::Result<R>) -> anyhow::Result<R> {
+    let (state, cache) = (state_dir(), optiscaler::cache_dir());
+    let done = locked(&state, target, || {
+        change(&Env {
+            state: &state,
+            cache: &cache,
+            db: &gamedb::GameDb::load(),
+            running: &is_running,
+        })
+    });
+    tidy_cache(&state, &cache);
+    done
+}
+
+fn ensure_closed(running: Running<'_>, target: &Target) -> anyhow::Result<()> {
     anyhow::ensure!(
-        !is_running(target),
+        !running(target),
         UserError::with(
             N_("%s is running; close it before changing its files"),
             [&target.name]
@@ -973,26 +1008,11 @@ pub fn install(
     plan: &plan::Plan,
     version: &config::VersionPolicy,
 ) -> anyhow::Result<Installed> {
-    let (state, cache) = (state_dir(), optiscaler::cache_dir());
-    let done = locked(&state, target, || {
-        install_in(
-            &state,
-            &cache,
-            &gamedb::GameDb::load(),
-            target,
-            plan,
-            version,
-            &[],
-        )
-    });
-    tidy_cache(&state, &cache);
-    done
+    change(target, |env| install_in(env, target, plan, version, &[]))
 }
 
 fn install_in(
-    state: &Path,
-    cache: &Path,
-    db: &gamedb::GameDb,
+    env: &Env,
     target: &Target,
     plan: &plan::Plan,
     version: &config::VersionPolicy,
@@ -1002,22 +1022,24 @@ fn install_in(
         .optiscaler
         .as_ref()
         .ok_or_else(|| UserError::plain(N_("this plan installs nothing")))?;
-    ensure_closed(target)?;
-    if let Some(veto) = injection_veto(target, db) {
+    ensure_closed(env.running, target)?;
+    if let Some(veto) = injection_veto(target, env.db) {
         return Err(veto.into());
     }
     let exe_dir = exe_dir(target)?;
-    let cached = optiscaler::fetch(cache, &release_for(cache, version)?)?;
-    let mut m = apply_release(state, target, o, &cached, &exe_dir, carry)?;
+    let cached = optiscaler::fetch(env.cache, &release_for(env.cache, version)?)?;
+    // The download takes a while, and the game may have been started since.
+    ensure_closed(env.running, target)?;
+    let mut m = apply_release(env.state, target, o, &cached, &exe_dir, carry)?;
     tracing::info!(target: "graphics", game = %target.process, version = %m.source.version,
         "graphics enhancement installed; active from the next start");
-    let game_setting = match input_setting(db, target, o.input) {
+    let game_setting = match input_setting(env.db, target, o.input) {
         Some(s) => {
             let (applied, changes) = ingame::switch_on(proton_prefix(target).as_deref(), &s);
             if !changes.is_empty() {
                 // Added to what an earlier removal could not put back yet.
                 m.settings.extend(changes.iter().cloned());
-                if let Err(e) = m.save(state) {
+                if let Err(e) = m.save(env.state) {
                     // Unrecorded, Restore could not put it back: undo it now.
                     return Err(match ingame::restore(&changes) {
                         Ok(_) => UserError::plain(N_(
@@ -1156,27 +1178,11 @@ pub fn reinstall(
     plan: &plan::Plan,
     version: &config::VersionPolicy,
 ) -> anyhow::Result<Installed> {
-    let (state, cache) = (state_dir(), optiscaler::cache_dir());
-    // Once at the end: between its restore and its install no game names
-    // the release it is about to install again.
-    let done = locked(&state, target, || {
-        reinstall_in(
-            &state,
-            &cache,
-            &gamedb::GameDb::load(),
-            target,
-            plan,
-            version,
-        )
-    });
-    tidy_cache(&state, &cache);
-    done
+    change(target, |env| reinstall_in(env, target, plan, version))
 }
 
 fn reinstall_in(
-    state: &Path,
-    cache: &Path,
-    db: &gamedb::GameDb,
+    env: &Env,
     target: &Target,
     plan: &plan::Plan,
     version: &config::VersionPolicy,
@@ -1185,17 +1191,18 @@ fn reinstall_in(
         plan.optiscaler.is_some(),
         UserError::plain(N_("this plan installs nothing"))
     );
-    ensure_closed(target)?;
-    if let Some(veto) = injection_veto(target, db) {
+    ensure_closed(env.running, target)?;
+    if let Some(veto) = injection_veto(target, env.db) {
         return Err(veto.into());
     }
     // Everything that can fail without touching the game first: the
-    // release, downloaded and checked.
-    optiscaler::fetch(cache, &release_for(cache, version)?)?;
-    let staged = staged_ini(state, &target.key());
-    let removed = remove_in(state, target)?;
+    // executable found, and the release downloaded and checked.
+    exe_dir(target)?;
+    optiscaler::fetch(env.cache, &release_for(env.cache, version)?)?;
+    let staged = staged_ini(env.state, &target.key());
+    let removed = remove_in(env.state, env.running, target)?;
     let carry = user_ini_edits(staged.as_deref(), &removed);
-    install_in(state, cache, db, target, plan, version, &carry).map_err(|e| {
+    install_in(env, target, plan, version, &carry).map_err(|e| {
         UserError::plain(N_(
             "the new choice could not be installed; the game has its own files, as after Restore",
         ))
@@ -1237,18 +1244,11 @@ pub fn update(
     plan: &plan::Plan,
     to: &optiscaler::Release,
 ) -> anyhow::Result<manifest::Manifest> {
-    let (state, cache) = (state_dir(), optiscaler::cache_dir());
-    let done = locked(&state, target, || {
-        update_in(&state, &cache, &gamedb::GameDb::load(), target, plan, to)
-    });
-    tidy_cache(&state, &cache);
-    done
+    change(target, |env| update_in(env, target, plan, to))
 }
 
 fn update_in(
-    state: &Path,
-    cache: &Path,
-    db: &gamedb::GameDb,
+    env: &Env,
     target: &Target,
     plan: &plan::Plan,
     to: &optiscaler::Release,
@@ -1257,9 +1257,10 @@ fn update_in(
         .optiscaler
         .as_ref()
         .ok_or_else(|| UserError::plain(N_("this plan installs nothing")))?;
-    ensure_closed(target)?;
-    let key = target.key();
+    let (state, cache) = (env.state, env.cache);
+    ensure_closed(env.running, target)?;
     let old = installed_manifest(state, target)?;
+    let key = old.game_key.clone();
     anyhow::ensure!(
         old.state == manifest::State::Installed && !old.entries.is_empty(),
         UserError::with(N_("the last change to %s did not finish"), [&target.name])
@@ -1268,13 +1269,15 @@ fn update_in(
         old.source.archive_sha256.as_deref() != Some(to.sha256.as_str()),
         UserError::with(N_("OptiScaler %s is already installed"), [&to.version])
     );
-    if let Some(veto) = injection_veto(target, db) {
+    if let Some(veto) = injection_veto(target, env.db) {
         return Err(veto.into());
     }
     // Both releases in hand before the game folder changes.
     let old_cached = optiscaler::fetch(cache, &versions::for_installed(cache, &old.source)?)?;
     let new_cached = optiscaler::fetch(cache, to)?;
     let exe_dir = exe_dir(target)?;
+    // The downloads take a while, and the game may have been started since.
+    ensure_closed(env.running, target)?;
 
     tracing::info!(target: "graphics", game = %target.process, from = %old.source.version,
         to = %to.version, "OptiScaler update started");
@@ -1398,7 +1401,7 @@ pub struct Restoration {
 /// is not this game's folder's, or a file cannot be restored.
 pub fn restore(target: &Target) -> anyhow::Result<Restoration> {
     let state = state_dir();
-    let done = locked(&state, target, || restore_in(&state, target));
+    let done = locked(&state, target, || restore_in(&state, &is_running, target));
     tidy_cache(&state, &optiscaler::cache_dir());
     if done.is_ok()
         && crate::game_settings::load(&target.process).is_ok_and(|s| s.steam_wine_fsr_off)
@@ -1440,8 +1443,8 @@ fn tidy_cache(state: &Path, cache: &Path) {
     }
 }
 
-fn restore_in(state: &Path, target: &Target) -> anyhow::Result<Restoration> {
-    ensure_closed(target)?;
+fn restore_in(state: &Path, running: Running<'_>, target: &Target) -> anyhow::Result<Restoration> {
+    ensure_closed(running, target)?;
     let mut m = installed_manifest(state, target)?;
     let mut done = Restoration::default();
     if !m.settings.is_empty() {
@@ -1551,13 +1554,17 @@ pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
 /// As [`restore`], and when the game's own settings could not be put back.
 pub fn remove(target: &Target) -> anyhow::Result<Vec<transaction::FileOutcome>> {
     let state = state_dir();
-    let done = locked(&state, target, || remove_in(&state, target));
+    let done = locked(&state, target, || remove_in(&state, &is_running, target));
     tidy_cache(&state, &optiscaler::cache_dir());
     done
 }
 
-fn remove_in(state: &Path, target: &Target) -> anyhow::Result<Vec<transaction::FileOutcome>> {
-    let done = restore_in(state, target)?;
+fn remove_in(
+    state: &Path,
+    running: Running<'_>,
+    target: &Target,
+) -> anyhow::Result<Vec<transaction::FileOutcome>> {
+    let done = restore_in(state, running, target)?;
     if let Some(why) = done.settings_error {
         return Err(UserError::with(
             N_("the game's files were put back, but its own setting could not be (%s); Restore tries it again"),
@@ -1580,24 +1587,22 @@ pub fn repair(target: &Target) -> anyhow::Result<Vec<PathBuf>> {
     let state = state_dir();
     locked(&state, target, || {
         repair_in(
-            &state,
-            &optiscaler::cache_dir(),
-            &gamedb::GameDb::load(),
+            &Env {
+                state: &state,
+                cache: &optiscaler::cache_dir(),
+                db: &gamedb::GameDb::load(),
+                running: &is_running,
+            },
             target,
         )
     })
 }
 
-fn repair_in(
-    state: &Path,
-    cache: &Path,
-    db: &gamedb::GameDb,
-    target: &Target,
-) -> anyhow::Result<Vec<PathBuf>> {
-    ensure_closed(target)?;
-    let key = target.key();
+fn repair_in(env: &Env, target: &Target) -> anyhow::Result<Vec<PathBuf>> {
+    let (state, cache) = (env.state, env.cache);
+    ensure_closed(env.running, target)?;
     let m = installed_manifest(state, target)?;
-    if let Some(veto) = injection_veto(target, db) {
+    if let Some(veto) = injection_veto(target, env.db) {
         return Err(UserError::plain(N_(
             "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed",
         ))
@@ -1607,7 +1612,8 @@ fn repair_in(
     // The files of the version that is installed, not of whatever version a
     // profile would get today: their hashes are what the manifest checks.
     let cached = optiscaler::fetch(cache, &versions::for_installed(cache, &m.source)?)?;
-    let staging = state.join(&key).join("staging");
+    ensure_closed(env.running, target)?;
+    let staging = state.join(&m.game_key).join("staging");
     // Every entry's source: the configured ini from staging, the proxy from
     // OptiScaler.dll, the rest by name from the release. The hashes in the
     // manifest decide whether each is the right file.
@@ -1992,25 +1998,178 @@ mod tests {
         let v1 = cached_release(&cache, "1.0.0");
         let game = steam_game(dir.path(), "library/Game");
         let db = gamedb::GameDb::from_texts(None);
-        install_in(
-            &state,
-            &cache,
-            &db,
-            &game,
-            &optiscaler_plan(),
-            &config::VersionPolicy::Pinned("1.0.0".into()),
-            &[],
-        )
-        .unwrap();
-        assert!(game.install_root.join("dxgi.dll").is_file());
-        Setup {
+        let s = Setup {
             _dir: dir,
             state,
             cache,
             db,
             game,
             v1,
+        };
+        s.install(&s.game).unwrap();
+        assert!(s.game.install_root.join("dxgi.dll").is_file());
+        s
+    }
+
+    fn closed(_: &Target) -> bool {
+        false
+    }
+
+    fn pinned() -> config::VersionPolicy {
+        config::VersionPolicy::Pinned("1.0.0".into())
+    }
+
+    impl Setup {
+        /// A change to a game that is not running.
+        fn env(&self) -> Env<'_> {
+            Env {
+                state: &self.state,
+                cache: &self.cache,
+                db: &self.db,
+                running: &closed,
+            }
         }
+
+        fn install(&self, game: &Target) -> anyhow::Result<Installed> {
+            install_in(&self.env(), game, &optiscaler_plan(), &pinned(), &[])
+        }
+
+        /// Each change that puts files in the game, tried with `env`, as its
+        /// name and what it answered.
+        fn placing(&self, env: &Env) -> Vec<(&'static str, anyhow::Result<()>)> {
+            let (plan, version) = (optiscaler_plan(), pinned());
+            let v2 = cached_release(&self.cache, "2.0.0");
+            let install = install_in(env, &self.game, &plan, &version, &[]).map(drop);
+            let reinstall = reinstall_in(env, &self.game, &plan, &version).map(drop);
+            let update = update_in(env, &self.game, &plan, &v2).map(drop);
+            let repair = repair_in(env, &self.game).map(drop);
+            vec![
+                ("install", install),
+                ("reinstall", reinstall),
+                ("update", update),
+                ("repair", repair),
+            ]
+        }
+
+        /// Every file in the game's folder, with what is in it.
+        fn files(&self) -> std::collections::BTreeMap<String, Vec<u8>> {
+            std::fs::read_dir(&self.game.install_root)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path().is_file())
+                .map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    (name, std::fs::read(e.path()).unwrap())
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_running_game_is_not_changed() {
+        let s = installed_game();
+        let before = s.files();
+        let running = |_: &Target| true;
+        let env = Env {
+            running: &running,
+            ..s.env()
+        };
+        let mut done = s.placing(&env);
+        done.push(("restore", restore_in(&s.state, &running, &s.game).map(drop)));
+        done.push((
+            "the game's setting",
+            switch_game_setting_on_again_in(&s.state, &running, &s.game).map(drop),
+        ));
+        for (name, result) in done {
+            let err = result.expect_err(name);
+            assert!(format!("{err:#}").contains("running"), "{name}: {err:#}");
+        }
+        assert_eq!(s.files(), before);
+        // Nothing installed yet: the same.
+        restore_in(&s.state, &closed, &s.game).unwrap();
+        let before = s.files();
+        let plan = optiscaler_plan();
+        assert!(install_in(&env, &s.game, &plan, &pinned(), &[]).is_err());
+        assert_eq!(s.files(), before);
+    }
+
+    #[test]
+    fn a_game_started_during_the_download_is_not_changed() {
+        let s = installed_game();
+        let v2 = cached_release(&s.cache, "2.0.0");
+        std::fs::remove_file(s.game.install_root.join("dxgi.dll")).unwrap();
+        let before = s.files();
+        // Closed when first asked, running after that.
+        let asked = std::cell::Cell::new(false);
+        let started = |_: &Target| asked.replace(true);
+        let env = Env {
+            running: &started,
+            ..s.env()
+        };
+        let plan = optiscaler_plan();
+        assert!(update_in(&env, &s.game, &plan, &v2).is_err());
+        asked.set(false);
+        assert!(repair_in(&env, &s.game).is_err());
+        asked.set(false);
+        assert!(reinstall_in(&env, &s.game, &plan, &pinned()).is_err());
+        assert_eq!(s.files(), before);
+        restore_in(&s.state, &closed, &s.game).unwrap();
+        let before = s.files();
+        asked.set(false);
+        assert!(install_in(&env, &s.game, &plan, &pinned(), &[]).is_err());
+        assert_eq!(s.files(), before);
+    }
+
+    #[test]
+    fn nothing_is_placed_in_a_protected_game() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = installed_game();
+        // What a repair would put back.
+        std::fs::remove_file(s.game.install_root.join("dxgi.dll")).unwrap();
+        let before = s.files();
+        let refused = |s: &Setup, why: &str| {
+            for (name, result) in s.placing(&s.env()) {
+                let err = result.expect_err(name);
+                assert!(format!("{err:#}").contains(why), "{name}: {err:#}");
+            }
+            assert_eq!(s.files(), before, "{why}");
+        };
+        let anti_cheat = s.game.install_root.join("EasyAntiCheat");
+        std::fs::create_dir(&anti_cheat).unwrap();
+        refused(&s, "Easy Anti-Cheat");
+        std::fs::remove_dir(&anti_cheat).unwrap();
+        // A folder that cannot be looked into.
+        let shut = s.game.install_root.join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+        refused(&s, "cannot be read");
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // None of it left: the game was only ever refused for those.
+        repair_in(&s.env(), &s.game).unwrap();
+    }
+
+    #[test]
+    fn a_folder_too_large_to_read_whole_gets_nothing() {
+        let s = installed_game();
+        restore_in(&s.state, &closed, &s.game).unwrap();
+        for n in 0..=scan::MAX_ENTRIES {
+            std::fs::File::create(s.game.install_root.join(format!("{n}.pak"))).unwrap();
+        }
+        let err = s.install(&s.game).unwrap_err();
+        assert!(format!("{err:#}").contains("too many files"), "{err:#}");
+        assert!(!s.game.install_root.join("dxgi.dll").exists());
+    }
+
+    #[test]
+    fn an_empty_plan_leaves_the_installed_files() {
+        let s = installed_game();
+        let before = s.files();
+        let empty = plan::Plan {
+            optiscaler: None,
+            ..optiscaler_plan()
+        };
+        assert!(reinstall_in(&s.env(), &s.game, &empty, &pinned()).is_err());
+        assert_eq!(s.files(), before);
     }
 
     #[test]
@@ -2022,14 +2181,20 @@ mod tests {
         std::fs::write(game.install_root.join("dxgi.dll"), b"the game's own").unwrap();
         let db = gamedb::GameDb::from_texts(None);
         let plan = optiscaler_plan();
-        let version = config::VersionPolicy::Pinned("1.0.0".into());
+        let version = pinned();
         // A double click: two Apply runs of one game, side by side.
         let done: Vec<bool> = std::thread::scope(|s| {
             let runs: Vec<_> = (0..2)
                 .map(|_| {
                     s.spawn(|| {
                         locked(&state, &game, || {
-                            install_in(&state, &cache, &db, &game, &plan, &version, &[])
+                            let env = Env {
+                                state: &state,
+                                cache: &cache,
+                                db: &db,
+                                running: &closed,
+                            };
+                            install_in(&env, &game, &plan, &version, &[])
                         })
                         .is_ok()
                     })
@@ -2039,7 +2204,7 @@ mod tests {
         });
         // The second waits, finds the first's install and is refused.
         assert_eq!(done.iter().filter(|ok| **ok).count(), 1, "{done:?}");
-        restore_in(&state, &game).unwrap();
+        restore_in(&state, &closed, &game).unwrap();
         assert_eq!(
             std::fs::read(game.install_root.join("dxgi.dll")).unwrap(),
             b"the game's own"
@@ -2059,7 +2224,7 @@ mod tests {
             ..s.game.clone()
         };
         std::fs::rename(&s.game.install_root, &moved.install_root).unwrap();
-        let done = restore_in(&s.state, &moved).unwrap();
+        let done = restore_in(&s.state, &closed, &moved).unwrap();
         assert!(
             done.files
                 .iter()
@@ -2085,12 +2250,12 @@ mod tests {
         };
         std::fs::create_dir_all(&other.install_root).unwrap();
         std::fs::write(other.install_root.join("dxgi.dll"), b"the copy's own").unwrap();
-        let err = restore_in(&s.state, &other).unwrap_err();
+        let err = restore_in(&s.state, &closed, &other).unwrap_err();
         assert!(
             format!("{err:#}").contains("not this game's folder"),
             "{err:#}"
         );
-        assert!(repair_in(&s.state, &s.cache, &s.db, &other).is_err());
+        assert!(repair_in(&s.env(), &other).is_err());
         assert!(s.game.install_root.join("dxgi.dll").is_file());
         assert_eq!(
             std::fs::read(other.install_root.join("dxgi.dll")).unwrap(),
@@ -2116,7 +2281,7 @@ mod tests {
             original: Some(0),
         }];
         m.save(&s.state).unwrap();
-        let done = restore_in(&s.state, &s.game).unwrap();
+        let done = restore_in(&s.state, &closed, &s.game).unwrap();
         assert_eq!(done.settings, [ingame::Restored::Gone("XESS".into())]);
         assert!(done.settings_error.is_none());
         assert!(!s.game.install_root.join("dxgi.dll").exists());
@@ -2140,7 +2305,7 @@ mod tests {
             original: Some(0),
         }];
         m.save(&s.state).unwrap();
-        let done = restore_in(&s.state, &s.game).unwrap();
+        let done = restore_in(&s.state, &closed, &s.game).unwrap();
         assert!(done.settings_error.is_some());
         assert!(
             !s.game.install_root.join("dxgi.dll").exists(),
@@ -2153,7 +2318,7 @@ mod tests {
             runtime::Status::SettingsLeft
         );
         // The one-result form says so instead of claiming success.
-        let err = remove_in(&s.state, &s.game).unwrap_err();
+        let err = remove_in(&s.state, &closed, &s.game).unwrap_err();
         assert!(
             format!("{err:#}").contains("files were put back"),
             "{err:#}"
@@ -2165,7 +2330,7 @@ mod tests {
             "WINE REGISTRY Version 2\n\n[Software\\\\Game] 1\n\"XESS\"=dword:00000003\n",
         )
         .unwrap();
-        let done = restore_in(&s.state, &s.game).unwrap();
+        let done = restore_in(&s.state, &closed, &s.game).unwrap();
         assert_eq!(done.settings, [ingame::Restored::PutBack("XESS".into())]);
         assert!(
             std::fs::read_to_string(&reg)
@@ -2181,7 +2346,7 @@ mod tests {
         // A game update deletes the proxy and brings Easy Anti-Cheat.
         std::fs::remove_file(s.game.install_root.join("dxgi.dll")).unwrap();
         std::fs::create_dir(s.game.install_root.join("EasyAntiCheat")).unwrap();
-        let err = repair_in(&s.state, &s.cache, &s.db, &s.game).unwrap_err();
+        let err = repair_in(&s.env(), &s.game).unwrap_err();
         assert!(format!("{err:#}").contains("Easy Anti-Cheat"), "{err:#}");
         assert!(!s.game.install_root.join("dxgi.dll").exists());
         // Listed as blocked: the same.
@@ -2189,11 +2354,15 @@ mod tests {
         let blocked = gamedb::GameDb::from_texts(Some(
             "[[game]]\nsteam_app_id = \"4242\"\nblock = \"crashes\"\n",
         ));
-        assert!(repair_in(&s.state, &s.cache, &blocked, &s.game).is_err());
+        let env = Env {
+            db: &blocked,
+            ..s.env()
+        };
+        assert!(repair_in(&env, &s.game).is_err());
         assert!(!s.game.install_root.join("dxgi.dll").exists());
         // Without either, Repair does its job.
         assert_eq!(
-            repair_in(&s.state, &s.cache, &s.db, &s.game).unwrap(),
+            repair_in(&s.env(), &s.game).unwrap(),
             [PathBuf::from("dxgi.dll")]
         );
     }
@@ -2212,7 +2381,7 @@ mod tests {
         )
         .unwrap();
         let plan = optiscaler_plan();
-        let m = update_in(&s.state, &s.cache, &s.db, &s.game, &plan, &v2).unwrap();
+        let m = update_in(&s.env(), &s.game, &plan, &v2).unwrap();
         assert_eq!(m.source.version, "2.0.0");
         assert_eq!(
             m.previous.as_ref().map(|p| p.version.as_str()),
