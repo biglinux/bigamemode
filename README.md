@@ -791,12 +791,12 @@ captures are at the tag `benchmarks-raw-data`.
 ## Languages
 
 Big Game Mode is written in English and translated into **29 languages**:
-Bulgarian, Chinese, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish,
-French, German, Greek, Hebrew, Hungarian, Icelandic, Italian, Japanese, Korean,
-Norwegian Bokmål, Polish, Portuguese, Brazilian Portuguese, Romanian, Russian,
-Slovak, Spanish, Swedish, Turkish and Ukrainian. It follows the system
-language. The catalogues are in [`locale/`](locale); corrections and new
-languages are welcome.
+Bulgarian, Simplified Chinese, Traditional Chinese, Croatian, Czech, Danish,
+Dutch, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Icelandic,
+Italian, Japanese, Korean, Norwegian Bokmål, Polish, Portuguese, Brazilian
+Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish and Ukrainian.
+It follows the system language. The catalogues are in [`locale/`](locale);
+corrections and new languages are welcome.
 
 ## Development
 
