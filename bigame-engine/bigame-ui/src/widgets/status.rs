@@ -107,6 +107,15 @@ impl Chip {
         &self.root
     }
 
+    /// Show `state` in `words` that say it whole, which are also all a screen
+    /// reader reads.
+    pub fn say(&self, state: State, words: &str) {
+        self.set(state, Some(words));
+        self.root.set_tooltip_text(None);
+        self.text
+            .update_property(&[gtk4::accessible::Property::Label(words)]);
+    }
+
     /// Show `state`, with an optional short text instead of its label
     /// (`scx_lavd` rather than "Active").
     pub fn set(&self, state: State, text: Option<&str>) {

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bigame-mode\n"
 "Report-Msgid-Bugs-To: https://github.com/biglinux/bigamemode/issues\n"
-"POT-Creation-Date: 2026-12-24 11:51-0300\n"
+"POT-Creation-Date: 2026-12-24 12:33-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -68,9 +68,9 @@ msgid_plural "%n did not take effect — see details"
 msgstr[0] ""
 msgstr[1] ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1021
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1520
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2843
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1074
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1576
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2711
 msgid "%n file"
 msgid_plural "%n files"
 msgstr[0] ""
@@ -136,13 +136,13 @@ msgid_plural "%n seconds"
 msgstr[0] ""
 msgstr[1] ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2852
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2720
 msgid "%n setting you changed in OptiScaler's overlay was kept"
 msgid_plural "%n settings you changed in OptiScaler's overlay were kept"
 msgstr[0] ""
 msgstr[1] ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1344
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1400
 msgid "%n thing to look at"
 msgid_plural "%n things to look at"
 msgstr[0] ""
@@ -190,11 +190,11 @@ msgstr ""
 msgid "%s accepts only %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:416
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:441
 msgid "%s already has %s %s installed (%s); remove it first"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:197
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:222
 msgid "%s became a symlink; refusing to replace it"
 msgstr ""
 
@@ -226,7 +226,7 @@ msgstr ""
 msgid "%s closed with an error"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:679
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:713
 msgid "%s code, without its DLL"
 msgstr ""
 
@@ -255,7 +255,7 @@ msgstr ""
 msgid "%s does not accept %s on this machine (accepted: %s)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:503
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:528
 msgid "%s does not match what was placed"
 msgstr ""
 
@@ -287,11 +287,11 @@ msgstr ""
 msgid "%s is a symlink; refusing to replace it"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:697
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:731
 msgid "%s is compiled into the game's executable instead of shipped as a DLL: turn it on in the game's own graphics menu. OptiScaler takes over an upscaler through the calls the game makes to it; with a built-in FSR that works in some games and not in others, depending on how the game built it — OptiScaler's compatibility list says which. Nothing else can replace it from outside the game."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:311
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:336
 msgid "%s is in the game's folder more than once, in different letter case; remove one of them first"
 msgstr ""
 
@@ -327,7 +327,7 @@ msgstr ""
 msgid "%s is running without a profile"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:958
+#: bigame-engine/bigame-core/src/graphics/mod.rs:964
 msgid "%s is running; close it before changing its files"
 msgstr ""
 
@@ -352,7 +352,7 @@ msgstr ""
 msgid "%s processor"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:973
+#: bigame-engine/bigame-core/src/graphics/mod.rs:979
 #: bigame-engine/bigame-core/src/graphics/plan.rs:334
 msgid "%s protects this game (%s): external graphics injection is disabled to avoid compatibility problems or account penalties"
 msgstr ""
@@ -373,7 +373,7 @@ msgstr ""
 msgid "%s started with Big Game Mode's launch settings"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:611
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:645
 msgid "%s starts %s"
 msgstr ""
 
@@ -385,7 +385,7 @@ msgstr ""
 msgid "%s stays as it is: it runs a script, which Big Game Mode does not save"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2862
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2730
 msgid "%s switched on in the game's settings"
 msgstr ""
 
@@ -491,8 +491,8 @@ msgstr ""
 msgid "%s% of one CPU"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1440
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:670
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1496
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:704
 msgid "%s, built into the game"
 msgstr ""
 
@@ -516,7 +516,7 @@ msgstr ""
 msgid "%s. %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:788
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:836
 msgid "%s. Copies were kept: %s"
 msgstr ""
 
@@ -674,6 +674,14 @@ msgstr ""
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2866
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2860
+msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:216
 msgid "A game without a profile of its own gets exactly these settings: this page is the Global profile, used by every game marked “Without a profile”. A game's profile replaces only what it sets; everything else still follows this page."
 msgstr ""
@@ -775,13 +783,13 @@ msgstr ""
 msgid "A welcome screen, a rewritten About and Help; Tuning with Gamescope always in view, standard resolutions and the main screen's size, and vkBasalt looks (CAS or the Nara Linux style); game profiles with the same rows as Tuning, reaching Steam and Heroic games; Launch (Turbo) through every launcher and Reopen for one opened before the preset; a redesigned AI Graphics window that follows a game's launcher stub and sees upscalers built into the executable; background programs can be closed or paused, a measured DNS applied with a backup, and falcond handed back and taken again."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1531
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1587
 msgid "A zip in Downloads with what this page found, what was planned and placed, and the logs — home folder, user and host names masked. For a bug report."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:538
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2578
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2584
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3009
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3015
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:207
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:564
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1125
@@ -794,11 +802,11 @@ msgstr ""
 msgid "AI Graphics (OptiScaler)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:382
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:416
 msgid "AI Graphics cannot be turned on for this game. The reason is below."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:420
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:454
 msgid "AI Graphics has nothing to install in this game — nothing is wrong with your system. Why, and what works instead, is below."
 msgstr ""
 
@@ -839,7 +847,7 @@ msgid "AMD (before RDNA)"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/external.rs:171
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1503
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1559
 msgid "AMD HIP runtime"
 msgstr ""
 
@@ -875,7 +883,7 @@ msgstr ""
 msgid "About Wine FSR's quality modes"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1196
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1249
 msgid "About neural rendering"
 msgstr ""
 
@@ -887,15 +895,15 @@ msgstr ""
 msgid "About scheduler modes"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1686
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1744
 msgid "About the OptiScaler versions"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1660
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1718
 msgid "About the frame generation choices"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1622
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1680
 msgid "About the upscaler choices"
 msgstr ""
 
@@ -907,9 +915,9 @@ msgstr ""
 msgid "About vkBasalt's looks"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1164
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:145
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:887
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1217
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:180
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:921
 #: bigame-engine/bigame-ui/src/widgets/status.rs:19
 msgid "Active"
 msgstr ""
@@ -922,7 +930,7 @@ msgstr ""
 msgid "Adaptive sync (VRR) is off on your screen. Turning it on in the display settings makes games smoother."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1074
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1127
 msgid "Add the launch option"
 msgstr ""
 
@@ -934,7 +942,7 @@ msgstr ""
 msgid "Adds a login entry for your user only (~/.config/autostart). Big Game Mode then runs in the tray and can offer a profile when a new game starts. Turning this off removes the entry."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1750
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1808
 msgid "Adds in-between frames: looks smoother, but your controls react later. Experimental."
 msgstr ""
 
@@ -945,7 +953,7 @@ msgstr ""
 msgid "Advanced"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1790
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1848
 msgid "Advanced options"
 msgstr ""
 
@@ -961,11 +969,11 @@ msgstr ""
 msgid "After %s of play."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1319
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1375
 msgid "After installing or removing it with its own setup"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1218
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1271
 msgid "After installing or removing it with its own setup, Check Again reads the game's folder again and says what changed."
 msgstr ""
 
@@ -979,8 +987,8 @@ msgstr ""
 msgid "All launchers"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1797
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1804
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1855
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1862
 msgid "Allow experimental options"
 msgstr ""
 
@@ -1006,7 +1014,7 @@ msgstr ""
 msgid "Always at hand"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1206
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1259
 msgid "An AMD RDNA 3 or RDNA 4 card, a 64-bit Windows game in DirectX 12 under Proton that ships AMD's FidelityFX API (FSR 3.1 or newer), and NVIDIA's neural-rendering model (nvngx_dlssnr.dll), which Big Game Mode never downloads."
 msgstr ""
 
@@ -1026,11 +1034,11 @@ msgstr ""
 msgid "An innovative scheduler that runs most of its logic in user-space rather than kernel-space. Great for development, testing, and system safety."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1192
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1245
 msgid "An optional extra over the game's own FSR, from an external project. Not needed for anything above."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1625
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1683
 msgid "An upscaler renders the game at a lower resolution and rebuilds a sharp image at the display's, for a higher frame rate. The quality preset stays the one chosen in the game's own menu. Nothing is installed until you press Apply."
 msgstr ""
 
@@ -1055,15 +1063,15 @@ msgid "Anti-Cheat Status"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:167
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1304
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1483
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1357
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1539
 #: bigame-engine/bigame-ui/src/views/profiles.rs:2067
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:222
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:425
 msgid "Anti-cheat"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:553
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:587
 msgid "Anti-cheat or Big Game Mode's game list: injecting a DLL could put the account at risk, so nothing is offered."
 msgstr ""
 
@@ -1080,11 +1088,11 @@ msgstr ""
 msgid "Appearance"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1092
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1145
 msgid "Applied"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1091
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1144
 msgid "Applied and active"
 msgstr ""
 
@@ -1105,20 +1113,20 @@ msgstr ""
 msgid "Applied while each game runs by the component that owns it, and restored when the game exits."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:890
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:924
 msgid "Applied, but the game shows a problem — Diagnose says why"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1090
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1143
 msgid "Applied, not working"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:881
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:915
 msgid "Applied; it starts working when the game starts"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1076
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2639
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1129
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3070
 msgid "Apply"
 msgstr ""
 
@@ -1126,7 +1134,7 @@ msgstr ""
 msgid "Apply adds the launch option (Steam closed); the game must then be started again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1072
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1125
 msgid "Apply changes"
 msgstr ""
 
@@ -1257,7 +1265,7 @@ msgstr ""
 msgid "Available — falcond applies the scheduler you configure above"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1145
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1198
 msgid "Available — not installed"
 msgstr ""
 
@@ -1301,8 +1309,8 @@ msgstr ""
 msgid "Basic is one line across the top, like the Steam Deck's level 2: frame rate, frame times, CPU and GPU load and power, memory and video memory. Full is a column, like its level 3: the GPU and the CPU each with load, temperature, clock and power, then memory, frame rate and frame times. Battery appears only on a laptop. A per-game MangoHud file (wine-<game>.conf) takes precedence, and a Flatpak launcher reads its own copy."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1009
-msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1060
+msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is replaced only if you say so. Nothing changes while the game runs."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:398
@@ -1313,7 +1321,7 @@ msgstr ""
 msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2288
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2427
 msgid "Before the last update: %s"
 msgstr ""
 
@@ -1342,8 +1350,8 @@ msgstr ""
 msgid "Big Game Mode failed while reading it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:328
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:906
+#: bigame-engine/bigame-core/src/graphics/mod.rs:329
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:954
 msgid "Big Game Mode has installed nothing in %s"
 msgstr ""
 
@@ -1361,11 +1369,11 @@ msgstr ""
 msgid "Big Game Mode helper"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:387
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:421
 msgid "Big Game Mode installed OptiScaler in this game, and with the choice below it is not needed. Restore puts the game's own files back."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:334
+#: bigame-engine/bigame-core/src/graphics/mod.rs:335
 msgid "Big Game Mode installed into %s, which is not this game's folder (%s): the game was moved without its files, or the record is another game's. Nothing was changed"
 msgstr ""
 
@@ -1393,11 +1401,11 @@ msgstr ""
 msgid "Big Game Mode manages falcond again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1631
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1689
 msgid "Big Game Mode picks for this game and this graphics card: the game's own upscaler when it is already the best, or OptiScaler where it adds something the game lacks (FSR 4 on RDNA 4 cards) or where Big Game Mode measured it faster. The card at the top says what that is here."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:550
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr ""
 
@@ -1425,10 +1433,10 @@ msgstr ""
 msgid "BigLinux's game mode: Turbo in one click, a profile for every game, and a page that shows, with evidence, what is really in force."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1089
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:193
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:552
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:892
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1142
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:228
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:586
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:926
 msgid "Blocked"
 msgstr ""
 
@@ -1439,7 +1447,7 @@ msgstr ""
 msgid "Booster"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1300
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1353
 msgid "Build"
 msgstr ""
 
@@ -1516,7 +1524,8 @@ msgid "Calls '%p', which is not installed — launch options: %o"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/app.rs:134
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2976
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2877
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3225
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:291
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:395
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:374
@@ -1560,6 +1569,10 @@ msgstr ""
 msgid "Change them to: %s"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:167
+msgid "Changed or missing since they were installed; Repair can put them back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:566
 msgid "Changed, then read back from the system to confirm it took."
 msgstr ""
@@ -1568,31 +1581,31 @@ msgstr ""
 msgid "Changes apply when you save"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1217
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1308
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2600
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1270
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1361
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3031
 msgid "Check Again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:851
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:885
 msgid "Checked again at %s:"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:841
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:875
 msgid "Checked again at %s: the game's folder, the graphics card, the running game and neural rendering read as before"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:854
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:888
 msgid "Checked again: %n thing changed"
 msgid_plural "Checked again: %n things changed"
 msgstr[0] ""
 msgstr[1] ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:845
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:879
 msgid "Checked again: nothing changed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2885
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2743
 msgid "Checking files…"
 msgstr ""
 
@@ -1621,11 +1634,11 @@ msgstr ""
 msgid "Checks that passed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2749
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3187
 msgid "Choice saved for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2747
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3185
 msgid "Choice saved for this game. Nothing is installed until you press Apply."
 msgstr ""
 
@@ -1635,6 +1648,10 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:196
 msgid "Choose the upscaler and frame generation yourself."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:919
+msgid "Choose the upscaler named in the steps in the game's graphics menu"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:174
@@ -1677,7 +1694,7 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/settings.rs:628
 #: bigame-engine/bigame-ui/src/widgets/error_indicator.rs:202
 #: bigame-engine/bigame-ui/src/widgets/error_indicator.rs:70
-#: bigame-engine/bigame-ui/src/widgets/toast.rs:110
+#: bigame-engine/bigame-ui/src/widgets/toast.rs:144
 msgid "Close"
 msgstr ""
 
@@ -1697,19 +1714,19 @@ msgstr ""
 msgid "Close Steam first — it would overwrite this change when it exits."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2935
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2658
 msgid "Close Steam first: it keeps its configuration in memory and would discard the change"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2786
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2654
 msgid "Close Steam first: it keeps its configuration in memory and would discard the launch option"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2037
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2120
 msgid "Close Steam first: it keeps its launch options in memory and would overwrite the change."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2423
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2571
 msgid "Close Steam first: it would discard the launch option"
 msgstr ""
 
@@ -1717,7 +1734,7 @@ msgstr ""
 msgid "Close and reopen your game to see the change."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2470
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2901
 msgid "Close the game first: its files are in use, and a change takes effect at the next start"
 msgstr ""
 
@@ -1742,7 +1759,7 @@ msgstr ""
 msgid "Combination"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1798
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1856
 msgid "Combinations reported to work but not established. OptiScaler's frame generation is one of them."
 msgstr ""
 
@@ -1756,8 +1773,8 @@ msgstr ""
 msgid "Compatibility unknown"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:190
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:534
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:225
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:568
 msgid "Compatible — not yet verified in practice"
 msgstr ""
 
@@ -1765,7 +1782,7 @@ msgstr ""
 msgid "Configuration file"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:880
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:914
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:330
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:388
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:434
@@ -1854,8 +1871,12 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:607
 #: bigame-engine/bigame-ui/src/views/logs.rs:355
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:299
-#: bigame-engine/bigame-ui/src/widgets/status.rs:193
+#: bigame-engine/bigame-ui/src/widgets/status.rs:202
 msgid "Copied"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2782
+msgid "Copies were kept"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:879
@@ -1879,8 +1900,8 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:603
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:291
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:295
-#: bigame-engine/bigame-ui/src/widgets/status.rs:185
-#: bigame-engine/bigame-ui/src/widgets/status.rs:189
+#: bigame-engine/bigame-ui/src/widgets/status.rs:194
+#: bigame-engine/bigame-ui/src/widgets/status.rs:198
 msgid "Copy the command"
 msgstr ""
 
@@ -1893,8 +1914,8 @@ msgstr ""
 msgid "Copy what is shown, or save it to a file with your user name, home folder and host masked."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2873
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2874
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2640
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2641
 msgid "Could not apply"
 msgstr ""
 
@@ -1970,14 +1991,14 @@ msgstr ""
 msgid "Could not read the network settings"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2901
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2902
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2762
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2763
 msgid "Could not repair"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2349
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2350
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2360
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2491
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2492
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2505
 msgid "Could not restore"
 msgstr ""
 
@@ -2024,8 +2045,8 @@ msgstr ""
 msgid "Could not take control back"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1914
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1976
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1975
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2047
 msgid "Could not turn lsfg-vk off"
 msgstr ""
 
@@ -2042,8 +2063,8 @@ msgstr ""
 msgid "Could not update lsfg-vk's file"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1586
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1591
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1646
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1649
 msgid "Could not write the report"
 msgstr ""
 
@@ -2093,7 +2114,7 @@ msgstr ""
 msgid "DLSS and DLAA need an NVIDIA RTX GPU; this game renders on %s. Choose FSR or XeSS instead"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:704
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:738
 msgid "DLSS and XeSS always run from their DLL (nvngx_dlss.dll, libxess.dll). The executable has code that calls one, but its DLL is not in the game's folder, so the game cannot offer it and OptiScaler has nothing to take over."
 msgstr ""
 
@@ -2105,7 +2126,7 @@ msgstr ""
 msgid "DLSS is the game's own feature and runs natively on this GPU"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1415
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1471
 msgid "DLSS support not known"
 msgstr ""
 
@@ -2205,7 +2226,8 @@ msgid "Desktop notifications when a game profile is applied and when it is resto
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/optimization.rs:74
-#: bigame-engine/bigame-ui/src/widgets/toast.rs:102
+#: bigame-engine/bigame-ui/src/widgets/toast.rs:129
+#: bigame-engine/bigame-ui/src/widgets/toast.rs:136
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:412
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:461
 msgid "Details"
@@ -2223,12 +2245,12 @@ msgstr ""
 msgid "Developer and publisher: THS · E-mail: losslessscaling@gmail.com"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1340
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2054
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1396
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2137
 msgid "Diagnose"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1333
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1389
 msgid "Diagnose and details"
 msgstr ""
 
@@ -2237,7 +2259,7 @@ msgstr ""
 msgid "Did not take effect"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2977
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3226
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:791
 msgid "Discard"
 msgstr ""
@@ -2287,8 +2309,8 @@ msgstr ""
 msgid "Downloaded game information cleared"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2304
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2767
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2446
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2618
 msgid "Downloading, checking and installing…"
 msgstr ""
 
@@ -2379,7 +2401,7 @@ msgstr ""
 msgid "Every change is saved at once. Restore Defaults, in the main menu, puts this page back to the recommended values."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2899
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2785
 msgid "Every file is as it was installed"
 msgstr ""
 
@@ -2437,8 +2459,8 @@ msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:69
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:75
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1460
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:790
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1516
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:824
 msgid "Executable"
 msgstr ""
 
@@ -2446,16 +2468,16 @@ msgstr ""
 msgid "Expected: the game inside a gamescope process. Found: no Gamescope in its process tree."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:191
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:540
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:226
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:574
 msgid "Experimental"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1805
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1863
 msgid "Experimental combinations are reported to work but not established: OptiScaler's frame generation, and taking over DLSS in a game that hides it on this GPU (which needs OptiScaler to report an NVIDIA GPU). They are installed with the same backups as any other, and Restore Game Graphics undoes them."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1791
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1849
 msgid "Experimental combinations, frame generation and the OptiScaler version"
 msgstr ""
 
@@ -2491,11 +2513,11 @@ msgstr ""
 msgid "Extra frames between rendered ones; smoother, with more latency"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:179
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:214
 msgid "FSR"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:180
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:215
 msgid "FSR 2"
 msgstr ""
 
@@ -2503,7 +2525,7 @@ msgstr ""
 msgid "FSR 4 (game's own)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:469
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:503
 msgid "FSR 4 available with the launch option FSR4_UPGRADE=1"
 msgstr ""
 
@@ -2511,7 +2533,7 @@ msgstr ""
 msgid "FSR 4 can be switched off for one game, and Details lists the last crashes"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:777
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:811
 msgid "FSR 4 expected through Proton's provider"
 msgstr ""
 
@@ -2528,11 +2550,11 @@ msgstr ""
 msgid "FSR 4 needs an RDNA 4 GPU under Proton, so OptiScaler would bring nothing the game does not have"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1495
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1551
 msgid "FSR 4 provider"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:775
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:809
 msgid "FSR 4 provider loaded in the running game"
 msgstr ""
 
@@ -2549,9 +2571,9 @@ msgstr ""
 msgid "Fact"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1169
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:150
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:889
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1222
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:185
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:923
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:702
 msgid "Failed"
 msgstr ""
@@ -2588,15 +2610,19 @@ msgstr ""
 msgid "File"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:132
-msgid "Files changed since they were installed — Repair can put missing ones back"
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2773
+msgid "Files put back"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:153
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:188
 msgid "Files put back; the game's own setting is still to be put back — press Restore again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1017
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1042
+msgid "Files that were placed"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1048
 msgid "Files that will change"
 msgstr ""
 
@@ -2684,11 +2710,11 @@ msgstr ""
 msgid "Forced (wrapper)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:691
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:725
 msgid "Found as DLLs in the game's folder. Choose one in the game's graphics menu; OptiScaler can take over DLSS, FSR 2 or newer and XeSS."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1293
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1346
 msgid "Found beside the game"
 msgstr ""
 
@@ -2704,8 +2730,8 @@ msgstr ""
 msgid "Frame Generation"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1662
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1745
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1720
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1803
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:40
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:65
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
@@ -2723,7 +2749,7 @@ msgstr ""
 msgid "Frame generation (lsfg-vk)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1663
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1721
 msgid "Frame generation shows an extra, generated frame between two rendered ones: motion looks smoother, but the game does not render more frames and responds a little later. It is never switched on by itself."
 msgstr ""
 
@@ -2775,8 +2801,8 @@ msgstr ""
 msgid "Game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:592
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:801
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:626
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:835
 msgid "Game API"
 msgstr ""
 
@@ -3060,7 +3086,7 @@ msgstr ""
 msgid "Generating…"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1250
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1303
 msgid "Get it from its official page"
 msgstr ""
 
@@ -3072,15 +3098,15 @@ msgstr ""
 msgid "Global switch (Tuning)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2291
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2430
 msgid "Go back"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2289
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2428
 msgid "Go back if the new version does not work as well in this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1032
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1085
 msgid "Good to know"
 msgstr ""
 
@@ -3094,16 +3120,16 @@ msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/backend.rs:268
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:103
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1390
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1446
 msgid "Graphics API"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1378
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1434
 msgid "Graphics API and its evidence, GPU, the game's own upscalers, DLL slots, Proton"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1419
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:796
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1475
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:830
 msgid "Graphics card"
 msgstr ""
 
@@ -3173,7 +3199,7 @@ msgid "Heroic has no sharpness setting: it goes into Heroic's additional Gamesco
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:409
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2441
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2589
 msgid "Heroic is open: it keeps this game's settings in memory and would discard the change"
 msgstr ""
 
@@ -3186,7 +3212,7 @@ msgid "Heroic is open: this game's launch settings were not written into its set
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:405
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2433
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2581
 msgid "Heroic is running a game: close the game first. Heroic keeps this game's settings in memory and would discard the change."
 msgstr ""
 
@@ -3260,11 +3286,11 @@ msgstr ""
 msgid "How each game runs on Linux (ProtonDB, or a Linux build on Steam), its anti-cheat as the Are We Anti-Cheat Yet? list says, and how many play it on Steam. Read only with the setting on, kept for offline use, and never asked while a game runs."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1008
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1059
 msgid "How files are changed safely"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:755
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:789
 msgid "How it is known"
 msgstr ""
 
@@ -3280,12 +3306,12 @@ msgstr ""
 msgid "How often falcond looks for a running game. Lower reacts sooner and costs more; the default is 9000."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:608
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:642
 msgid "How the game starts"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:513
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:515
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:547
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:549
 msgid "How this is decided"
 msgstr ""
 
@@ -3325,7 +3351,7 @@ msgstr ""
 msgid "Import failed: %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2588
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3019
 msgid "Improve image quality and performance using technologies such as DLSS, FSR, XeSS, OptiScaler and compatible neural-rendering features."
 msgstr ""
 
@@ -3349,8 +3375,8 @@ msgstr ""
 msgid "In series"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1446
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:992
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1026
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1502
 msgid "In the game"
 msgstr ""
 
@@ -3406,28 +3432,28 @@ msgstr ""
 msgid "Installed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1515
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:806
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1571
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:840
 msgid "Installed by Big Game Mode"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1152
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1205
 msgid "Installed by you — not verified until the game runs"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:157
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:192
 msgid "Installed in another folder"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2240
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2367
 msgid "Installed version %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:129
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:165
 msgid "Installed — takes effect when the game starts"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:148
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:183
 msgid "Installed, but the game did not load it"
 msgstr ""
 
@@ -3435,7 +3461,7 @@ msgstr ""
 msgid "Installed. Shown per game, from its profile (Off, On, Forced); Details says whether it loaded in the running game."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2842
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2710
 msgid "Installed; every replaced file was backed up"
 msgstr ""
 
@@ -3492,24 +3518,24 @@ msgstr ""
 msgid "Its anti-cheat, %s, refuses Wine and Proton on purpose: it stops the game before it starts. No setting in Big Game Mode, Proton or Steam changes that, and getting around it can get the account banned."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1154
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1207
 msgid "Its files are beside the game. Whether it works is known only when the game runs and its log says so."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1212
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1251
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1265
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1304
 msgid "Its license allows personal use and forbids redistribution, so Big Game Mode only links to it. Install it beside the game with its own setup, then press Check Again."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1295
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1348
 msgid "Its log says"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1171
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1224
 msgid "Its log, written since the game started, reports an error. Its own setup removes it."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1166
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1219
 msgid "Its log, written since the game started, says the pass runs."
 msgstr ""
 
@@ -3522,7 +3548,7 @@ msgstr ""
 msgid "Journal and log files"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1967
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2037
 #: bigame-engine/bigame-ui/src/views/tuning.rs:990
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1321
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:894
@@ -3534,9 +3560,9 @@ msgstr ""
 msgid "Keep both"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1704
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1819
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:966
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1000
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1762
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1877
 msgid "Keep one version"
 msgstr ""
 
@@ -3550,11 +3576,11 @@ msgstr ""
 msgid "Keep the vents clear; on a laptop, measure whether Turbo helps this game (Measure in this game) before keeping it on"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2644
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3075
 msgid "Keep this choice for the game without installing anything"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2261
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2388
 msgid "Keep this version"
 msgstr ""
 
@@ -3562,7 +3588,7 @@ msgstr ""
 msgid "Keeps fewer cores busy so the others can sleep: for laptops on battery and light games. It can lower the frame rate."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2242
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2369
 msgid "Kept at this version: newer releases are not offered"
 msgstr ""
 
@@ -3591,7 +3617,7 @@ msgstr ""
 msgid "Last change in the list"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2607
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3038
 msgid "Last read"
 msgstr ""
 
@@ -3599,8 +3625,8 @@ msgstr ""
 msgid "Latency-Aware Virtual Deadline. The absolute best choice for gaming! It heavily prioritizes interactive tasks (like your game rendering frames and reading your mouse clicks). It dramatically reduces stuttering and stabilizes FPS."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1698
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1818
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1756
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1876
 msgid "Latest stable"
 msgstr ""
 
@@ -3667,6 +3693,10 @@ msgstr ""
 msgid "Learn about Schedulers"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2878
+msgid "Leave As They Are"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:200
 msgid "Leave the game's graphics as they are."
 msgstr ""
@@ -3678,6 +3708,10 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:152
 msgid "Leaving them out of the game's launch settings…"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2777
+msgid "Left as another program made them"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:351
@@ -3735,7 +3769,7 @@ msgstr ""
 msgid "Load a profile from a .conf or .toml file, or drop it on the list; export one to share it."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:884
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:918
 msgid "Loaded"
 msgstr ""
 
@@ -3743,7 +3777,7 @@ msgstr ""
 msgid "Loaded in the Gamescope around the game, not in the game: Gamescope took ENABLE_VKBASALT for itself, so the filter applies to the image it composites, after its own scaling."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1159
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1212
 msgid "Loaded in the game — the pass has not reported yet"
 msgstr ""
 
@@ -3751,8 +3785,7 @@ msgstr ""
 msgid "Loaded now"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:137
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:885
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:172
 msgid "Loaded — choose the upscaler named in the steps in the game's graphics menu"
 msgstr ""
 
@@ -3776,7 +3809,7 @@ msgstr ""
 msgid "Look"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2180
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2294
 msgid "Looking at the game…"
 msgstr ""
 
@@ -3954,10 +3987,6 @@ msgstr ""
 msgid "Missing dependency"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2900
-msgid "Missing files put back"
-msgstr ""
-
 #: bigame-engine/bigame-ui/src/app.rs:645
 msgid "Missing packages"
 msgstr ""
@@ -3973,7 +4002,7 @@ msgstr ""
 msgid "Monitoring"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:930
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:964
 msgid "More frames shown, not rendered; adds latency"
 msgstr ""
 
@@ -4121,17 +4150,17 @@ msgstr ""
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:466
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:475
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:483
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:804
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:838
 msgid "Neural rendering"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1191
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1199
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1234
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1244
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1252
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1287
 msgid "Neural rendering (optional)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1130
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1183
 msgid "Neural rendering is an optional extra, separate from the upscaling above: an external project, DLSS-NR-on-AMD, runs NVIDIA's DLSS neural-rendering model on AMD RDNA 3 and RDNA 4 cards, over the game's own FSR output."
 msgstr ""
 
@@ -4153,7 +4182,7 @@ msgstr ""
 msgid "New entries appear while the page is open; nothing is read while it is not."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2244
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2371
 msgid "Newer releases are offered here; nothing is updated by itself"
 msgstr ""
 
@@ -4167,7 +4196,7 @@ msgstr ""
 msgid "No"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1448
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1504
 msgid "No DLSS, FSR or XeSS"
 msgstr ""
 
@@ -4183,7 +4212,7 @@ msgstr ""
 msgid "No Turbo report yet"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:871
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:905
 msgid "No change"
 msgstr ""
 
@@ -4235,7 +4264,7 @@ msgstr ""
 msgid "No games found"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1669
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1727
 msgid "No generated frames from OptiScaler. The game's own frame generation, if it has one, stays in its menu."
 msgstr ""
 
@@ -4299,7 +4328,7 @@ msgstr ""
 msgid "Nobody has reported on this game on ProtonDB."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1019
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1072
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:295
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:297
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:623
@@ -4314,11 +4343,11 @@ msgstr ""
 msgid "None need fixing"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:685
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:719
 msgid "None: no DLSS, FSR or XeSS"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2451
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2599
 msgid "Not a Steam game: the variable goes into Big Game Mode's own launch"
 msgstr ""
 
@@ -4326,11 +4355,11 @@ msgstr ""
 msgid "Not an IP address or a host name"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:877
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:911
 msgid "Not applied yet — Restore Game Graphics puts the game's own files back"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:874
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:908
 msgid "Not applied yet — press Apply"
 msgstr ""
 
@@ -4411,7 +4440,7 @@ msgstr ""
 msgid "Not managed: Big Game Mode has not changed falcond's service"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1200
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1253
 msgid "Not needed for the upscaling above. A neural pass over the game's own FSR output, through DLSS-NR-on-AMD — an external project Big Game Mode does not distribute, install or remove. Experimental: documented for Windows, not established under Proton."
 msgstr ""
 
@@ -4422,11 +4451,11 @@ msgstr ""
 msgid "Not now"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:892
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:926
 msgid "Not offered for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1176
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1229
 msgid "Not offered: this game has anti-cheat"
 msgstr ""
 
@@ -4438,8 +4467,8 @@ msgstr ""
 msgid "Not reachable now"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:192
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:546
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:227
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:580
 msgid "Not recommended"
 msgstr ""
 
@@ -4474,16 +4503,16 @@ msgstr ""
 msgid "Not supported on this processor (only AMD X3D processors with two CCDs have a choice)."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2331
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2332
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2473
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2474
 msgid "Not updated"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:808
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:842
 msgid "Nothing"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1005
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1047
 msgid "Nothing changes until you press Apply."
 msgstr ""
 
@@ -4491,12 +4520,12 @@ msgstr ""
 msgid "Nothing competing for the CPU"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:778
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:781
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:812
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:815
 msgid "Nothing from Big Game Mode: the game's own graphics"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:128
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:164
 msgid "Nothing installed"
 msgstr ""
 
@@ -4512,15 +4541,15 @@ msgstr ""
 msgid "Nothing is asked while a game runs; try again once it is closed."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1178
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1231
 msgid "Nothing is injected into a game with anti-cheat, whatever is installed."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1637
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1695
 msgid "Nothing is installed. The page says which of the game's own upscalers to choose in its graphics menu."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1139
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1192
 msgid "Nothing is wrong, and nothing needs to be done: AI Graphics works fully without it, and Big Game Mode never downloads or installs it."
 msgstr ""
 
@@ -4532,19 +4561,19 @@ msgstr ""
 msgid "Nothing needs attention"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1342
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1398
 msgid "Nothing stops AI Graphics from working here"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1088
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1141
 msgid "Nothing to apply"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:872
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:906
 msgid "Nothing to install for this choice"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:413
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:447
 msgid "Nothing to install: the game's own upscaler is the best choice here. Turn it on in the game's graphics menu, as the steps below say."
 msgstr ""
 
@@ -4552,12 +4581,12 @@ msgstr ""
 msgid "Nothing was added to the game: the error is the game's own, or its drivers' or the system's."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2015
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2016
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2043
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2044
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2453
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2454
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2097
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2098
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2126
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2127
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2601
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2602
 msgid "Nothing was changed"
 msgstr ""
 
@@ -4565,7 +4594,7 @@ msgstr ""
 msgid "Nothing was logged in the last 12 hours"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:547
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:581
 msgid "Nothing worth installing, or it would be worse than what the game already has. The reason is on the page."
 msgstr ""
 
@@ -4603,8 +4632,8 @@ msgid "Observed Peak"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:468
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1668
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1743
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1726
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1801
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:551
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1487
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:66
@@ -4797,7 +4826,7 @@ msgstr ""
 msgid "Open its menu (⋮) and choose Create with Wizard, or Edit when it already has a profile."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1257
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1310
 msgid "Open official page"
 msgstr ""
 
@@ -4821,7 +4850,7 @@ msgstr ""
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:317
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:327
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:338
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2327
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2469
 msgid "OptiScaler"
 msgstr ""
 
@@ -4833,7 +4862,7 @@ msgstr ""
 msgid "OptiScaler %s as installed is neither in the cache nor a known release"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1359
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1384
 msgid "OptiScaler %s is already installed"
 msgstr ""
 
@@ -4849,7 +4878,7 @@ msgstr ""
 msgid "OptiScaler already upscales this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1762
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1820
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1315
 msgid "OptiScaler and lsfg-vk both generate frames in this game"
 msgstr ""
@@ -4864,9 +4893,9 @@ msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/rules.rs:74
 #: bigame-engine/bigame-core/src/optimization.rs:276
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1674
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1743
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:768
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1732
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1801
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:802
 msgid "OptiScaler frame generation"
 msgstr ""
 
@@ -4910,7 +4939,7 @@ msgstr ""
 msgid "OptiScaler runs FSR, XeSS or DLSS in place of the upscaler the game already has, and can generate frames. It is installed per game, with every replaced file backed up."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1649
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1707
 msgid "OptiScaler runs Intel XeSS in place of the game's upscaler. Fastest on Intel Arc; other GPUs run it through a slower general path. The game must have an upscaler for OptiScaler to take over."
 msgstr ""
 
@@ -4938,11 +4967,11 @@ msgstr ""
 msgid "OptiScaler takes over the game's XeSS: choose XeSS in the game's menu, and OptiScaler runs its own upscaler in its place"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1772
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1830
 msgid "OptiScaler takes over the upscaler Apply switched on in the game, and it has been turned off since, in the game's menu. With it off, OptiScaler has nothing to run. Switch it back on here with the game closed, or choose it again in the game's graphics menu."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1643
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1701
 msgid "OptiScaler takes over the upscaler the game has (DLSS, FSR 2 or newer, or XeSS) and runs AMD FSR in its place: FSR 4 on Radeon RX 9000 (RDNA 4) cards, FSR 3.1 on the others. Runs on every GPU. The game must have an upscaler for OptiScaler to take over."
 msgstr ""
 
@@ -4954,7 +4983,7 @@ msgstr ""
 msgid "OptiScaler taking over this game's %s is not verified by Big Game Mode, so Recommended keeps the game's own upscaler; choose FSR (OptiScaler) or XeSS (OptiScaler) as the upscaler to try it"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1781
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1839
 msgid "OptiScaler upscales it, and Wine FSR would scale the image a second time whenever the game runs fullscreen below the display's resolution. Big Game Mode's own launch turns it off; the Steam client needs it in the game's launch options."
 msgstr ""
 
@@ -4975,8 +5004,8 @@ msgstr ""
 msgid "OptiScaler upscaling"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1688
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1822
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1746
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1880
 msgid "OptiScaler version"
 msgstr ""
 
@@ -4984,7 +5013,7 @@ msgstr ""
 msgid "OptiScaler's FSR already sharpens its output; CAS on top sharpens it twice, so lower one of the two"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:535
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:569
 msgid "OptiScaler's documentation says it works; Big Game Mode has not verified it yet."
 msgstr ""
 
@@ -5012,7 +5041,7 @@ msgstr ""
 msgid "OptiScaler's log says its frame generation did not start (\"Can't init FG Feature\"): the game shows only the frames it renders. Apply the game's AI Graphics again with frame generation on (that installs its runtime), or turn frame generation off."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1675
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1733
 msgid "OptiScaler's own frame generation (OptiFG, with FSR frame generation), for DirectX 12 games. Experimental: the HUD can ghost, and it adds latency. Choosing it allows experimental options. Never together with lsfg-vk: two frame generators in series generate frames from generated frames."
 msgstr ""
 
@@ -5462,6 +5491,10 @@ msgstr ""
 msgid "ProtonDB, Are We Anti-Cheat Yet? and Steam"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2863
+msgid "Put Back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/report.rs:34
 msgid "Put back"
 msgstr ""
@@ -5533,16 +5566,16 @@ msgstr ""
 msgid "Read Overview: each recommendation says whether it is recommended, already adequate, not supported here, or needs a measurement to tell."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2211
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2338
 msgid "Read at %s from the game's folder, the graphics card and the running game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:715
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:749
 msgid "Read from %s and the files beside it."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1310
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2602
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1363
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3033
 msgid "Read the game's folder, the graphics card and the running game again, and say what changed"
 msgstr ""
 
@@ -5555,11 +5588,11 @@ msgstr ""
 msgid "Reading hardware and tools"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2168
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2282
 msgid "Reading the game again…"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2608
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3039
 msgid "Reading the game…"
 msgstr ""
 
@@ -5579,7 +5612,7 @@ msgstr ""
 msgid "Reads what a game really uses and recommends a plan, such as OptiScaler or FSR 4. Nothing is installed until you click Apply, always with a verified backup."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1086
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1139
 msgid "Ready to apply"
 msgstr ""
 
@@ -5595,7 +5628,7 @@ msgstr ""
 msgid "Recent reports"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:812
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:846
 msgid "Recommendation"
 msgstr ""
 
@@ -5603,20 +5636,20 @@ msgstr ""
 msgid "Recommendations"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:189
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:528
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:224
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:562
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:48
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:189
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1244
 msgid "Recommended"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1630
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1725
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1688
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1783
 msgid "Recommended for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1720
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1778
 msgid "Recommended picks for this game and graphics card. The quality preset stays the one chosen in the game's own menu."
 msgstr ""
 
@@ -5655,11 +5688,11 @@ msgstr ""
 msgid "Reinstall falcond. If it keeps happening, report it and include the Support report."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1081
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1134
 msgid "Remove the launch option"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2920
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2808
 msgid "Removing the launch option…"
 msgstr ""
 
@@ -5699,20 +5732,24 @@ msgstr ""
 msgid "Reopen %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2647
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3078
 msgid "Repair"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:257
-msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
+msgid "Repair puts missing files back, and asks before it replaces one another program changed"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1778
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1820
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:810
 msgid "Replace it"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2873
+msgid "Replace the changed files too?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:933
@@ -5723,11 +5760,11 @@ msgstr ""
 msgid "Report saved"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1570
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1630
 msgid "Report saved to %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:541
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:575
 msgid "Reported to work but not established, or it depends on reporting another GPU to the game (spoofing). Try it, and Restore Game Graphics if the game does not behave."
 msgstr ""
 
@@ -5775,8 +5812,8 @@ msgstr ""
 msgid "Restore Defaults"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1083
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2649
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1136
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3080
 msgid "Restore Game Graphics"
 msgstr ""
 
@@ -5801,15 +5838,15 @@ msgstr ""
 msgid "Restore the game's graphics"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1087
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1140
 msgid "Restore to apply"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2368
-msgid "Restored; files another program changed since were left alone"
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2512
+msgid "Restored; still in the game, as another program changed them"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2918
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2806
 msgid "Restoring the game's own files…"
 msgstr ""
 
@@ -5861,8 +5898,8 @@ msgstr ""
 msgid "Running game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:620
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:803
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:654
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:837
 msgid "Running now"
 msgstr ""
 
@@ -5918,8 +5955,8 @@ msgstr ""
 msgid "Said of its Steam version, found by its title: the copy from another store is the same game, though its launcher and updates may differ."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2642
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2978
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3073
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3227
 msgid "Save Choice"
 msgstr ""
 
@@ -5929,7 +5966,7 @@ msgstr ""
 msgid "Save Profile"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1538
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1594
 msgid "Save Report"
 msgstr ""
 
@@ -5969,7 +6006,7 @@ msgstr ""
 msgid "Save your changes?"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2970
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3219
 msgid "Save your choice?"
 msgstr ""
 
@@ -6079,8 +6116,8 @@ msgstr ""
 msgid "Select Lossless.dll"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:874
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:876
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:908
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:910
 msgid "Selected"
 msgstr ""
 
@@ -6117,7 +6154,7 @@ msgstr ""
 msgid "Shared by every game, and saved as soon as you stop typing"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1573
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1633
 #: bigame-engine/bigame-ui/src/views/logs.rs:173
 msgid "Show"
 msgstr ""
@@ -6174,7 +6211,7 @@ msgstr ""
 msgid "Six pages, with Details showing what is really in effect and the evidence for it; AI Graphics raises FSR 3.1 to FSR 4 through Proton and finds the upscalers Unreal Engine games ship as plugins; MangoHud per game for Steam, Heroic and Lutris; the Gamer theme; every text translated into 29 languages; a stricter sandbox for the privileged helper."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2260
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2387
 msgid "Skip"
 msgstr ""
 
@@ -6237,7 +6274,7 @@ msgstr ""
 msgid "Special Thanks"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:446
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:480
 msgid "Standing"
 msgstr ""
 
@@ -6286,7 +6323,7 @@ msgstr ""
 msgid "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1465
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1521
 msgid "Started through"
 msgstr ""
 
@@ -6294,7 +6331,7 @@ msgstr ""
 msgid "Started through its own launcher, this game gets Tuning's Wine FSR from the session environment; Tuning's vkBasalt reaches only the games Steam or Big Game Mode starts."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:135
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:170
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:122
 msgid "Starting"
 msgstr ""
@@ -6303,11 +6340,11 @@ msgstr ""
 msgid "Starting per-game optimization"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1228
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1281
 msgid "Status"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1705
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1763
 msgid "Stay on one version — the installed one, or the tested one — until you change it. Newer releases are not offered for this game."
 msgstr ""
 
@@ -6367,7 +6404,7 @@ msgstr ""
 msgid "Steam launch options"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2041
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2124
 msgid "Steam launch options: %s"
 msgstr ""
 
@@ -6409,7 +6446,7 @@ msgstr ""
 msgid "Steam's configuration has no apps section: %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2417
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2565
 msgid "Steam's launch options for this game now read"
 msgstr ""
 
@@ -6423,6 +6460,10 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:66
 msgid "Step by step"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3266
+msgid "Still changing the game's files…"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/turbo.rs:1311
@@ -6450,7 +6491,7 @@ msgstr ""
 msgid "Success"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1530
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1586
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:849
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:869
 msgid "Support report"
@@ -6464,7 +6505,7 @@ msgstr ""
 msgid "Swap %u of %t"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1997
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2074
 msgid "Switch it back on"
 msgstr ""
 
@@ -6472,7 +6513,7 @@ msgstr ""
 msgid "Switch it on and falcond gives each game its performance profile as it starts, then puts everything back when it closes."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2014
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2096
 msgid "Switched back on in the game's settings"
 msgstr ""
 
@@ -6502,6 +6543,10 @@ msgstr ""
 msgid "System follows the desktop's light or dark setting"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2869
+msgid "Take Out"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/settings.rs:119
 #: bigame-engine/bigame-ui/src/views/settings.rs:159
 msgid "Take back control"
@@ -6519,7 +6564,7 @@ msgstr ""
 msgid "Take gamemoderun out of those games' launch options first: without it installed they do not start. Then run %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2429
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2577
 msgid "Taken out of Heroic's settings for this game; the game's own FSR runs as it did"
 msgstr ""
 
@@ -6527,7 +6572,7 @@ msgstr ""
 msgid "Takes OptiScaler and every file AI Graphics placed out of all games, from their backups. Do it before removing Big Game Mode."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1377
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1433
 msgid "Technical details"
 msgstr ""
 
@@ -6550,8 +6595,8 @@ msgstr ""
 msgid "Temperature not reported"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1692
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1817
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1750
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1875
 msgid "Tested with Big Game Mode"
 msgstr ""
 
@@ -6607,12 +6652,12 @@ msgstr ""
 msgid "The change stopped without an answer. Open Logs to see why."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2971
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3220
 msgid "The choice for this game is not saved. Saving keeps it for the next time; nothing is installed either way."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2501
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2523
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2932
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2954
 msgid "The choice was not saved"
 msgstr ""
 
@@ -6628,7 +6673,7 @@ msgstr ""
 msgid "The connection to the internet (%s) is not managed by NetworkManager"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2250
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2377
 msgid "The current version stays one click away. Updating while a version works is your choice."
 msgstr ""
 
@@ -6648,7 +6693,7 @@ msgstr ""
 msgid "The first of each is discarded. More runs show smaller differences."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2196
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2310
 msgid "The game could not be read again"
 msgstr ""
 
@@ -6666,7 +6711,7 @@ msgstr ""
 msgid "The game gets this profile only once it is saved. Without saving, it starts with the profile as it was."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:709
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:743
 msgid "The game has no DLSS, FSR or XeSS — neither as a DLL in its folder nor built into its executable. OptiScaler needs one of them to take over, so AI Graphics cannot upscale this game. Gamescope's or Wine's FSR 1 still scales the finished image from outside it."
 msgstr ""
 
@@ -6694,7 +6739,7 @@ msgstr ""
 msgid "The game was stopped by %s (systemd-coredump)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2364
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2509
 msgid "The game's files are as they were before"
 msgstr ""
 
@@ -6706,12 +6751,12 @@ msgstr ""
 msgid "The game's maker switched its anti-cheat on for Linux and Proton."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:529
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:563
 msgid "The game's own feature, or a combination verified to work on Big Game Mode's test machines."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1636
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1726
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1694
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1784
 msgid "The game's own only"
 msgstr ""
 
@@ -6719,7 +6764,7 @@ msgstr ""
 msgid "The game's own present mode"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2397
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2545
 msgid "The game's own setting could not be put back yet"
 msgstr ""
 
@@ -6733,7 +6778,7 @@ msgstr ""
 msgid "The game's profile may have performance mode off, or falcond found the game after another program changed the profile. Check the profile in Games."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1771
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1829
 msgid "The game's upscaler is off in its settings"
 msgstr ""
 
@@ -6741,7 +6786,7 @@ msgstr ""
 msgid "The general configuration: what every game gets, unless its own profile says otherwise."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:747
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:781
 msgid "The graphics API the game draws with. OptiScaler is configured for it: which upscalers it can run depends on it (FSR 4 and XeSS are DirectX 12 first; DirectX 11 and Vulkan reach them through DirectX 12)."
 msgstr ""
 
@@ -6779,11 +6824,11 @@ msgstr ""
 msgid "The latency to the address chosen in Settings, and what the network cards receive and send."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2420
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2568
 msgid "The launch option was removed; the game's own FSR runs as it did"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:614
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:648
 msgid "The launcher starts a small Unreal Engine bootstrap, which starts the real game. Big Game Mode looks at the game that runs — its folder is where OptiScaler would go, and its executable says which upscalers the game has — and knows it as running by either name."
 msgstr ""
 
@@ -6831,7 +6876,7 @@ msgstr ""
 msgid "The most frames; the image is visibly softer."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1699
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1757
 msgid "The newest stable release on OptiScaler's GitHub page, never older than the tested one. Taken only with a single archive and a published SHA-256, which the download is checked against."
 msgstr ""
 
@@ -6913,11 +6958,11 @@ msgstr ""
 msgid "The profile was not saved"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:161
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:196
 msgid "The record of what was installed cannot be read"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1693
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1751
 msgid "The release Big Game Mode was tested with, checked against the SHA-256 it records. The default."
 msgstr ""
 
@@ -6929,7 +6974,7 @@ msgstr ""
 msgid "The result is artefacts, added latency and unpredictable behaviour."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1161
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1214
 msgid "The running game has loaded it; its log has not said yet that the pass runs."
 msgstr ""
 
@@ -7012,7 +7057,7 @@ msgstr ""
 msgid "There was nothing to restore"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:492
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:526
 msgid "These are set outside AI Graphics: in the game's own menu, or in its profile."
 msgstr ""
 
@@ -7053,7 +7098,7 @@ msgstr ""
 msgid "This file does not exist"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1147
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1200
 msgid "This game and GPU meet what DLSS-NR-on-AMD asks for, and it is not installed beside the game. It is optional: install it yourself from its official page if you want to try it, then press Check Again."
 msgstr ""
 
@@ -7327,7 +7372,7 @@ msgstr ""
 msgid "Turn Turbo on to use your games' profiles."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2026
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2109
 msgid "Turn Wine FSR off for this game"
 msgstr ""
 
@@ -7345,7 +7390,7 @@ msgstr ""
 msgid "Turning Turbo off or changing the preset reaches Steam and Heroic once they are closed, and deleting a profile takes its launch options out of Steam, Heroic and Lutris"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1763
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1821
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1316
 msgid "Two frame generators at once cause artefacts, added latency and unpredictable behaviour. Keep one."
 msgstr ""
@@ -7368,7 +7413,7 @@ msgstr ""
 msgid "Ultra"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1126
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1179
 msgid "Unavailable here — optional, nothing is wrong"
 msgstr ""
 
@@ -7385,9 +7430,9 @@ msgid "Unity wrote a crash report"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/running.rs:190
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1385
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:726
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:793
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1441
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:760
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:827
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:687
 msgid "Unknown"
 msgstr ""
@@ -7409,7 +7454,7 @@ msgstr ""
 msgid "Unrecognised."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2258
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2385
 msgid "Update"
 msgstr ""
 
@@ -7418,7 +7463,7 @@ msgstr ""
 msgid "Update Game Information"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2249
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2376
 msgid "Update available: %s"
 msgstr ""
 
@@ -7432,13 +7477,13 @@ msgstr ""
 msgid "Upscaled to this size, usually the screen's"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1624
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1731
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1682
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1789
 msgid "Upscaler"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:598
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:802
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:632
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:836
 msgid "Upscalers in the game"
 msgstr ""
 
@@ -7473,7 +7518,7 @@ msgstr ""
 msgid "Use"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1987
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2058
 #: bigame-engine/bigame-ui/src/views/tuning.rs:999
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1335
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:906
@@ -7498,8 +7543,8 @@ msgstr ""
 msgid "Use the main screen's size (%s)"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1689
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1831
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1747
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1889
 msgid "Used for the next install; an installed game is updated only when you choose"
 msgstr ""
 
@@ -7588,7 +7633,7 @@ msgstr ""
 msgid "Visual quality"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:730
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:764
 msgid "Vulkan on the host"
 msgstr ""
 
@@ -7622,11 +7667,11 @@ msgstr ""
 msgid "Welcome to Big Game Mode"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:401
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:435
 msgid "What Big Game Mode installed for this game. Restore puts the game's own files back."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:408
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:442
 msgid "What Big Game Mode would do. Nothing changes until you press Apply."
 msgstr ""
 
@@ -7660,8 +7705,12 @@ msgstr ""
 msgid "What is applied to the system while a game runs, and how each item was verified."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1003
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1041
 msgid "What is in the game's folder now, placed by Big Game Mode."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1040
+msgid "What is installed"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1643
@@ -7676,7 +7725,7 @@ msgstr ""
 msgid "What is really in force for the game, and how Big Game Mode knows it."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1205
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1258
 msgid "What it needs"
 msgstr ""
 
@@ -7688,7 +7737,7 @@ msgstr ""
 msgid "What only a measurement can tell"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:993
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1027
 msgid "What only the game's own menu can do."
 msgstr ""
 
@@ -7708,11 +7757,11 @@ msgstr ""
 msgid "What the computer and every graphics card are doing, second by second."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2597
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3028
 msgid "What the game has"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2598
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:3029
 msgid "What the game has and what it runs now."
 msgstr ""
 
@@ -7732,7 +7781,7 @@ msgstr ""
 msgid "What to do"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:947
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:981
 msgid "What was applied is not working"
 msgstr ""
 
@@ -7744,7 +7793,7 @@ msgstr ""
 msgid "What was put back when Turbo was turned off."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1000
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1046
 msgid "What will change"
 msgstr ""
 
@@ -7756,7 +7805,7 @@ msgstr ""
 msgid "What would help this machine and its games. To use a command, copy it, paste it into a terminal and press Enter: Big Game Mode never runs it for you."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:491
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:525
 msgid "What you can do instead"
 msgstr ""
 
@@ -7833,15 +7882,15 @@ msgstr ""
 msgid "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one coloured flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, grey is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:482
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Why"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1211
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1264
 msgid "Why Big Game Mode only links to it"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1133
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1186
 msgid "Why it is unavailable here:"
 msgstr ""
 
@@ -7879,7 +7928,7 @@ msgstr ""
 msgid "Wine FSR for this game: two upscalers in series"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1780
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1838
 msgid "Wine FSR is also on for this game"
 msgstr ""
 
@@ -7951,7 +8000,7 @@ msgstr ""
 msgid "Without it lsfg-vk loads and generates nothing, so it is switched off at launch."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:887
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:921
 msgid "Working in the running game"
 msgstr ""
 
@@ -7971,15 +8020,15 @@ msgstr ""
 msgid "Write the falcond system configuration"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1998
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2080
 msgid "Writing the game's settings…"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2765
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2616
 msgid "Writing the launch option…"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1558
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1618
 msgid "Writing the report…"
 msgstr ""
 
@@ -8000,7 +8049,7 @@ msgstr ""
 msgid "Written into Heroic's settings for this game, with Heroic closed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2425
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2573
 msgid "Written into Heroic's settings for this game: PROTON_FSR4_UPGRADE=1 (GE-Proton) and FSR4_UPGRADE=1 (Valve's Proton)"
 msgstr ""
 
@@ -8049,23 +8098,23 @@ msgstr ""
 msgid "You already have a profile for %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1719
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1777
 msgid "Your choice"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:394
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:428
 msgid "Your choice differs from what is installed. Apply changes puts the game's own files back and installs this instead."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1115
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1168
 msgid "Your choice is not saved: Save Choice keeps it for this game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1112
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1165
 msgid "Your choice is not saved: Save Choice keeps it for this game, Apply saves and installs it"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1116
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1169
 msgid "Your choice is saved for this game"
 msgstr ""
 
@@ -8109,6 +8158,10 @@ msgstr ""
 msgid "a Windows game under Proton or Wine; this is a native Linux game"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2524
+msgid "a copy of the changed file was kept in %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:305
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"
 msgstr ""
@@ -8145,7 +8198,7 @@ msgstr ""
 msgid "an external component Big Game Mode does not distribute, install or remove"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2379
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2527
 msgid "an original could not go back, as its folder is not in the game any more; it was kept in %s"
 msgstr ""
 
@@ -8157,7 +8210,7 @@ msgstr ""
 msgid "anti-cheat"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:513
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:538
 msgid "apply failed and was rolled back"
 msgstr ""
 
@@ -8169,7 +8222,7 @@ msgstr ""
 msgid "assumed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:202
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:237
 msgid "assumed — confidence low"
 msgstr ""
 
@@ -8193,7 +8246,7 @@ msgstr ""
 msgid "available: Proton and Wine synchronise game threads through the kernel when they support it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:886
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:934
 msgid "backup %s is damaged; not restoring it"
 msgstr ""
 
@@ -8225,7 +8278,7 @@ msgstr ""
 msgid "choose %s (Quality) in the game's graphics menu"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2867
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2734
 msgid "choose %s in the game's graphics menu"
 msgstr ""
 
@@ -8242,16 +8295,16 @@ msgstr ""
 msgid "close the game completely, then press Restore Game Graphics again"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1285
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1338
 msgid "configuration"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:495
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:199
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:234
 msgid "confirmed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1288
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1341
 msgid "converted weights"
 msgstr ""
 
@@ -8273,7 +8326,7 @@ msgid "desktop"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:496
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:200
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:235
 msgid "detected from its files"
 msgstr ""
 
@@ -8289,7 +8342,7 @@ msgstr ""
 msgid "does not actively manage latency under load"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1414
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1470
 msgid "does not run DLSS"
 msgstr ""
 
@@ -8314,11 +8367,11 @@ msgstr ""
 msgid "expected through Proton's provider; confirmed when the game runs"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1406
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1462
 msgid "expected to render the game"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:580
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:614
 msgid "expected to render the game; confirmed when it runs"
 msgstr ""
 
@@ -8627,8 +8680,8 @@ msgstr ""
 msgid "found"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1443
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:682
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1499
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:716
 msgid "frame generation"
 msgstr ""
 
@@ -8724,7 +8777,7 @@ msgstr ""
 msgid "installed; falcond's package conflicts with it: it has to be removed before falcond can be installed"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2329
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2471
 msgid "installed; the previous version can be restored here"
 msgstr ""
 
@@ -8760,7 +8813,7 @@ msgstr ""
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1687
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1719
 msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
 msgstr ""
 
@@ -8797,7 +8850,7 @@ msgid "left to the driver: forcing 'high' pins the highest fixed power state and
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:497
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:201
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:236
 msgid "likely"
 msgstr ""
 
@@ -8883,9 +8936,9 @@ msgstr ""
 msgid "lsfg-vk reads this game's entry whichever launcher starts it; its Lossless.dll is one file for every game."
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1910
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1974
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2846
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1973
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2045
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2714
 msgid "lsfg-vk was turned off for this game"
 msgstr ""
 
@@ -8917,7 +8970,7 @@ msgstr ""
 msgid "missing: many Proton games and Steam itself need it"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1291
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1344
 msgid "model %s"
 msgstr ""
 
@@ -8946,8 +8999,8 @@ msgid "needs an HDR swapchain (DXVK_HDR=1 and an HDR-capable display and composi
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:503
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1499
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1507
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1555
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1563
 msgid "no"
 msgstr ""
 
@@ -9092,7 +9145,7 @@ msgstr ""
 msgid "nothing in this profile needs Gamescope, so the game runs directly"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:427
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:452
 msgid "nothing to install"
 msgstr ""
 
@@ -9190,7 +9243,7 @@ msgstr ""
 msgid "profile not found: %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1275
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1328
 msgid "proxy"
 msgstr ""
 
@@ -9206,8 +9259,8 @@ msgstr ""
 msgid "renders on %s"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1404
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:578
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1460
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:612
 msgid "renders the game"
 msgstr ""
 
@@ -9240,11 +9293,11 @@ msgstr ""
 msgid "running on battery — sustained performance mode usually costs more in throttling than it gains"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:774
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:808
 msgid "running without FSR4_UPGRADE=1: FSR 3.1"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:776
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:810
 msgid "running without the FSR 4 provider: FSR is off in its menu"
 msgstr ""
 
@@ -9252,7 +9305,7 @@ msgstr ""
 msgid "running, %s profiles loaded (%s set); applies a profile to each game as it starts"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1413
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1469
 msgid "runs DLSS"
 msgstr ""
 
@@ -9379,11 +9432,11 @@ msgstr ""
 msgid "the Nara Linux style's shaders are not downloaded"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:351
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:376
 msgid "the backup of %s does not match the original"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1056
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1135
 msgid "the cached copy of %s is not what was installed"
 msgstr ""
 
@@ -9429,7 +9482,7 @@ msgstr ""
 msgid "the game is running without FSR4_UPGRADE=1 in its environment, so Proton did not hand its FSR to the FSR 4 provider"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:984
+#: bigame-engine/bigame-core/src/graphics/mod.rs:990
 #: bigame-engine/bigame-core/src/graphics/plan.rs:352
 msgid "the game list blocks graphics injection for this game: %s"
 msgstr ""
@@ -9499,17 +9552,17 @@ msgstr ""
 msgid "the game's XeSS"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1004
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1010
 msgid "the game's executable was not found"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1745
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1777
 msgid "the game's files were put back, but its own setting could not be (%s); Restore tries it again"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1035
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1069
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:677
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1106
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1148
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:730
 msgid "the game's folder %s is not there; nothing was changed"
 msgstr ""
 
@@ -9557,11 +9610,11 @@ msgstr ""
 msgid "the game's own upscaler that OptiScaler takes over is off: choose it in the game's graphics menu (the plan names it)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1137
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1148
 msgid "the game's setting could not be recorded, nor put back: it stays switched on in the game's settings"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1133
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1144
 msgid "the game's setting could not be recorded; it was put back"
 msgstr ""
 
@@ -9581,7 +9634,7 @@ msgstr ""
 msgid "the kernel has the dmem controller, but it is not handed down to the game's cgroup"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1355
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1380
 msgid "the last change to %s did not finish"
 msgstr ""
 
@@ -9601,11 +9654,11 @@ msgstr ""
 msgid "the neural pass runs on the game's own FSR output; documented for Windows, not established under Proton"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1295
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1308
 msgid "the new choice could not be installed; the game has its own files, as after Restore"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:582
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:616
 msgid "the only GPU"
 msgstr ""
 
@@ -9662,11 +9715,11 @@ msgstr ""
 msgid "the session environment did not change: missing %s, still set %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1408
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1433
 msgid "the update failed, and putting OptiScaler %s back failed too (%s); the game has its own files"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1401
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1426
 msgid "the update failed; OptiScaler %s was put back"
 msgstr ""
 
@@ -9692,15 +9745,15 @@ msgstr ""
 msgid "the worker thread stopped"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1431
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1456
 msgid "there is no earlier version to go back to"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:805
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:853
 msgid "these files could not be put back, and Restore tries them again: %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1484
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1509
 msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
 msgstr ""
 
@@ -9769,9 +9822,9 @@ msgstr ""
 msgid "this machine exposes no CPU frequency control"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1112
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1281
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1348
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1123
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1292
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1373
 msgid "this plan installs nothing"
 msgstr ""
 
@@ -9779,7 +9832,7 @@ msgstr ""
 msgid "this platform offers no performance profile"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:736
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:770
 msgid "through DXVK or VKD3D-Proton, seen when the game runs"
 msgstr ""
 
@@ -9840,7 +9893,7 @@ msgid "unknown"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:153
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1492
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1548
 msgid "unknown build"
 msgstr ""
 
@@ -9918,12 +9971,12 @@ msgid "wrote launch options but the file reads back %s"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:503
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1497
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1505
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1553
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1561
 msgid "yes"
 msgstr ""
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2376
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2521
 msgid "your edited settings were kept in %s"
 msgstr ""
 

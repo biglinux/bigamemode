@@ -146,6 +146,11 @@ fn print_left(file: &bigame_core::graphics::transaction::FileOutcome) {
             path.display(),
             copy.display()
         ),
+        FileOutcome::ChangedCopyKept(path, copy) => println!(
+            "  the changed {} was taken out; a copy is in {}",
+            path.display(),
+            copy.display()
+        ),
         FileOutcome::OriginalKept(path, copy) => println!(
             "  the original {} has no folder to go back to; kept in {}",
             path.display(),

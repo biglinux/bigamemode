@@ -32,6 +32,7 @@ use anyhow::Context as _;
 
 use crate::error::UserError;
 use crate::text::N_;
+pub use transaction::{Changed, Repaired};
 
 /// Where AI Graphics keeps its manifests and backups:
 /// `$XDG_STATE_HOME/bigame-mode/graphics`.
@@ -508,8 +509,8 @@ pub fn installed_state(a: &Analysis) -> ChoiceState {
 fn choice_facts(a: &Analysis) -> ChoiceFacts {
     use runtime::Status as S;
     let installed = a.report.installed.as_ref().map(|_| match &a.status {
-        S::NotInstalled | S::Configured => RuntimeStage::Waiting,
-        S::Starting | S::Loaded { .. } => RuntimeStage::Loaded,
+        S::NotInstalled | S::Configured | S::Starting => RuntimeStage::Waiting,
+        S::Loaded { .. } => RuntimeStage::Loaded,
         S::Active { .. } => RuntimeStage::Active,
         S::FilesChanged { .. }
         | S::NotDetected
@@ -847,7 +848,12 @@ pub fn native_fsr4_applies(game: &crate::running::GameIdentity) -> bool {
     let ffx_api = if library_game {
         scan::scan(root, Some(&game.process_name)).has(scan::ComponentKind::FfxApi)
     } else {
-        root.join("amd_fidelityfx_dx12.dll").is_file()
+        std::fs::read_dir(root).is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                scan::component_kind(&entry.file_name().to_string_lossy().to_ascii_lowercase())
+                    == Some(scan::ComponentKind::FfxApi)
+            })
+        })
     };
     if !ffx_api {
         return false;
@@ -1041,9 +1047,14 @@ fn apply_release(
     });
     match applied {
         Ok(m) => {
-            remove_dir_if_there(&staging)?;
-            std::fs::rename(&next, &staging)
-                .with_context(|| format!("rename {} → {}", next.display(), staging.display()))?;
+            // The files are in the game and recorded: an error here would call
+            // that a failed install.
+            if let Err(error) =
+                remove_dir_if_there(&staging).and_then(|()| Ok(std::fs::rename(&next, &staging)?))
+            {
+                tracing::warn!(target: "graphics", game = %target.process,
+                    error = %format!("{error:#}"), "the staged copy of what is installed was not kept");
+            }
             Ok(m)
         }
         Err(e) => {
@@ -1288,16 +1299,30 @@ fn reinstall_in(
     // executable found, and the release downloaded and checked.
     exe_dir(target)?;
     optiscaler::fetch(env.cache, &release_for(env.cache, version)?)?;
+    let old = installed_manifest(env.state, target)?;
     let staged = staged_ini(env.state, &record_key(env.state, target));
     let removed = remove_in(env.state, env.running, target)?;
     let carry = user_ini_edits(staged.as_deref(), &removed);
-    install_in(env, target, plan, version, &carry).map_err(|e| {
+    let installed = install_in(env, target, plan, version, &carry);
+    let mut done = installed.map_err(|e| -> anyhow::Error {
         UserError::plain(N_(
             "the new choice could not be installed; the game has its own files, as after Restore",
         ))
         .caused_by(e)
         .into()
-    })
+    })?;
+    done.manifest.previous = if done.manifest.source.version == old.source.version {
+        old.previous
+    } else {
+        Some(old.source)
+    };
+    if let Err(e) = done.manifest.save(env.state) {
+        // Only the version to go back to is lost with it.
+        tracing::warn!(target: "graphics", game = %target.process,
+            error = %format!("{e:#}"), "the version to go back to was not recorded");
+        done.manifest.previous = None;
+    }
+    Ok(done)
 }
 
 /// Where `target` keeps the switch for its `input` upscaler, from the game
@@ -1516,9 +1541,11 @@ impl Restoration {
 /// # Errors
 /// Returns an error if the game is running, nothing is installed, the record
 /// is not this game's folder's, or a file cannot be restored.
-pub fn restore(target: &Target) -> anyhow::Result<Restoration> {
+pub fn restore(target: &Target, changed: Changed) -> anyhow::Result<Restoration> {
     let state = state_dir();
-    let done = locked(&state, target, || restore_in(&state, &is_running, target));
+    let done = locked(&state, target, || {
+        restore_in(&state, &is_running, target, changed)
+    });
     tidy_cache(&state, &optiscaler::cache_dir());
     if done.is_ok()
         && crate::game_settings::load(&target.process).is_ok_and(|s| s.steam_wine_fsr_off)
@@ -1564,7 +1591,12 @@ fn tidy_cache(state: &Path, cache: &Path) {
     }
 }
 
-fn restore_in(state: &Path, running: Running<'_>, target: &Target) -> anyhow::Result<Restoration> {
+fn restore_in(
+    state: &Path,
+    running: Running<'_>,
+    target: &Target,
+    changed: Changed,
+) -> anyhow::Result<Restoration> {
     ensure_closed(running, target)?;
     let mut m = installed_manifest(state, target)?;
     let mut done = Restoration::default();
@@ -1585,7 +1617,7 @@ fn restore_in(state: &Path, running: Running<'_>, target: &Target) -> anyhow::Re
             }
         }
     }
-    done.files = transaction::rollback(state, &m)?;
+    done.files = transaction::rollback(state, &m, changed)?;
     Ok(done)
 }
 
@@ -1630,7 +1662,7 @@ pub fn installed_with_anti_cheat() -> Vec<(String, String)> {
 /// record.
 #[must_use]
 pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
-    restore_all_in(&state_dir(), &restore)
+    restore_all_in(&state_dir(), &|target| restore(target, Changed::Leave))
 }
 
 /// The manifest of `key`, read again after any change under way when there is
@@ -1731,7 +1763,7 @@ fn remove_in(
     running: Running<'_>,
     target: &Target,
 ) -> anyhow::Result<Vec<transaction::FileOutcome>> {
-    Ok(nothing_left(restore_in(state, running, target)?)?.files)
+    Ok(nothing_left(restore_in(state, running, target, Changed::Leave)?)?.files)
 }
 
 /// `done`, or an error when a file or the game's own settings are still to put
@@ -1752,13 +1784,15 @@ fn nothing_left(done: Restoration) -> anyhow::Result<Restoration> {
     };
     let copies = done.files.iter().filter_map(|o| match o {
         transaction::FileOutcome::EditedCopyKept(_, copy)
+        | transaction::FileOutcome::ChangedCopyKept(_, copy)
         | transaction::FileOutcome::OriginalKept(_, copy) => Some(copy.as_path()),
         _ => None,
     });
     Err(transaction::with_copies(why, copies).into())
 }
 
-/// Put back files that are missing (a game update, a file check by Steam),
+/// Put back files that are missing (a game update, a file check by Steam), and
+/// with [`Changed::Replace`] those another program changed,
 /// from the cache and the configured copy kept while installed — not in a
 /// game that shows anti-cheat now, or that the game list blocks: there,
 /// Restore is what is left to do.
@@ -1766,11 +1800,19 @@ fn nothing_left(done: Restoration) -> anyhow::Result<Restoration> {
 /// # Errors
 /// Returns an error if nothing is installed, the game is running or may not
 /// be injected into now, or a file cannot be restored.
-pub fn repair(target: &Target) -> anyhow::Result<Vec<PathBuf>> {
-    change(target, |env| repair_in(env, target))
+pub fn repair(target: &Target, changed: Changed) -> anyhow::Result<Repaired> {
+    change(target, |env| repair_in(env, target, changed))
 }
 
-fn repair_in(env: &Env, target: &Target) -> anyhow::Result<Vec<PathBuf>> {
+/// The binaries installed in `target` that are not the ones placed there any
+/// more: what a Restore or a Repair asks about before it replaces them.
+#[must_use]
+pub fn changed_files(target: &Target) -> Vec<PathBuf> {
+    let state = state_dir();
+    installed_manifest(&state, target).map_or_else(|_| Vec::new(), |m| transaction::replaceable(&m))
+}
+
+fn repair_in(env: &Env, target: &Target, changed: Changed) -> anyhow::Result<Repaired> {
     let (state, cache) = (env.state, env.cache);
     ensure_closed(env.running, target)?;
     let m = installed_manifest(state, target)?;
@@ -1818,7 +1860,7 @@ fn repair_in(env: &Env, target: &Target) -> anyhow::Result<Vec<PathBuf>> {
             }
         })
         .collect();
-    transaction::repair_missing(&m, &payload)
+    transaction::repair_files(state, &m, &payload, changed)
 }
 
 #[cfg(test)]
@@ -2214,7 +2256,7 @@ mod tests {
             let install = install_in(env, &self.game, &plan, &version, &[]).map(drop);
             let reinstall = reinstall_in(env, &self.game, &plan, &version).map(drop);
             let update = update_in(env, &self.game, &plan, &v2).map(drop);
-            let repair = repair_in(env, &self.game).map(drop);
+            let repair = repair_in(env, &self.game, Changed::Leave).map(drop);
             vec![
                 ("install", install),
                 ("reinstall", reinstall),
@@ -2247,7 +2289,10 @@ mod tests {
             ..s.env()
         };
         let mut done = s.placing(&env);
-        done.push(("restore", restore_in(&s.state, &running, &s.game).map(drop)));
+        done.push((
+            "restore",
+            restore_in(&s.state, &running, &s.game, Changed::Leave).map(drop),
+        ));
         done.push((
             "the game's setting",
             switch_game_setting_on_again_in(&s.state, &running, &s.game).map(drop),
@@ -2258,7 +2303,7 @@ mod tests {
         }
         assert_eq!(s.files(), before);
         // Nothing installed yet: the same.
-        restore_in(&s.state, &closed, &s.game).unwrap();
+        restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         let before = s.files();
         let plan = optiscaler_plan();
         assert!(install_in(&env, &s.game, &plan, &pinned(), &[]).is_err());
@@ -2281,11 +2326,11 @@ mod tests {
         let plan = optiscaler_plan();
         assert!(update_in(&env, &s.game, &plan, &v2).is_err());
         asked.set(false);
-        assert!(repair_in(&env, &s.game).is_err());
+        assert!(repair_in(&env, &s.game, Changed::Leave).is_err());
         asked.set(false);
         assert!(reinstall_in(&env, &s.game, &plan, &pinned()).is_err());
         assert_eq!(s.files(), before);
-        restore_in(&s.state, &closed, &s.game).unwrap();
+        restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         let before = s.files();
         asked.set(false);
         assert!(install_in(&env, &s.game, &plan, &pinned(), &[]).is_err());
@@ -2317,13 +2362,13 @@ mod tests {
         refused(&s, "cannot be read");
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
         // None of it left: the game was only ever refused for those.
-        repair_in(&s.env(), &s.game).unwrap();
+        repair_in(&s.env(), &s.game, Changed::Leave).unwrap();
     }
 
     #[test]
     fn a_folder_too_large_to_read_whole_gets_nothing() {
         let s = installed_game();
-        restore_in(&s.state, &closed, &s.game).unwrap();
+        restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         for n in 0..=scan::MAX_ENTRIES {
             std::fs::File::create(s.game.install_root.join(format!("{n}.pak"))).unwrap();
         }
@@ -2388,7 +2433,7 @@ mod tests {
         // the game's own.
         assert!(s.install(&moved).is_err());
         std::fs::remove_file(moved.install_root.join("OptiScaler.ini")).unwrap();
-        repair_in(&s.env(), &moved).unwrap();
+        repair_in(&s.env(), &moved, Changed::Leave).unwrap();
         // Followed and saved so, it is still found, by restore_all too.
         let m = manifest::Manifest::load(&s.state, &game.key())
             .unwrap()
@@ -2396,7 +2441,10 @@ mod tests {
         assert!(m.is_for(&moved.install_root));
         assert_eq!(record_key(&s.state, &moved), game.key());
         reinstall_in(&s.env(), &moved, &optiscaler_plan(), &pinned()).unwrap();
-        let done = locked(&s.state, &moved, || restore_in(&s.state, &closed, &moved)).unwrap();
+        let done = locked(&s.state, &moved, || {
+            restore_in(&s.state, &closed, &moved, Changed::Leave)
+        })
+        .unwrap();
         assert!(done.settings_error.is_none());
         assert_eq!(
             std::fs::read(moved.install_root.join("dxgi.dll")).unwrap(),
@@ -2555,7 +2603,9 @@ mod tests {
         }];
         m.save(&s.state).unwrap();
 
-        let results = restore_all_in(&s.state, &|t| restore_in(&s.state, &closed, t));
+        let results = restore_all_in(&s.state, &|t| {
+            restore_in(&s.state, &closed, t, Changed::Leave)
+        });
         let mut got: Vec<(&str, bool)> = results
             .iter()
             .map(|(name, r)| (name.as_str(), r.is_ok()))
@@ -2600,7 +2650,7 @@ mod tests {
             if *t == s.game {
                 s.install(&other).unwrap();
             }
-            restore_in(&s.state, &closed, t)
+            restore_in(&s.state, &closed, t, Changed::Leave)
         });
         assert_eq!(results.len(), 2);
         assert!(!other.install_root.join("dxgi.dll").exists());
@@ -2676,7 +2726,7 @@ mod tests {
         });
         // The second waits, finds the first's install and is refused.
         assert_eq!(done.iter().filter(|ok| **ok).count(), 1, "{done:?}");
-        restore_in(&state, &closed, &game).unwrap();
+        restore_in(&state, &closed, &game, Changed::Leave).unwrap();
         assert_eq!(
             std::fs::read(game.install_root.join("dxgi.dll")).unwrap(),
             b"the game's own"
@@ -2696,7 +2746,7 @@ mod tests {
             ..s.game.clone()
         };
         std::fs::rename(&s.game.install_root, &moved.install_root).unwrap();
-        let done = restore_in(&s.state, &closed, &moved).unwrap();
+        let done = restore_in(&s.state, &closed, &moved, Changed::Leave).unwrap();
         assert!(
             done.files
                 .iter()
@@ -2722,12 +2772,12 @@ mod tests {
         };
         std::fs::create_dir_all(&other.install_root).unwrap();
         std::fs::write(other.install_root.join("dxgi.dll"), b"the copy's own").unwrap();
-        let err = restore_in(&s.state, &closed, &other).unwrap_err();
+        let err = restore_in(&s.state, &closed, &other, Changed::Leave).unwrap_err();
         assert!(
             format!("{err:#}").contains("not this game's folder"),
             "{err:#}"
         );
-        assert!(repair_in(&s.env(), &other).is_err());
+        assert!(repair_in(&s.env(), &other, Changed::Leave).is_err());
         assert!(s.game.install_root.join("dxgi.dll").is_file());
         assert_eq!(
             std::fs::read(other.install_root.join("dxgi.dll")).unwrap(),
@@ -2753,7 +2803,7 @@ mod tests {
             original: Some(0),
         }];
         m.save(&s.state).unwrap();
-        let done = restore_in(&s.state, &closed, &s.game).unwrap();
+        let done = restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         assert_eq!(done.settings, [ingame::Restored::Gone("XESS".into())]);
         assert!(done.settings_error.is_none());
         assert!(!s.game.install_root.join("dxgi.dll").exists());
@@ -2777,7 +2827,7 @@ mod tests {
             original: Some(0),
         }];
         m.save(&s.state).unwrap();
-        let done = restore_in(&s.state, &closed, &s.game).unwrap();
+        let done = restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         assert!(done.settings_error.is_some());
         assert!(
             !s.game.install_root.join("dxgi.dll").exists(),
@@ -2802,7 +2852,7 @@ mod tests {
             "WINE REGISTRY Version 2\n\n[Software\\\\Game] 1\n\"XESS\"=dword:00000003\n",
         )
         .unwrap();
-        let done = restore_in(&s.state, &closed, &s.game).unwrap();
+        let done = restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         assert_eq!(done.settings, [ingame::Restored::PutBack("XESS".into())]);
         assert!(
             std::fs::read_to_string(&reg)
@@ -2818,7 +2868,7 @@ mod tests {
         // A game update deletes the proxy and brings Easy Anti-Cheat.
         std::fs::remove_file(s.game.install_root.join("dxgi.dll")).unwrap();
         std::fs::create_dir(s.game.install_root.join("EasyAntiCheat")).unwrap();
-        let err = repair_in(&s.env(), &s.game).unwrap_err();
+        let err = repair_in(&s.env(), &s.game, Changed::Leave).unwrap_err();
         assert!(format!("{err:#}").contains("Easy Anti-Cheat"), "{err:#}");
         assert!(!s.game.install_root.join("dxgi.dll").exists());
         // Listed as blocked: the same.
@@ -2830,11 +2880,11 @@ mod tests {
             db: &blocked,
             ..s.env()
         };
-        assert!(repair_in(&env, &s.game).is_err());
+        assert!(repair_in(&env, &s.game, Changed::Leave).is_err());
         assert!(!s.game.install_root.join("dxgi.dll").exists());
         // Without either, Repair does its job.
         assert_eq!(
-            repair_in(&s.env(), &s.game).unwrap(),
+            repair_in(&s.env(), &s.game, Changed::Leave).unwrap().placed,
             [PathBuf::from("dxgi.dll")]
         );
     }
@@ -2875,6 +2925,20 @@ mod tests {
         );
         // The staged copy is what was installed: nothing is pending.
         assert!(!pending_in(&s.state, &s.game.key(), &m, &plan));
+        // Apply changes keeps the version to go back to.
+        let policy = config::VersionPolicy::Pinned("2.0.0".into());
+        let again = reinstall_in(&s.env(), &s.game, &plan, &policy).unwrap();
+        assert_eq!(again.manifest.previous, m.previous);
+    }
+
+    #[test]
+    fn a_restore_leaves_no_staging_folder_behind() {
+        let s = installed_game();
+        let folder = s.state.join(s.game.key());
+        std::fs::create_dir(folder.join("staging-1-2")).unwrap();
+        restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
+        assert!(!folder.join("staging").exists());
+        assert!(!folder.join("staging-1-2").exists());
     }
 
     #[test]

@@ -660,6 +660,14 @@ msgstr "有游戏在 Turbo 下运行，但电源配置为 %s"
 msgid "A game that crashes is said, with what was in it, and what Big Game Mode added can be left out of that one game."
 msgstr "游戏崩溃时会告知，并列出其中加载的内容，Big Game Mode 添加的内容可以仅在该游戏中去掉。"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept."
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "A game update or another program changed these files since they were installed: %s. Putting Big Game Mode's back keeps a copy of what is there now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
 msgid "A game without a profile of its own gets exactly these settings: this page is the Global profile, used by every game marked “Without a profile”. A game's profile replaces only what it sets; everything else still follows this page."
 msgstr "没有自己配置文件的游戏会完全使用这些设置：此页面就是全局配置文件，所有标记为“无配置文件”的游戏都使用它。游戏的配置文件只替换它设置的项目；其余一切仍遵循此页面。"
@@ -1285,9 +1293,9 @@ msgstr "基于著名的 CAKE 网络算法，针对 CPU 进行了改编。它专�
 msgid "Basic is one line across the top, like the Steam Deck's level 2: frame rate, frame times, CPU and GPU load and power, memory and video memory. Full is a column, like its level 3: the GPU and the CPU each with load, temperature, clock and power, then memory, frame rate and frame times. Battery appears only on a laptop. A per-game MangoHud file (wine-<game>.conf) takes precedence, and a Flatpak launcher reads its own copy."
 msgstr "“基本”是顶部的一行，类似 Steam Deck 的 2 级：帧率、帧时间、CPU 和 GPU 负载与功耗、内存和显存。“完整”是一列，类似其 3 级：GPU 和 CPU 各自的负载、温度、频率和功耗，然后是内存、帧率和帧时间。电池信息仅在笔记本上显示。每个游戏的 MangoHud 文件（wine-<game>.conf）优先，Flatpak 启动器会读取它自己的副本。"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1009
-msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
-msgstr "在“应用”做出任何更改之前，它将替换的每个文件都会被备份，每个副本都会按其 SHA-256 进行校验。清单会记录放置的每个文件，每个文件写入后都会再次校验；任何失败的内容都会立即回滚。OptiScaler 的下载会与其发布版本公布的 SHA-256 进行比对。“恢复游戏图形”只移除仍与放置时完全一致的文件，并将所有备份放回原处；之后被其他程序更改过的文件会保持不动。游戏运行期间不会做任何更改。"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is replaced only if you say so. Nothing changes while the game runs."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Before Big Game Mode"
@@ -1538,6 +1546,10 @@ msgstr "只更改此游戏需要的内容。保留为“通用配置”的选项
 msgid "Change them to: %s"
 msgstr "将其改为：%s"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Changed or missing since they were installed; Repair can put them back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:564
 msgid "Changed, then read back from the system to confirm it took."
 msgstr "已更改，并从系统读回以确认生效。"
@@ -1613,6 +1625,10 @@ msgstr "选择要保留的一项；另一项将被关闭。"
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:195
 msgid "Choose the upscaler and frame generation yourself."
 msgstr "自行选择超分辨率工具和帧生成。"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Choose the upscaler named in the steps in the game's graphics menu"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
@@ -1831,6 +1847,10 @@ msgstr "控制者"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:189
 msgid "Copied"
 msgstr "已复制"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Copies were kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:859
 msgid "Copy"
@@ -2567,13 +2587,17 @@ msgstr "Feral GameMode 与 falcond 的作用相同。同时运行两者会导致
 msgid "File"
 msgstr "文件"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:131
-msgid "Files changed since they were installed — Repair can put missing ones back"
-msgstr "自安装以来已更改的文件 — “修复”可以放回缺失的文件"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files put back"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:152
 msgid "Files put back; the game's own setting is still to be put back — press Restore again"
 msgstr "文件已放回；游戏自身的设置仍有待恢复 — 请再次点击“恢复”"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Files that were placed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1017
 msgid "Files that will change"
@@ -3650,6 +3674,10 @@ msgstr "首席开发者"
 msgid "Learn about Schedulers"
 msgstr "了解调度器"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Leave As They Are"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:199
 msgid "Leave the game's graphics as they are."
 msgstr "保持游戏图形设置不变。"
@@ -3662,6 +3690,10 @@ msgstr "在此游戏中去掉它们"
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:152
 msgid "Leaving them out of the game's launch settings…"
 msgstr "正在从游戏的启动设置中去掉它们…"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Left as another program made them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:336
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:165
@@ -3936,10 +3968,6 @@ msgstr "缺少运行时依赖"
 #: bigame-engine/bigame-ui/src/widgets/status.rs:24
 msgid "Missing dependency"
 msgstr "缺少依赖"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2891
-msgid "Missing files put back"
-msgstr "已放回缺失的文件"
 
 #: bigame-engine/bigame-ui/src/app.rs:632
 msgid "Missing packages"
@@ -5445,6 +5473,10 @@ msgstr "ProtonDB 的评级来自玩家报告，并非保证：游戏更新可能
 msgid "ProtonDB, Are We Anti-Cheat Yet? and Steam"
 msgstr "ProtonDB、Are We Anti-Cheat Yet? 和 Steam"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Put Back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/report.rs:34
 msgid "Put back"
 msgstr "已还原"
@@ -5686,9 +5718,9 @@ msgstr "重新打开 %s"
 msgid "Repair"
 msgstr "修复"
 
-#: bigame-engine/bigame-core/src/graphics/diagnose.rs:254
-msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
-msgstr "“修复”会放回缺失的文件；被更改的程序文件归更改它的程序所有"
+#: bigame-core/src/graphics/diagnose.rs
+msgid "Repair puts missing files back, and asks before it replaces one another program changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
@@ -5696,6 +5728,10 @@ msgstr "“修复”目前不会向此游戏放回任何内容；“恢复游戏
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Replace it"
+msgstr ""
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Replace the changed files too?"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
@@ -5787,9 +5823,9 @@ msgstr "恢复游戏图形"
 msgid "Restore to apply"
 msgstr "需先恢复"
 
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2365
-msgid "Restored; files another program changed since were left alone"
-msgstr "已恢复；此后被其他程序更改过的文件保持不变"
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Restored; still in the game, as another program changed them"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2910
 msgid "Restoring the game's own files…"
@@ -6407,6 +6443,10 @@ msgstr "第 %n 步，共 %t 步"
 msgid "Step by step"
 msgstr "循序渐进"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Still changing the game's files…"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/turbo.rs:1237
 #: bigame-engine/bigame-ui/src/standing.rs:230
 msgid "Still to be restored: %s"
@@ -6483,6 +6523,10 @@ msgstr "系统设置 → 显示和监视器 → 您的主屏幕 → 自适应同
 #: bigame-engine/bigame-ui/src/views/settings.rs:72
 msgid "System follows the desktop's light or dark setting"
 msgstr "“系统”会跟随桌面的浅色或深色设置"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "Take Out"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/settings.rs:119
 #: bigame-engine/bigame-ui/src/views/settings.rs:159
@@ -7643,6 +7687,10 @@ msgstr "游戏运行时应用到系统的内容，以及每项是如何验证的
 msgid "What is in the game's folder now, placed by Big Game Mode."
 msgstr "游戏文件夹中当前由 Big Game Mode 放置的内容。"
 
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "What is installed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1551
 msgid "What is left on “General configuration” follows Tuning → Display."
 msgstr "保留为“通用配置”的项目遵循“调优 → 显示”。"
@@ -8087,6 +8135,10 @@ msgstr "64 位游戏；而此游戏是 32 位的"
 #: bigame-engine/bigame-core/src/graphics/backend.rs:252
 msgid "a Windows game under Proton or Wine; this is a native Linux game"
 msgstr "在 Proton 或 Wine 下运行的 Windows 游戏；而此游戏是原生 Linux 游戏"
+
+#: bigame-ui/src/views/ai_graphics.rs
+msgid "a copy of the changed file was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/benchmark/measure.rs:295
 msgid "a measurement needs a game to start, at least 5 seconds of it, and at least 3 runs with Turbo off and with Turbo on"
