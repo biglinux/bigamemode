@@ -1350,6 +1350,10 @@ msgstr "A Big Game Mode ehhez a játékhoz és ehhez a videokártyához választ
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "A Big Game Mode a lehető legkevesebb komponenst választja, amely a legjobb eredményt adja ehhez a játékhoz ezen a GPU-n. Ha a játék saját felskálázója már a legjobb, semmi sem kerül telepítésre. Az OptiScaler ott kerül használatra, ahol olyasmit ad hozzá, ami a játékból hiányzik — FSR 4 RDNA 4-es videokártyákon —, vagy ahol a Big Game Mode játéklistája szerint gyorsabb az adott játékhoz, a tesztgépein mérve. A DLSS csak NVIDIA RTX kártyákon érhető el. A képkocka-generálás soha nem kapcsol be magától: a megjelenített képkocka-sebességet növeli, nem a rendereltet, és késleltetést ad hozzá. A csalásgátlóval rendelkező játékokba semmi sem kerül injektálásra."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:175
 msgid "Big Game Mode set %s; the previous settings are kept"
 msgstr "A Big Game Mode beállította ezt: %s; az előző beállítások meg vannak őrizve"
@@ -6379,6 +6383,10 @@ msgstr "A Big Game Mode segédprogram nem fut"
 msgid "The CPU scheduler (the traffic controller of the processor) decides which programs run on which CPU cores and for how long. The default Linux scheduler divides time fairly among all apps. However, for Gaming, we don't want fairness—we want absolute priority for the game! With sched-ext (SCX), we can dynamically swap the default scheduler for a specialized one without rebooting."
 msgstr "A CPU-ütemező (a processzor forgalomirányítója) dönti el, mely programok melyik CPU-magokon és mennyi ideig futnak. A Linux alapértelmezett ütemezője igazságosan osztja el az időt az alkalmazások között. Játék közben azonban nem igazságosságot akarunk — hanem abszolút elsőbbséget a játéknak! A sched-ext (SCX) segítségével az alapértelmezett ütemező menet közben, újraindítás nélkül lecserélhető egy erre szakosodottra."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "Annak a hálózati kapcsolatnak a DNS-kiszolgálói, amely a forgalmadat viszi, ahogy a NetworkManager nyilvántartja őket. Egy mért feloldónál a „Használat” azt teszi az elsővé, és a routered által kiosztott kiszolgálók többé nem használatosak. Az első módosítás előtt a kapcsolat DNS-beállításai a ~/.local/state/bigame-mode/network helyre mentődnek; az „Előző visszaállítása” visszateszi őket, és törli a másolatot. A gyorsabb lekérdezés nem csökkenti egy játék késleltetését, miután az már csatlakozott."
@@ -7135,6 +7143,10 @@ msgstr "Itt nem érhető el — opcionális, nincs semmi baj"
 #: bigame-engine/bigame-core/src/optimization.rs:85
 msgid "Unchanged"
 msgstr "Változatlan"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Undo the DNS change made since?"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/game_crash.rs:384
 msgid "Unity wrote a crash report"

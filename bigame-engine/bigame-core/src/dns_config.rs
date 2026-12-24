@@ -8,8 +8,9 @@
 //!
 //! * **Backup first.** Before the first change to a connection its DNS
 //!   settings are saved to `$XDG_STATE_HOME/bigame-mode/network/<uuid>.json`.
-//!   A second change keeps that backup — the settings from before
-//!   Big Game Mode — so restoring always goes back to where the user started.
+//!   A second change keeps that backup, so restoring goes back to where the
+//!   user started, except for what they set by hand in between: that is what
+//!   the backup then holds.
 //! * **Only what changes.** Just the properties of the chosen server's address
 //!   family are written (`ipv4.*` for an IPv4 server, `ipv6.*` for IPv6):
 //!   `dns` with the server first and any addresses set by hand after it, and
@@ -23,6 +24,7 @@
 //! `nmcli` is run with an argument vector and `LC_ALL=C`, never through a
 //! shell, and its terse output is parsed — never its translated text.
 
+use std::io::Write as _;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -72,6 +74,74 @@ pub struct Backup {
     pub applied: String,
     /// The settings to restore.
     pub previous: DnsSettings,
+    /// What Big Game Mode set the connection to since. Empty in a backup of
+    /// version 3.1.0 or older.
+    #[serde(default)]
+    pub written: Vec<DnsSettings>,
+}
+
+impl Backup {
+    fn new(connection: &Connection, current: &DnsSettings) -> Self {
+        Self {
+            uuid: connection.uuid.clone(),
+            name: connection.name.clone(),
+            taken_at: crate::unix_now(),
+            applied: String::new(),
+            previous: current.clone(),
+            written: Vec::new(),
+        }
+    }
+
+    /// Whether someone else changed the connection's DNS since Big Game Mode
+    /// did, given what it is set to now.
+    #[must_use]
+    pub fn changed_since(&self, current: &DnsSettings) -> bool {
+        self.changed_families(current) != (false, false)
+    }
+
+    /// The same for IPv4 and for IPv6, each of which an apply changes alone.
+    fn changed_families(&self, current: &DnsSettings) -> (bool, bool) {
+        let derived = self
+            .written
+            .is_empty()
+            .then(|| self.applied.parse().ok())
+            .flatten()
+            .map(|server| with_primary(&self.previous, current, server));
+        let is_ours = |same: fn(&DnsSettings, &DnsSettings) -> bool| {
+            std::iter::once(&self.previous)
+                .chain(&self.written)
+                .chain(&derived)
+                .any(|ours| same(ours, current))
+        };
+        (!is_ours(same_ipv4), !is_ours(same_ipv6))
+    }
+
+    /// Take what was set by hand since as what to restore.
+    fn adopt(&mut self, current: &DnsSettings) {
+        let (ipv4, ipv6) = self.changed_families(current);
+        if ipv4 {
+            self.previous.ipv4_dns.clone_from(&current.ipv4_dns);
+            self.previous.ipv4_ignore_auto_dns = current.ipv4_ignore_auto_dns;
+        }
+        if ipv6 {
+            self.previous.ipv6_dns.clone_from(&current.ipv6_dns);
+            self.previous.ipv6_ignore_auto_dns = current.ipv6_ignore_auto_dns;
+        }
+    }
+
+    fn note_written(&mut self, settings: &DnsSettings) {
+        if !self.written.contains(settings) {
+            self.written.push(settings.clone());
+        }
+    }
+}
+
+fn same_ipv4(a: &DnsSettings, b: &DnsSettings) -> bool {
+    a.ipv4_dns == b.ipv4_dns && a.ipv4_ignore_auto_dns == b.ipv4_ignore_auto_dns
+}
+
+fn same_ipv6(a: &DnsSettings, b: &DnsSettings) -> bool {
+    a.ipv6_dns == b.ipv6_dns && a.ipv6_ignore_auto_dns == b.ipv6_ignore_auto_dns
 }
 
 /// Whether the computer's DNS can be changed here, and on which connection.
@@ -384,14 +454,26 @@ pub fn load_backup(uuid: &str) -> Result<Option<Backup>> {
     load_backup_in(&backup_dir(), uuid)
 }
 
-/// Write a backup whole or not at all: a temporary file, then a rename.
+/// Write a backup whole or not at all, and onto the disk: once the connection
+/// is changed, it is the only copy of what was there.
 fn save_backup_in(dir: &Path, backup: &Backup) -> Result<()> {
     let path = backup_file(dir, &backup.uuid)?;
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     let tmp = dir.join(format!(".{}.tmp", backup.uuid));
-    std::fs::write(&tmp, serde_json::to_vec_pretty(backup)?)
+    let json = serde_json::to_vec_pretty(backup)?;
+    std::fs::File::create(&tmp)
+        .and_then(|mut file| {
+            file.write_all(&json)?;
+            file.sync_all()
+        })
         .and_then(|()| std::fs::rename(&tmp, &path))
+        .and_then(|()| std::fs::File::open(dir)?.sync_all())
         .with_context(|| format!("write {}", path.display()))
+}
+
+fn remove_backup_in(dir: &Path, uuid: &str) -> Result<()> {
+    let path = backup_file(dir, uuid)?;
+    std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))
 }
 
 fn read_settings(nm: &dyn Nmcli, uuid: &str) -> Result<DnsSettings> {
@@ -466,29 +548,33 @@ fn apply_in(
 ) -> Result<Outcome> {
     anyhow::ensure!(valid_uuid(&connection.uuid), "not a connection UUID");
     let current = read_settings(nm, &connection.uuid)?;
-    // The backup is of the settings before Big Game Mode, taken once: a
-    // backup already there is kept, with only the server applied updated.
-    let backup = Backup {
-        applied: server.to_string(),
-        ..load_backup_in(dir, &connection.uuid)?.unwrap_or_else(|| Backup {
-            uuid: connection.uuid.clone(),
-            name: connection.name.clone(),
-            taken_at: crate::unix_now(),
-            applied: String::new(),
-            previous: current.clone(),
-        })
-    };
+    let earlier = load_backup_in(dir, &connection.uuid)?;
+    let mut backup = earlier
+        .clone()
+        .unwrap_or_else(|| Backup::new(connection, &current));
+    backup.adopt(&current);
+    backup.applied = server.to_string();
+    let wanted = with_primary(&backup.previous, &current, server);
+    backup.note_written(&wanted);
     save_backup_in(dir, &backup).map_err(|e| {
         UserError::plain(N_(
             "Could not save a backup of the current settings, so nothing was changed",
         ))
         .caused_by(e)
     })?;
-    let wanted = with_primary(&backup.previous, &current, server);
     let args = modify_args(&connection.uuid, &current, &wanted);
     if !args.is_empty() {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         nm.run(&args).map_err(|e| {
+            if read_settings(nm, &connection.uuid).is_ok_and(|now| now == current) {
+                let undone = match &earlier {
+                    Some(earlier) => save_backup_in(dir, earlier),
+                    None => remove_backup_in(dir, &connection.uuid),
+                };
+                if let Err(e) = undone {
+                    tracing::warn!("the DNS backup names a change that was refused: {e:#}");
+                }
+            }
             UserError::plain(N_("NetworkManager did not accept the change")).caused_by(e)
         })?;
     }
@@ -500,6 +586,8 @@ fn apply_in(
     })?;
     let saved = read_settings(nm, &connection.uuid)?;
     if saved != wanted {
+        backup.note_written(&saved);
+        save_backup_in(dir, &backup)?;
         anyhow::bail!(UserError::plain(N_(
             "NetworkManager reads back different settings than the ones written"
         )));
@@ -544,8 +632,7 @@ fn restore_in(
             "NetworkManager reads back different settings than the ones restored"
         )));
     }
-    let path = backup_file(dir, &connection.uuid)?;
-    std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
+    remove_backup_in(dir, &connection.uuid)?;
     let (device_dns, _) = settle_device(nm, &connection.device, None, wait);
     Ok(Some(Outcome {
         connection: connection.clone(),
@@ -675,7 +762,8 @@ fn resolvectl_dns(device: &str) -> Option<Vec<String>> {
 }
 
 /// Make `server` the first DNS server of `connection`, keeping a backup of
-/// its settings from before Big Game Mode, and read everything back.
+/// its settings from before Big Game Mode, or as the user set them since, and
+/// read everything back.
 ///
 /// # Errors
 /// Returns an error if the backup cannot be written (nothing is changed
@@ -744,6 +832,8 @@ mod tests {
         auto: Vec<String>,
         calls: RefCell<Vec<Vec<String>>>,
         refuse_modify: bool,
+        /// `modify` succeeds and changes nothing.
+        deaf: bool,
     }
 
     impl FakeNm {
@@ -754,6 +844,7 @@ mod tests {
                 auto: vec!["192.168.0.1".into()],
                 calls: RefCell::new(Vec::new()),
                 refuse_modify: false,
+                deaf: false,
             };
             fake.reapply();
             fake
@@ -798,6 +889,9 @@ mod tests {
                 }
                 ["connection", "modify", "uuid", u, props @ ..] if *u == UUID => {
                     anyhow::ensure!(!self.refuse_modify, "Error: not authorized");
+                    if self.deaf {
+                        return Ok(String::new());
+                    }
                     let mut s = self.saved.borrow_mut();
                     for pair in props.chunks(2) {
                         match pair {
@@ -958,6 +1052,7 @@ mod tests {
             taken_at: 1_790_000_000,
             applied: "8.8.8.8".into(),
             previous: manual(&["1.1.1.1", "1.0.0.1"]),
+            written: vec![manual(&["8.8.8.8", "1.1.1.1", "1.0.0.1"])],
         };
         let json = serde_json::to_string_pretty(&backup).unwrap();
         assert!(json.contains("\"ipv4_ignore_auto_dns\": false"));
@@ -1006,26 +1101,80 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn server(address: &str) -> IpAddr {
+        address.parse().unwrap()
+    }
+
     #[test]
-    fn the_backup_is_written_before_any_change() {
-        let dir = crate::tests::tempdir("dns_order");
-        let mut nm = FakeNm::new(DnsSettings::default());
+    fn a_refused_change_leaves_no_backup_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let mut nm = FakeNm::new(manual(&["1.1.1.1"]));
         nm.refuse_modify = true;
-        let err = apply_in(
-            &nm,
-            &dir,
-            &wired(),
-            "8.8.8.8".parse().unwrap(),
-            Duration::ZERO,
-        )
-        .unwrap_err();
+        let err = apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).unwrap_err();
         assert!(err.downcast_ref::<UserError>().is_some());
-        // Refused: the saved settings are untouched and the backup is there,
-        // so a restore is harmless.
-        assert_eq!(*nm.saved.borrow(), DnsSettings::default());
-        assert!(load_backup_in(&dir, UUID).unwrap().is_some());
         assert_eq!(nm.modifies().len(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(load_backup_in(dir, UUID).unwrap(), None);
+
+        // One from an earlier change stays as it was.
+        nm.refuse_modify = false;
+        apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).unwrap();
+        let earlier = load_backup_in(dir, UUID).unwrap();
+        nm.refuse_modify = true;
+        assert!(apply_in(&nm, dir, &wired(), server("9.9.9.9"), Duration::ZERO).is_err());
+        assert_eq!(load_backup_in(dir, UUID).unwrap(), earlier);
+    }
+
+    #[test]
+    fn what_was_set_by_hand_since_is_what_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let nm = FakeNm::new(manual(&["1.1.1.1"]));
+        apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).unwrap();
+        apply_in(&nm, dir, &wired(), server("2620:fe::fe"), Duration::ZERO).unwrap();
+        let backup = load_backup_in(dir, UUID).unwrap().unwrap();
+        assert!(!backup.changed_since(&nm.saved.borrow()));
+
+        let by_hand = manual(&["4.4.4.4"]);
+        nm.saved.borrow_mut().ipv4_dns.clone_from(&by_hand.ipv4_dns);
+        nm.saved.borrow_mut().ipv4_ignore_auto_dns = false;
+        assert!(backup.changed_since(&nm.saved.borrow()));
+
+        apply_in(&nm, dir, &wired(), server("9.9.9.9"), Duration::ZERO).unwrap();
+        assert_eq!(nm.saved.borrow().ipv4_dns, ["9.9.9.9", "4.4.4.4"]);
+        // IPv6 was not touched by hand, so what was there first comes back.
+        restore_in(&nm, dir, &wired(), Duration::ZERO).unwrap();
+        assert_eq!(*nm.saved.borrow(), by_hand);
+    }
+
+    #[test]
+    fn a_backup_of_an_older_version_tells_a_change_by_hand() {
+        let original = manual(&["1.1.1.1"]);
+        let json = format!(
+            r#"{{"uuid":"{UUID}","name":"Wired","taken_at":1,"applied":"8.8.8.8","previous":{}}}"#,
+            serde_json::to_string(&original).unwrap()
+        );
+        let backup: Backup = serde_json::from_str(&json).unwrap();
+        let ours = with_primary(&original, &original, server("8.8.8.8"));
+        assert!(!backup.changed_since(&ours));
+        assert!(!backup.changed_since(&original));
+        assert!(backup.changed_since(&manual(&["4.4.4.4"])));
+    }
+
+    #[test]
+    fn a_change_that_does_not_read_back_keeps_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let original = manual(&["1.1.1.1"]);
+        let mut nm = FakeNm::new(original.clone());
+        nm.deaf = true;
+        assert!(apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).is_err());
+        nm.deaf = false;
+        apply_in(&nm, dir, &wired(), server("8.8.8.8"), Duration::ZERO).unwrap();
+        nm.deaf = true;
+        assert!(restore_in(&nm, dir, &wired(), Duration::ZERO).is_err());
+        let backup = load_backup_in(dir, UUID).unwrap().unwrap();
+        assert_eq!(backup.previous, original);
     }
 
     #[test]

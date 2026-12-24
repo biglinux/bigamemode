@@ -48,6 +48,8 @@ impl ComputerDns {
     /// The row, read in the background once it exists.
     pub fn new() -> Rc<Self> {
         let row = adw::ActionRow::builder()
+            // It names the connection, which is whatever its owner called it.
+            .use_markup(false)
             .title(i18n("This computer's DNS"))
             .subtitle(i18n("Checking…"))
             .build();
@@ -74,7 +76,7 @@ impl ComputerDns {
             let weak = Rc::downgrade(&this);
             this.restore.connect_clicked(move |_| {
                 if let Some(this) = weak.upgrade() {
-                    this.restore();
+                    this.ask_restore();
                 }
             });
         }
@@ -171,10 +173,18 @@ impl ComputerDns {
                 )];
                 match backup {
                     Ok(Some(b)) => {
+                        let changed = settings.as_ref().is_ok_and(|s| b.changed_since(s));
                         lines.push(
-                            i18n("Big Game Mode set %s; the previous settings are kept")
-                                .replace("%s", &b.applied),
+                            if changed {
+                                i18n("Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept")
+                            } else {
+                                i18n("Big Game Mode set %s; the previous settings are kept")
+                            }
+                            .replace("%s", &b.applied),
                         );
+                        if changed {
+                            self.note.borrow_mut().take();
+                        }
                         if let Some(note) = self.note.borrow().as_ref() {
                             lines.push(note.clone());
                         }
@@ -268,11 +278,55 @@ impl ComputerDns {
         });
     }
 
-    fn restore(self: &Rc<Self>) {
+    /// Restore, after a question when that undoes what was set elsewhere since.
+    fn ask_restore(self: &Rc<Self>) {
         let Some(connection) = self.known.borrow().connection.clone() else {
             return;
         };
         self.restore.set_sensitive(false);
+        let this = Rc::clone(self);
+        glib::spawn_future_local(async move {
+            let asked = connection.clone();
+            let changed = gio::spawn_blocking(move || {
+                let backup = dns_config::load_backup(&asked.uuid).ok().flatten()?;
+                let current = dns_config::current(&asked).ok()?;
+                backup.changed_since(&current).then_some(backup)
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some(backup) = changed else {
+                this.restore(connection);
+                return;
+            };
+            let before = servers_text(&backup.previous);
+            let dialog = adw::AlertDialog::builder()
+                .heading(i18n("Undo the DNS change made since?"))
+                .body(Text::fill(
+                    &i18n(
+                        "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s.",
+                    ),
+                    &[connection.name.clone(), before],
+                ))
+                .build();
+            dialog.add_response("cancel", &i18n("Cancel"));
+            dialog.add_response("restore", &i18n("Restore previous"));
+            dialog.set_response_appearance("restore", adw::ResponseAppearance::Destructive);
+            dialog.set_default_response(Some("cancel"));
+            dialog.set_close_response("cancel");
+            let anchor = this.restore.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response == "restore" {
+                    this.restore(connection.clone());
+                } else {
+                    this.refresh();
+                }
+            });
+            dialog.present(Some(&anchor));
+        });
+    }
+
+    fn restore(self: &Rc<Self>, connection: Connection) {
         let this = Rc::clone(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || dns_config::restore(&connection)).await;

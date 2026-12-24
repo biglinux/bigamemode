@@ -1350,6 +1350,10 @@ msgstr "Big Game Mode velger for dette spillet og dette grafikkortet: spillets e
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode velger færrest mulig komponenter som gir best resultat for dette spillet på denne GPU-en. Hvis spillets egen oppskalerer allerede er best, installeres ingenting. OptiScaler brukes der den tilfører noe spillet mangler — FSR 4 på RDNA 4-grafikkort — eller der Big Game Modes spilliste registrerer den som raskere for det spillet, målt på testmaskinene. DLSS tilbys bare på NVIDIA RTX-kort. Bildegenerering slås aldri på av seg selv: den øker den viste bildefrekvensen, ikke den rendrede, og legger til forsinkelse. Spill med antijuks får ingen injeksjon i det hele tatt."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:175
 msgid "Big Game Mode set %s; the previous settings are kept"
 msgstr "Big Game Mode satte %s; de forrige innstillingene er beholdt"
@@ -6379,6 +6383,10 @@ msgstr "Big Game Mode-hjelperen kjører ikke"
 msgid "The CPU scheduler (the traffic controller of the processor) decides which programs run on which CPU cores and for how long. The default Linux scheduler divides time fairly among all apps. However, for Gaming, we don't want fairness—we want absolute priority for the game! With sched-ext (SCX), we can dynamically swap the default scheduler for a specialized one without rebooting."
 msgstr "CPU-planleggeren (prosessorens trafikkdirigent) bestemmer hvilke programmer som kjører på hvilke CPU-kjerner, og hvor lenge. Standardplanleggeren i Linux fordeler tiden rettferdig mellom alle apper. Men når vi spiller, vil vi ikke ha rettferdighet – vi vil ha absolutt prioritet for spillet! Med sched-ext (SCX) kan vi bytte ut standardplanleggeren med en spesialisert en mens systemet kjører, uten omstart."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "DNS-serverne til nettverkstilkoblingen som bærer trafikken din, slik NetworkManager har dem. «Bruk» på en målt resolver gjør den til den første, og serverne ruteren deler ut, brukes ikke lenger. Før den første endringen lagres tilkoblingens DNS-innstillinger i ~/.local/state/bigame-mode/network; «Gjenopprett forrige» setter dem tilbake og fjerner kopien. Et raskere oppslag senker ikke forsinkelsen i et spill når det først har koblet til."
@@ -7135,6 +7143,10 @@ msgstr "Ikke tilgjengelig her — valgfritt, ingenting er galt"
 #: bigame-engine/bigame-core/src/optimization.rs:85
 msgid "Unchanged"
 msgstr "Uendret"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Undo the DNS change made since?"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/game_crash.rs:384
 msgid "Unity wrote a crash report"

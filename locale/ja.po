@@ -1333,6 +1333,10 @@ msgstr "Big Game Modeは、このゲームとこのグラフィックカード�
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Modeは、このGPUでこのゲームに最良の結果をもたらす最小限のコンポーネントを選びます。ゲーム自体のアップスケーラーがすでに最良であれば、何もインストールしません。OptiScalerは、ゲームにないものを追加できる場合（RDNA 4グラフィックカードでのFSR 4など）や、Big Game Modeのゲームリストでそのゲームに対してより高速であると記録されている場合（テストマシンで測定）に使われます。DLSSはNVIDIA RTXカードでのみ提供されます。フレーム生成が自動でオンになることはありません。表示されるフレームレートは上がりますが、レンダリングされるフレームレートは上がらず、遅延が増えるためです。アンチチートのあるゲームには一切注入しません。"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:175
 msgid "Big Game Mode set %s; the previous settings are kept"
 msgstr "Big Game Modeが%sを設定しました。以前の設定は保存されています"
@@ -6361,6 +6365,10 @@ msgstr "Big Game Modeヘルパーが実行されていません"
 msgid "The CPU scheduler (the traffic controller of the processor) decides which programs run on which CPU cores and for how long. The default Linux scheduler divides time fairly among all apps. However, for Gaming, we don't want fairness—we want absolute priority for the game! With sched-ext (SCX), we can dynamically swap the default scheduler for a specialized one without rebooting."
 msgstr "CPUスケジューラー（プロセッサーの「交通整理役」）は、どのプログラムをどのCPUコアでどれだけの時間実行するかを決定します。Linuxのデフォルトスケジューラーは、すべてのアプリに公平に時間を配分します。しかしゲームでは公平さではなく、ゲームを最優先にしたいのです！sched-ext (SCX) を使えば、再起動せずにデフォルトのスケジューラーを専用のものに動的に切り替えられます。"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "通信を運ぶネットワーク接続のDNSサーバー（NetworkManagerの設定）。測定したリゾルバーで「使用」を押すと、それが最初のサーバーになり、ルーターが配布するサーバーは使われなくなります。最初の変更の前に、接続のDNS設定は~/.local/state/bigame-mode/networkに保存されます。「以前の設定に戻す」でそれを元に戻し、コピーを削除します。名前解決が速くなっても、接続済みのゲームのレイテンシーは下がりません。"
@@ -7115,6 +7123,10 @@ msgstr "ここでは利用できません — オプションであり、問題�
 #: bigame-engine/bigame-core/src/optimization.rs:85
 msgid "Unchanged"
 msgstr "未変更"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Undo the DNS change made since?"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/game_crash.rs:384
 msgid "Unity wrote a crash report"
