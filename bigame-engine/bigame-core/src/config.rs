@@ -2,10 +2,12 @@
 //! changing single settings of it through the privileged helper, authorized
 //! by Polkit.
 //!
-//! The file is the administrator's too: a change carries over every line it
-//! does not touch, as the file has it at that moment.
+//! The file is the administrator's too. The helper is sent only the settings
+//! to change and sets them in the file as it is at that moment
+//! ([`rewritten`]), so everything else in it stays.
 
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -17,6 +19,17 @@ use anyhow::{Context, Result};
 /// binary contains `/etc/falcond/config.conf` and no other configuration path,
 /// and a stock `/etc/falcond/` holds exactly that one file.
 pub const CONFIG_PATH: &str = "/etc/falcond/config.conf";
+
+/// The keys of the settings Big Game Mode shows and changes, one for each
+/// field of [`FalcondConfig`].
+pub const KEYS: [&str; 6] = [
+    "enable_performance_mode",
+    "scx_sched",
+    "scx_sched_props",
+    "vcache_mode",
+    "profile_mode",
+    "poll_interval_ms",
+];
 
 /// The settings of falcond's configuration that Big Game Mode shows and
 /// changes.
@@ -52,17 +65,16 @@ impl Default for FalcondConfig {
 impl FalcondConfig {
     /// Every setting, by its key in the file, written as falcond reads it.
     fn settings(&self) -> [(&'static str, String); 6] {
-        [
-            (
-                "enable_performance_mode",
-                self.enable_performance_mode.to_string(),
-            ),
-            ("scx_sched", self.scx_sched.clone()),
-            ("scx_sched_props", self.scx_sched_props.clone()),
-            ("vcache_mode", self.vcache_mode.clone()),
-            ("profile_mode", self.profile_mode.clone()),
-            ("poll_interval_ms", self.poll_interval_ms.to_string()),
-        ]
+        let values = [
+            self.enable_performance_mode.to_string(),
+            self.scx_sched.clone(),
+            self.scx_sched_props.clone(),
+            self.vcache_mode.clone(),
+            self.profile_mode.clone(),
+            self.poll_interval_ms.to_string(),
+        ];
+        let mut values = values.into_iter();
+        KEYS.map(|key| (key, values.next().unwrap_or_default()))
     }
 }
 
@@ -104,35 +116,181 @@ fn text_of(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// The `key = value` of a line; `None` for a comment or a blank line.
-fn setting(line: &str) -> Option<(&str, &str)> {
-    let line = line.trim();
-    if line.starts_with('#') {
-        return None;
-    }
-    let (key, value) = line.split_once('=')?;
-    Some((key.trim(), value.trim()))
+/// One `key = value` of the file: its value as written, and where it is.
+struct Assignment<'a> {
+    key: &'a str,
+    value: &'a str,
+    span: Range<usize>,
 }
 
-fn parse(content: &str) -> FalcondConfig {
-    let mut cfg = FalcondConfig::default();
-    for (key, value) in content.lines().filter_map(setting) {
-        let value = value.trim_matches('"');
+/// Every assignment of `text`, in order. falcond needs no line break between
+/// two, and reads a list spread over lines.
+fn assignments(text: &str) -> Vec<Assignment<'_>> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        if first == '#' {
+            rest = &rest[line_length(rest)..];
+            continue;
+        }
+        let key = &rest[..word_length(rest)];
+        if key.is_empty() {
+            rest = &rest[first.len_utf8()..];
+            continue;
+        }
+        let start = text.len() - rest.len();
+        rest = &rest[key.len()..];
+        let Some(value) = rest.trim_start_matches(BLANK).strip_prefix('=') else {
+            continue;
+        };
+        let value = value.trim_start_matches(BLANK);
+        let (value, after) = value.split_at(value_length(value));
+        rest = after;
+        found.push(Assignment {
+            key,
+            value,
+            span: start..text.len() - rest.len(),
+        });
+    }
+    found
+}
+
+const BLANK: [char; 2] = [' ', '\t'];
+
+fn line_length(text: &str) -> usize {
+    text.find('\n').unwrap_or(text.len())
+}
+
+fn word_length(text: &str) -> usize {
+    text.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .unwrap_or(text.len())
+}
+
+/// How much of `text` is the value it starts with: a quoted string, a list, or
+/// a bare word. One that is not closed ends with its line.
+fn value_length(text: &str) -> usize {
+    let line = line_length(text);
+    if let Some(inner) = text[..line].strip_prefix('"') {
+        return inner.find('"').map_or(line, |end| end + 2);
+    }
+    if !text.starts_with('[') {
+        return text
+            .find(|c: char| c.is_whitespace() || c == '#')
+            .unwrap_or(text.len());
+    }
+    let mut at = 1;
+    while let Some(next) = text[at..].chars().next() {
+        at += match next {
+            ']' => return at + 1,
+            '#' => line_length(&text[at..]),
+            '"' => value_length(&text[at..]),
+            other => other.len_utf8(),
+        };
+    }
+    line
+}
+
+/// Whether falcond takes `value`, as written, for `key`. It stops at a quoted
+/// name or number. A name Big Game Mode does not know may be a newer
+/// falcond's.
+fn falcond_reads(key: &str, value: &str) -> bool {
+    match key {
+        "enable_performance_mode" => matches!(value, "true" | "false"),
+        "poll_interval_ms" => {
+            value.bytes().all(|b| b.is_ascii_digit()) && value.parse::<u32>().is_ok()
+        }
+        _ => !value.is_empty() && word_length(value) == value.len(),
+    }
+}
+
+/// The configuration `content` gives. A value falcond stops at counts without
+/// its quotes, or as falcond's default.
+#[must_use]
+pub fn parse(content: &str) -> FalcondConfig {
+    let defaults = FalcondConfig::default();
+    let mut cfg = defaults.clone();
+    for Assignment { key, value, .. } in assignments(content) {
+        let value = Some(value.trim_matches('"')).filter(|value| falcond_reads(key, value));
+        let name = |default: &str| value.unwrap_or(default).to_owned();
         match key {
-            "enable_performance_mode" => cfg.enable_performance_mode = value == "true",
-            "scx_sched" => value.clone_into(&mut cfg.scx_sched),
-            "scx_sched_props" => value.clone_into(&mut cfg.scx_sched_props),
-            "vcache_mode" => value.clone_into(&mut cfg.vcache_mode),
-            "profile_mode" => value.clone_into(&mut cfg.profile_mode),
-            "poll_interval_ms" => cfg.poll_interval_ms = value.parse().unwrap_or(9000),
+            "enable_performance_mode" => {
+                cfg.enable_performance_mode =
+                    value.map_or(defaults.enable_performance_mode, |value| value == "true");
+            }
+            "scx_sched" => cfg.scx_sched = name(&defaults.scx_sched),
+            "scx_sched_props" => cfg.scx_sched_props = name(&defaults.scx_sched_props),
+            "vcache_mode" => cfg.vcache_mode = name(&defaults.vcache_mode),
+            "profile_mode" => cfg.profile_mode = name(&defaults.profile_mode),
+            "poll_interval_ms" => {
+                cfg.poll_interval_ms = value
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(defaults.poll_interval_ms);
+            }
             _ => {}
         }
     }
     cfg
 }
 
+/// `content` with each setting of `asked` set, and what falcond would stop at
+/// or ignore in the other [`KEYS`] put right: a value it cannot read is
+/// written as [`parse`] reads it, and of a key given twice the last stays,
+/// which is the one falcond uses. Everything else stays as written.
+#[must_use]
+pub fn rewritten(content: &str, asked: &[(&str, &str)]) -> String {
+    let found = assignments(content);
+    let read = parse(content).settings();
+    let mut out = String::with_capacity(content.len());
+    let mut copied = 0;
+    for (i, item) in found.iter().enumerate() {
+        let Some((key, was)) = read.iter().find(|(key, _)| *key == item.key) else {
+            continue;
+        };
+        // What follows the value on its line and is neither a comment nor
+        // another setting belongs to a value written wrong.
+        let next = found.get(i + 1).map_or(content.len(), |n| n.span.start);
+        let tail = &content[item.span.end..next];
+        let tail = &tail[..tail.find(['#', '\n']).unwrap_or(tail.len())];
+        let is_last = !found[i + 1..].iter().any(|later| later.key == *key);
+        let wanted = asked
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| *value);
+        if is_last {
+            if wanted.is_none_or(|value| value == item.value)
+                && falcond_reads(key, item.value)
+                && tail.trim().is_empty()
+            {
+                continue;
+            }
+            out.push_str(&content[copied..item.span.start]);
+            let _ = write!(out, "{key} = {}", wanted.unwrap_or(was));
+            copied = item.span.end + tail.trim_end().len();
+            continue;
+        }
+        out.push_str(&content[copied..item.span.start]);
+        copied = item.span.end + tail.len();
+        let line = out.rfind('\n').map_or(0, |end| end + 1);
+        if out[line..].trim().is_empty() && content[copied..].starts_with('\n') {
+            out.truncate(line);
+            copied += 1;
+        }
+    }
+    out.push_str(&content[copied..]);
+    for (key, value) in asked {
+        if !found.iter().any(|item| item.key == *key) {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            let _ = writeln!(out, "{key} = {value}");
+        }
+    }
+    out
+}
+
 /// Change falcond's configuration from `was` to `now`: only the settings
-/// that differ are written, over the file as it is at this moment.
+/// that differ are set, in the file as it is at this moment; all of them
+/// where there is no file.
 ///
 /// The privileged helper writes it as root and reloads falcond with `SIGHUP`,
 /// or restarts it when a setting falcond reads only at start-up changed.
@@ -141,64 +299,57 @@ fn parse(content: &str) -> FalcondConfig {
 ///
 /// # Errors
 /// Returns an error if the file exists and cannot be read, or the helper
-/// refuses the result or cannot be reached.
+/// refuses a value or cannot be reached.
 pub fn change_blocking(was: &FalcondConfig, now: &FalcondConfig) -> Result<()> {
     if was == now {
         return Ok(());
     }
-    let content = changed(text_of(Path::new(CONFIG_PATH))?.as_deref(), was, now);
+    let is_new = text_of(Path::new(CONFIG_PATH))?.is_none();
+    let asked: Vec<(&str, String)> = now
+        .settings()
+        .into_iter()
+        .zip(was.settings())
+        .filter(|(now, was)| is_new || now != was)
+        .map(|(now, _)| now)
+        .collect();
+    send(&asked)
+}
+
+/// Set every setting to falcond's default, whatever the file gives for it.
+/// `before` runs first when that changes the file; its failure stops it.
+///
+/// Blocks, so never on the GTK main loop.
+///
+/// # Errors
+/// As [`change_blocking`], and what `before` returns.
+pub fn restore_blocking(before: impl FnOnce() -> Result<()>) -> Result<()> {
+    let Some(content) = text_of(Path::new(CONFIG_PATH))? else {
+        return Ok(());
+    };
+    let defaults = FalcondConfig::default().settings();
+    if with_settings(&content, &defaults) == content {
+        return Ok(());
+    }
+    before()?;
+    send(&defaults)
+}
+
+fn with_settings(content: &str, settings: &[(&str, String)]) -> String {
+    let settings: Vec<_> = settings.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    rewritten(content, &settings)
+}
+
+/// Have the helper set `settings`.
+fn send(settings: &[(&str, String)]) -> Result<()> {
+    let payload = with_settings("", settings);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
             let proxy = crate::dbus_client::daemon_proxy().await?;
-            proxy.apply_falcond_config(&content).await?;
+            proxy.apply_falcond_config(&payload).await?;
             Ok(())
         })
-}
-
-/// `content` with the settings that differ between `was` and `now` set to
-/// `now`'s, every other line as it is; all of `now` where there is no file.
-fn changed(content: Option<&str>, was: &FalcondConfig, now: &FalcondConfig) -> String {
-    let mut out = String::new();
-    let mut pending: Vec<(&str, String)> = now
-        .settings()
-        .into_iter()
-        .zip(was.settings())
-        .filter(|(now, was)| content.is_none() || now != was)
-        .map(|(now, _)| now)
-        .collect();
-    let mut lines = content.unwrap_or_default().lines();
-    while let Some(line) = lines.next() {
-        let Some((key, value)) = setting(line) else {
-            let _ = writeln!(out, "{line}");
-            continue;
-        };
-        if let Some(at) = pending.iter().position(|(k, _)| *k == key) {
-            let (key, value) = pending.remove(at);
-            let _ = writeln!(out, "{key} = {value}");
-        } else if value.starts_with('[') && !value.contains(']') {
-            // falcond reads a list spread over lines; the helper takes one
-            // on a single line only.
-            let mut list = value.to_owned();
-            for rest in lines.by_ref().map(str::trim) {
-                if rest.starts_with('#') {
-                    continue;
-                }
-                list.push_str(rest);
-                if rest.contains(']') {
-                    break;
-                }
-            }
-            let _ = writeln!(out, "{key} = {}", list.replace(",]", "]"));
-        } else {
-            let _ = writeln!(out, "{line}");
-        }
-    }
-    for (key, value) in pending {
-        let _ = writeln!(out, "{key} = {value}");
-    }
-    out
 }
 
 #[cfg(test)]
@@ -229,27 +380,74 @@ mod tests {
     }
 
     #[test]
-    fn a_change_keeps_every_other_line() {
-        let file = "# set by the administrator\nenable_performance_mode = true\n\n\
-                    system_processes = [\n  \"mylauncher.exe\",\n  # the store\n  \"store.exe\",\n]\n\
-                    scx_sched = \"lavd\"\nadmin_note = keep\npoll_interval_ms = 5000\n";
-        let shown = FalcondConfig {
-            scx_sched: "lavd".into(),
-            ..FalcondConfig::default()
-        };
-        let asked = FalcondConfig {
-            enable_performance_mode: false,
-            vcache_mode: "cache".into(),
-            ..shown.clone()
-        };
-        // The interval the page still shows as 9000 is not written back.
+    fn a_change_keeps_everything_else() {
+        let file = "# set by the administrator\nenable_performance_mode = true # on\n\n\
+                    system_processes = [\n  \"a]launcher.exe\",\n  # the store ]\n  \"store.exe\" , ] # mine\n\
+                    scx_sched = lavd\nadmin_note = keep scx_sched_props=gaming\npoll_interval_ms = 5000";
+        let asked = [
+            ("enable_performance_mode", "false"),
+            ("scx_sched_props", "latency"),
+            ("vcache_mode", "cache"),
+        ];
         assert_eq!(
-            changed(Some(file), &shown, &asked),
-            "# set by the administrator\nenable_performance_mode = false\n\n\
-             system_processes = [\"mylauncher.exe\",\"store.exe\"]\n\
-             scx_sched = \"lavd\"\nadmin_note = keep\npoll_interval_ms = 5000\n\
-             vcache_mode = cache\n"
+            rewritten(file, &asked),
+            file.replace("mode = true", "mode = false")
+                .replace("scx_sched_props=gaming", "scx_sched_props = latency")
+                + "\nvcache_mode = cache\n"
         );
+        assert_eq!(rewritten(file, &[]), file);
+    }
+
+    /// falcond 2.0.14 stops at each of these files but the last two, whose
+    /// second value it takes.
+    #[test]
+    fn what_falcond_stops_at_is_put_right() {
+        for (written, right) in [
+            ("scx_sched = \"lavd\"\n", "scx_sched = lavd\n"),
+            ("vcache_mode = \"freq\" # x\n", "vcache_mode = freq # x\n"),
+            (
+                "enable_performance_mode = \"false\"",
+                "enable_performance_mode = false",
+            ),
+            (
+                "enable_performance_mode = yes\n",
+                "enable_performance_mode = true\n",
+            ),
+            ("poll_interval_ms = fast\n", "poll_interval_ms = 9000\n"),
+            ("poll_interval_ms = 5 000\n", "poll_interval_ms = 5\n"),
+            (
+                "profile_mode =\nadmin = 1\n",
+                "profile_mode = none\nadmin = 1\n",
+            ),
+            (
+                "scx_sched = \"lavd\nadmin = 1\n",
+                "scx_sched = lavd\nadmin = 1\n",
+            ),
+            (
+                "scx_sched = lavd\nscx_sched = rusty\n",
+                "scx_sched = rusty\n",
+            ),
+            (
+                "admin = 1 scx_sched = lavd\nscx_sched = rusty\n",
+                "admin = 1 \nscx_sched = rusty\n",
+            ),
+        ] {
+            assert_eq!(rewritten(written, &[]), right, "{written}");
+            assert_eq!(parse(written), parse(right), "{written}");
+        }
+    }
+
+    #[test]
+    fn defaults_replace_every_known_value() {
+        let defaults = FalcondConfig::default();
+        let broken =
+            "scx_sched = \"none\"\nadmin = [\"x\"]\nprofile_mode = tv\npoll_interval_ms = fast\n";
+        let text = with_settings(broken, &defaults.settings());
+        assert!(text.starts_with(
+            "scx_sched = none\nadmin = [\"x\"]\nprofile_mode = none\npoll_interval_ms = 9000\n"
+        ));
+        assert_eq!(parse(&text), defaults);
+        assert_eq!(with_settings(&text, &defaults.settings()), text);
     }
 
     #[test]
@@ -258,8 +456,8 @@ mod tests {
             poll_interval_ms: 5000,
             ..FalcondConfig::default()
         };
-        let text = changed(None, &FalcondConfig::default(), &asked);
-        assert_eq!(text.lines().count(), 6);
+        let text = with_settings("", &asked.settings());
+        assert_eq!(text.lines().count(), KEYS.len());
         assert_eq!(parse(&text), asked);
     }
 

@@ -586,13 +586,15 @@ of it needs root.
   for a direct command, Restore only with files installed).
 - **Tuning** is the *general configuration*: falcond's settings (through
   the helper) and the launch settings (`video.toml`, the session
-  environment). A change writes only the settings that changed, over the file
-  as it is at that moment, and the page reads both files again each time it
-  is shown: other lines, keys and comments of `config.conf` stay, and one that
-  cannot be read shows its error in place of the controls. Restore Defaults
-  and Back to normal (`tuning_defaults`) reset what the page shows, after
-  copying the files that change to
-  `$XDG_STATE_HOME/bigame-mode/before-restore/`. A game's profile and the profile wizard show the same
+  environment). A change sends the helper only the settings that changed. It
+  sets them in the file as it is at that moment, and puts right what would
+  keep falcond from starting (a quoted name, a word for a number); every other
+  line and comment of `config.conf` stays. The page reads both files again
+  each time it is shown, and one that cannot be read shows its error in place
+  of the controls. Restore Defaults and Back to normal (`tuning_defaults`)
+  reset what the page shows, after copying the files that change to
+  `$XDG_STATE_HOME/bigame-mode/before-restore/`.
+  A game's profile and the profile wizard show the same
   sections with the same rows (`widgets::optimization`, over
   `bigame_core::optimization`), for one game; the wizard builds exactly the
   `GameOptimization` the editor edits and saves it with the same call.
