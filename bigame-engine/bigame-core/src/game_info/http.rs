@@ -6,8 +6,8 @@
 //! a time limit and a size cap on every request; the status code, the
 //! `Retry-After` header and the body read back separately, so a 404, a 429
 //! and a 500 are told from each other and from a network that is down.
-//! Nothing but the URL leaves the machine, and the only identifier in a URL
-//! is a game's public Steam `AppID`.
+//! Nothing but the URL leaves the machine, and a URL names a game only by
+//! its public Steam `AppID` or, for one that is not from Steam, its title.
 
 use std::path::Path;
 use std::time::Duration;
@@ -152,8 +152,8 @@ fn failure(code: Option<i32>, stderr: &str) -> Failure {
     }
 }
 
-/// The body file, refused when it outgrew `max_bytes` (a server that does
-/// not say the length up front is not stopped by curl's cap).
+/// The body file, refused past `max_bytes`: curl was given the same cap, and
+/// this one holds whatever curl made of it.
 fn read_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, Failure> {
     match std::fs::metadata(path) {
         Ok(m) if m.len() > max_bytes => Err(Failure::TooLarge),

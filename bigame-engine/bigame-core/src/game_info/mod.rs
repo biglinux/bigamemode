@@ -144,11 +144,17 @@ pub struct Cached<T> {
 }
 
 impl<T> Cached<T> {
-    /// Whether it is older than `ttl` at `now`.
+    /// Whether it is [`aged`] past `ttl` at `now`.
     #[must_use]
     pub fn stale(&self, ttl: u64, now: u64) -> bool {
-        now.saturating_sub(self.at) >= ttl
+        aged(self.at, ttl, now)
     }
+}
+
+/// Whether what was learnt at `at` is older than `ttl` at `now`, or was
+/// learnt while the clock was ahead of `now`.
+fn aged(at: u64, ttl: u64, now: u64) -> bool {
+    now.checked_sub(at).is_none_or(|age| age >= ttl)
 }
 
 /// A source's last failure, and until when it is left alone.
@@ -256,10 +262,13 @@ impl Store {
         crate::whole_file::save(&store_path(dir), &serde_json::to_vec(self)?)
     }
 
-    /// Whether `source` is left alone at `now`.
+    /// Whether `source` is left alone at `now`. A failure recorded while the
+    /// clock was ahead of `now` keeps no source waiting.
     #[must_use]
     pub fn resting(&self, source: Source, now: u64) -> bool {
-        self.trouble.get(&source).is_some_and(|t| t.until > now)
+        self.trouble
+            .get(&source)
+            .is_some_and(|t| t.at <= now && t.until > now)
     }
 
     fn failed(
@@ -365,11 +374,6 @@ impl Snapshot {
                 None => Linux::NotFetched,
             },
         };
-        // The native build is said, and ProtonDB's rating still shown in the
-        // details: a native game can be played through Proton too.
-        let rating = steam
-            .and_then(|id| s.protondb.get(&id))
-            .map(|c| (c.value.clone(), c.at));
         let anticheat = if self.dataset.is_empty() {
             AntiCheat::Unavailable
         } else {
@@ -412,7 +416,6 @@ impl Snapshot {
             steam,
             steam_version: found.cloned(),
             linux,
-            rating,
             anticheat,
             anticheat_at,
             players,
@@ -503,8 +506,6 @@ pub struct Info {
     pub steam_version: Option<steam_search::Found>,
     /// How well it runs.
     pub linux: Linux,
-    /// `ProtonDB`'s answer, even for a native game.
-    pub rating: Option<(protondb::Rating, u64)>,
     /// Its anti-cheat.
     pub anticheat: AntiCheat,
     /// When the anti-cheat list was last found current.
@@ -602,7 +603,7 @@ fn refresh_in(
     let mut done = Refreshed::default();
     let store = &mut snap.store;
     // Aged past `ttl`, or asked for now.
-    let due = |at: u64, ttl: u64| wants.now || now.saturating_sub(at) >= ttl;
+    let due = |at: u64, ttl: u64| wants.now || aged(at, ttl, now);
 
     // Another launcher's games: their Steam version, by title, first, so
     // what is asked below is asked for it too.
@@ -670,10 +671,15 @@ fn refresh_in(
     // A change of status is said only between two lists that both have the
     // game, so a failed fetch or a game just added is never "a change".
     if !snap.dataset.is_empty() {
+        let mut compared = HashSet::new();
         for g in games {
             let Some(id) = steam_of(store, g) else {
                 continue;
             };
+            // Two library games can share an id that the list has twice.
+            if !compared.insert(id) {
+                continue;
+            }
             let Some((entry, _)) = snap.dataset.find(Some(id), &g.title) else {
                 continue;
             };

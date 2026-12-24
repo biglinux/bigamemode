@@ -2429,7 +2429,6 @@ mod tests {
             steam: Some(1),
             steam_version: None,
             linux,
-            rating: None,
             anticheat,
             anticheat_at: None,
             players: None,

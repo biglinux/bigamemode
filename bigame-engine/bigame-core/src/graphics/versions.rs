@@ -55,10 +55,12 @@ impl Known {
         self.releases.iter().find(|r| r.version == version)
     }
 
-    /// Whether the list is older than [`REFRESH_AFTER_SECS`] at `now`.
+    /// Whether the list is older than [`REFRESH_AFTER_SECS`] at `now`, or
+    /// was fetched while the clock was ahead of it.
     #[must_use]
     pub fn stale(&self, now: u64) -> bool {
-        now.saturating_sub(self.fetched_at) >= REFRESH_AFTER_SECS
+        now.checked_sub(self.fetched_at)
+            .is_none_or(|age| age >= REFRESH_AFTER_SECS)
     }
 }
 
@@ -410,5 +412,6 @@ mod tests {
         assert_eq!(load(dir.path()), k);
         assert!(!k.stale(100 + REFRESH_AFTER_SECS - 1));
         assert!(k.stale(100 + REFRESH_AFTER_SECS));
+        assert!(k.stale(99), "fetched after now: the clock was wrong");
     }
 }
