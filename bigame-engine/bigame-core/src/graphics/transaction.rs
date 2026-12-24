@@ -429,21 +429,15 @@ fn back_up(
     Ok(Backup { path, sha256, size })
 }
 
-/// Back up every file that `files` will replace, verified by hash.
-///
-/// Every target is examined first, so a path that cannot be used fails here
-/// with nothing written anywhere — not even a backup. A failure while copying
-/// removes the partial backup.
+/// Back up every file that `files` will replace, whose hashes are
+/// `originals`, verified by hash. A failure removes the partial backup.
 fn back_up_originals(
     files: &[PlannedFile],
     targets: &[(PathBuf, String)],
+    originals: Vec<Option<String>>,
     backup_root: &Path,
     state_dir: &Path,
 ) -> Result<Vec<Entry>> {
-    let originals = targets
-        .iter()
-        .map(|(t, _)| hash_if_present(t))
-        .collect::<Result<Vec<_>>>()?;
     let copied = (|| -> Result<Vec<Entry>> {
         let mut entries = Vec::with_capacity(files.len());
         for ((f, (target, new_sha)), original) in files.iter().zip(targets).zip(originals) {
@@ -491,17 +485,52 @@ pub fn ensure_free(state_dir: &Path, game_key: &str) -> Result<Vec<super::ingame
         Some(left) if left.state == State::Installed && left.entries.is_empty() => {
             Ok(left.settings)
         }
-        Some(existing) => bail!(UserError::with(
-            N_("%s already has %s %s installed (%s); remove it first"),
-            [
-                game_key.to_owned(),
-                existing.source.component,
-                existing.source.version,
-                format!("{:?}", existing.state),
-            ]
-        )),
+        Some(existing) => bail!(already_installed(existing)),
         None => Ok(Vec::new()),
     }
+}
+
+fn already_installed(existing: Manifest) -> UserError {
+    UserError::with(
+        N_("%s already has %s %s installed (%s); remove it first"),
+        [
+            existing.game_key,
+            existing.source.component,
+            existing.source.version,
+            format!("{:?}", existing.state),
+        ],
+    )
+}
+
+/// Refuse when another record has files in the folder of `game`: one of those
+/// would be backed up as the game's original.
+fn ensure_only_record(state_dir: &Path, game: &Game<'_>) -> Result<()> {
+    for d in std::fs::read_dir(state_dir).into_iter().flatten().flatten() {
+        let key = d.file_name().to_string_lossy().into_owned();
+        if key == game.key {
+            continue;
+        }
+        match Manifest::load(state_dir, &key) {
+            Ok(Some(m)) if !m.entries.is_empty() && m.is_for(game.root) => {
+                bail!(already_installed(m))
+            }
+            Ok(_) => {}
+            Err(e) => {
+                let named = Manifest::peek(state_dir, &key);
+                if named.is_some_and(|(_, root)| manifest::same_folder(&root, game.root)) {
+                    return Err(e);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Remove the folder of `game_key` under `state_dir`, once nothing is left in
+/// it.
+pub(super) fn remove_empty_folder(state_dir: &Path, game_key: &str) {
+    let _ = std::fs::remove_dir(Manifest::backup_dir(state_dir, game_key));
+    let _ = std::fs::remove_dir(state_dir.join(game_key));
 }
 
 /// Place `files` in `install_root` as one transaction.
@@ -525,6 +554,7 @@ pub fn apply(
 ) -> Result<Manifest> {
     let (game_key, install_root) = (game.key, game.root);
     let settings = ensure_free(state_dir, game_key)?;
+    ensure_only_record(state_dir, game)?;
     if files.is_empty() {
         bail!(UserError::plain(N_("nothing to install")));
     }
@@ -554,10 +584,10 @@ pub fn apply(
             bail!("{} is listed twice", f.path.display());
         }
     }
-
-    // 2. Back up originals, verified, before anything changes.
-    let (started_at, backup_root) = new_backup_root(state_dir, game_key, crate::unix_now())?;
-    let entries = back_up_originals(files, &targets, &backup_root, state_dir)?;
+    let originals = targets
+        .iter()
+        .map(|(t, _)| hash_if_present(t))
+        .collect::<Result<Vec<_>>>()?;
     let created_dirs = dirs_to_create(install_root, files);
 
     // Run-time files of the component that are not there yet; one that is
@@ -570,8 +600,12 @@ pub fn apply(
         }
     }
 
-    // 3. Journal.
-    let mut m = Manifest {
+    // 2. Back up originals, verified, before anything changes.
+    let (started_at, backup_root) = new_backup_root(state_dir, game_key, crate::unix_now())?;
+    let entries = back_up_originals(files, &targets, originals, &backup_root, state_dir)
+        .inspect_err(|_| remove_empty_folder(state_dir, game_key))?;
+
+    let m = Manifest {
         schema: SCHEMA,
         game_key: game_key.to_owned(),
         process: game.process.map(str::to_owned),
@@ -587,11 +621,12 @@ pub fn apply(
         managed: true,
         settings,
     };
-    m.save(state_dir)?;
-    tracing::info!(target: "graphics", game = game_key, files = files.len(), "backup created; applying");
-
-    // 4–5. Place and validate; any failure rolls back.
-    let placed = (|| -> Result<()> {
+    // Any failure from here on rolls back.
+    let installed = (|| -> Result<Manifest> {
+        // 3. Journal.
+        m.save(state_dir)?;
+        tracing::info!(target: "graphics", game = game_key, files = files.len(), "backup created; applying");
+        // 4–5. Place and validate.
         for d in &m.created_dirs {
             let dir = resolve_inside(install_root, d)?;
             std::fs::create_dir_all(&dir)?;
@@ -608,19 +643,20 @@ pub fn apply(
                 ));
             }
         }
-        Ok(())
+        // 6. Commit.
+        let installed = Manifest {
+            state: State::Installed,
+            ..m.clone()
+        };
+        installed.save(state_dir)?;
+        Ok(installed)
     })();
-    if let Err(e) = placed {
+    if let Err(e) = &installed {
         tracing::warn!(target: "graphics", game = game_key, error = %e, "apply failed; rolling back");
         rollback(state_dir, &m, Changed::Leave).context("rollback after a failed apply")?;
-        return Err(UserError::plain(N_("apply failed and was rolled back"))
-            .caused_by(e)
-            .into());
     }
-
-    // 6. Commit.
-    m.state = State::Installed;
-    m.save(state_dir)?;
+    let m = installed
+        .map_err(|e| UserError::plain(N_("apply failed and was rolled back")).caused_by(e))?;
     tracing::info!(target: "graphics", game = game_key, component = %m.source.component,
         version = %m.source.version, "graphics files installed and verified");
     Ok(m)
@@ -881,9 +917,7 @@ pub fn rollback(state_dir: &Path, m: &Manifest, changed: Changed) -> Result<Vec<
             }
         }
     }
-    // The game's folder in the state, once nothing is left in it.
-    let _ = std::fs::remove_dir(&backups);
-    let _ = std::fs::remove_dir(state_dir.join(&m.game_key));
+    remove_empty_folder(state_dir, &m.game_key);
     tracing::info!(target: "graphics", game = %m.game_key, files = outcomes.len(),
         failed = failed.len(), "graphics rollback completed");
     not_put_back(failed, &kept_now).map_or(Ok(outcomes), Err)
@@ -1568,17 +1602,59 @@ mod tests {
         let fx = fixture();
         std::fs::write(fx.game.join("dxgi.dll"), b"original").unwrap();
         std::fs::write(fx.game.join("blocker"), b"a file, not a folder").unwrap();
-        let files = [
-            planned(&fx, "dxgi.dll", b"ours", FileKind::Binary),
-            planned(&fx, "blocker/nvngx.dll", b"ours", FileKind::Binary),
-        ];
-        assert!(apply(&fx.state, &g(&fx), src(), &files, &[]).is_err());
+        std::fs::create_dir(fx.game.join("winmm.dll")).unwrap();
+        for bad in ["blocker/nvngx.dll", "winmm.dll"] {
+            let files = [
+                planned(&fx, "dxgi.dll", b"ours", FileKind::Binary),
+                planned(&fx, bad, b"ours", FileKind::Binary),
+            ];
+            assert!(apply(&fx.state, &g(&fx), src(), &files, &[]).is_err());
+            assert_eq!(read(&fx.game.join("dxgi.dll")), b"original");
+            assert!(!fx.state.join("g").exists(), "{bad}: no backup either");
+        }
+    }
+
+    #[test]
+    fn an_apply_that_cannot_be_recorded_leaves_no_backup() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = fixture();
+        std::fs::write(fx.game.join("dxgi.dll"), b"original").unwrap();
+        let files = [planned(&fx, "dxgi.dll", b"ours", FileKind::Binary)];
+        let backups = Manifest::backup_dir(&fx.state, "g");
+        std::fs::create_dir_all(&backups).unwrap();
+        let mode = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(fx.state.join("g"), mode).unwrap();
+        };
+        mode(0o555);
+        let applied = apply(&fx.state, &g(&fx), src(), &files, &[]);
+        mode(0o755);
+        assert!(applied.is_err());
         assert_eq!(read(&fx.game.join("dxgi.dll")), b"original");
-        assert!(Manifest::load(&fx.state, "g").unwrap().is_none());
-        assert!(
-            !Manifest::backup_dir(&fx.state, "g").exists(),
-            "no backup either"
-        );
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_folder_another_record_has_files_in_is_refused() {
+        let fx = fixture();
+        let files = [planned(&fx, "dxgi.dll", b"ours", FileKind::Binary)];
+        let first = Game {
+            key: "steam-1",
+            ..g(&fx)
+        };
+        apply(&fx.state, &first, src(), &files, &[]).unwrap();
+        let again = || apply(&fx.state, &g(&fx), src(), &files, &[]);
+        assert!(again().is_err());
+        // Nor when that record is of a newer version.
+        let path = Manifest::path(&fx.state, "steam-1");
+        let ours = std::fs::read(&path).unwrap();
+        let text = String::from_utf8(ours.clone()).unwrap();
+        std::fs::write(&path, text.replace("\"schema\": 1", "\"schema\": 2")).unwrap();
+        assert!(again().is_err());
+        assert!(!fx.state.join("g").exists());
+        std::fs::write(&path, ours).unwrap();
+        remove(&fx.state, "steam-1").unwrap();
+        again().unwrap();
     }
 
     #[test]
