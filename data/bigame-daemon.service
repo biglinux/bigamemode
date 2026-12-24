@@ -24,8 +24,10 @@ ProtectKernelLogs=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectControlGroups=yes
-# It reads no other process's /proc, no /dev and no /tmp (it reads falcond's
-# status in /var/lib/falcond, not the copy falcond keeps in /tmp).
+# It reads no /dev and no /tmp (it reads falcond's status in
+# /var/lib/falcond, not the copy falcond keeps in /tmp). Of other processes it
+# reads the names of root's, which ProtectProc= does not hide from a service
+# whose group is root.
 ProtectProc=invisible
 ProcSubset=pid
 PrivateDevices=yes

@@ -82,13 +82,12 @@ impl BiGameDaemon {
         self.authorize(&hdr, actions::MANAGE_PROFILES).await?;
         let _write = self.writes.lock().await;
         validate::profile_name(name).map_err(invalid)?;
-        validate::profile_payload(payload).map_err(invalid)?;
-        validate::profile_name_matches(name, payload).map_err(invalid)?;
+        let dir = user_dir();
+        user_profiles::may_save(name, payload, dir).map_err(invalid)?;
         validate::not_a_root_process(name, &validate::root_process_names(Path::new("/proc")))
             .map_err(invalid)?;
 
         user_profiles::settle();
-        let dir = user_dir();
         std::fs::create_dir_all(dir)
             .map_err(|e| failed(&format!("create {}: {e}", dir.display())))?;
 
