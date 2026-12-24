@@ -220,8 +220,8 @@ async fn switch(arm: Arm) -> Result<()> {
         return Ok(());
     }
     match arm {
-        Arm::Off => turbo::turn_off(|_| {}).await?,
-        Arm::On => turbo::turn_on(|_| {}).await?,
+        Arm::Off => turbo::turn_off(|_| {}).await,
+        Arm::On => turbo::turn_on(|_| {}).await,
     };
     anyhow::ensure!(
         turbo::state().await? == wanted,

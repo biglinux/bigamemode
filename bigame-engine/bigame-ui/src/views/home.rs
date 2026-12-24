@@ -921,18 +921,18 @@ fn spawn_worker(tx: mpsc::Sender<Event>, turning_off: bool) {
             let on_step = move |s| {
                 let _ = steps.send(Event::Step(s));
             };
-            let result = runtime.block_on(async {
+            let report = runtime.block_on(async {
                 if turning_off {
                     turbo::turn_off(on_step).await
                 } else {
                     turbo::turn_on(on_step).await
                 }
             });
-            let _ = tx.send(match result {
-                // Read back, not what the transition meant to reach.
-                Ok(report) => Event::Done(Box::new(report), Box::new(Standing::read(game))),
-                Err(e) => Event::Failed(error_text(&e)),
-            });
+            // Read back, not what the transition meant to reach.
+            let _ = tx.send(Event::Done(
+                Box::new(report),
+                Box::new(Standing::read(game)),
+            ));
         });
     if let Err(e) = spawned {
         tracing::error!("could not start the Turbo worker thread: {e}");
