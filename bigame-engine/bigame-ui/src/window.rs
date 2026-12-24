@@ -169,6 +169,10 @@ pub fn build(
     let sidebar_list = gtk4::ListBox::new();
     sidebar_list.set_selection_mode(gtk4::SelectionMode::Single);
     sidebar_list.add_css_class("navigation-sidebar");
+    // Tab leaves the list instead of opening every page on its way.
+    if sidebar_list.has_property("tab-behavior", None) {
+        sidebar_list.set_property("tab-behavior", gtk4::ListTabBehavior::Item); // GTK 4.18
+    }
 
     for (id, label, icon) in &nav_items {
         let row = adw::ActionRow::new();
@@ -223,8 +227,18 @@ pub fn build(
         .title(crate::app::NAME)
         .default_width(saved.window_width)
         .default_height(saved.window_height)
+        .width_request(440) // the narrowest every page fits
         .content(&nav_split)
         .build();
+    // Too narrow for both, one pane at a time: the page, then the list.
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        700.0,
+        adw::LengthUnit::Sp,
+    ));
+    narrow.add_setter(&nav_split, "collapsed", Some(&true.to_value()));
+    window.add_breakpoint(narrow);
+    nav_split.set_show_content(true);
 
     // A notice's buttons act at once on another program (reopen Steam or
     // Heroic, rewrite a game's launch options). When the window comes to
@@ -245,7 +259,6 @@ pub fn build(
     {
         let stack = view_stack.clone();
         let title = page_title.clone();
-        let split = nav_split.clone();
         sidebar_list.connect_row_selected(move |_, row| {
             let Some(row) = row else { return };
             let id = row.widget_name().to_string();
@@ -253,11 +266,10 @@ pub fn build(
             if let Some(ar) = row.downcast_ref::<adw::ActionRow>() {
                 title.set_title(&ar.title());
             }
-            // On narrow (collapsed) mode navigate to content pane
-            if split.is_collapsed() {
-                split.set_show_content(true);
-            }
         });
+        // Also for the page already chosen, reached with the Back button.
+        let split = nav_split.clone();
+        sidebar_list.connect_row_activated(move |_, _| split.set_show_content(true));
     }
 
     // ── Places: a page, or a page and one of its tabs ─────────────────
@@ -348,9 +360,7 @@ pub fn build(
         go_action.connect_activate(move |_, place| {
             if let Some(place) = place.and_then(glib::Variant::get::<String>) {
                 go(&place);
-                if nav_split.is_collapsed() {
-                    nav_split.set_show_content(true);
-                }
+                nav_split.set_show_content(true);
             }
         });
     }
