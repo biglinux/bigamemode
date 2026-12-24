@@ -24,6 +24,8 @@ thread_local! {
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
     /// The pass running, by its stop flag.
     static RUNNING: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+    /// Whether what was downloaded is removed once the pass running ends.
+    static CLEAR_AFTER: Cell<bool> = const { Cell::new(false) };
     static WATCHING: Cell<bool> = const { Cell::new(false) };
     /// The library's games, as the library page last asked about them.
     static LIBRARY: RefCell<Vec<GameRef>> = const { RefCell::new(Vec::new()) };
@@ -123,6 +125,10 @@ pub fn request(games: Vec<GameRef>, now: bool) -> bool {
             gio::spawn_blocking(move || bigame_core::game_info::refresh(&games, wants, &flag))
                 .await;
         RUNNING.with(|r| r.borrow_mut().take());
+        if CLEAR_AFTER.with(|c| c.replace(false)) {
+            remove_downloaded().await;
+            return;
+        }
         let Ok((snap, done)) = pass else {
             return;
         };
@@ -145,22 +151,29 @@ pub fn stop() {
 }
 
 /// Forget everything downloaded, and show what is left (nothing but what
-/// this machine says).
+/// this machine says). A pass running saves what it holds as it ends, so it
+/// is stopped and what it kept goes too.
 pub fn clear() {
-    stop();
-    glib::spawn_future_local(async move {
-        let cleared = gio::spawn_blocking(|| {
-            let r = bigame_core::game_info::clear();
-            (r, Snapshot::load())
-        })
-        .await;
-        if let Ok((r, snap)) = cleared {
-            if let Err(e) = r {
-                tracing::warn!(target: "game_info", error = %format!("{e:#}"), "the game information could not be cleared");
-            }
-            publish(snap, &[]);
+    if RUNNING.with(|r| r.borrow().is_some()) {
+        CLEAR_AFTER.with(|c| c.set(true));
+        stop();
+    } else {
+        glib::spawn_future_local(remove_downloaded());
+    }
+}
+
+async fn remove_downloaded() {
+    let cleared = gio::spawn_blocking(|| {
+        let r = bigame_core::game_info::clear();
+        (r, Snapshot::load())
+    })
+    .await;
+    if let Ok((r, snap)) = cleared {
+        if let Err(e) = r {
+            tracing::warn!(target: "game_info", error = %format!("{e:#}"), "the game information could not be cleared");
         }
-    });
+        publish(snap, &[]);
+    }
 }
 
 /// A game that starts stops a pass.
