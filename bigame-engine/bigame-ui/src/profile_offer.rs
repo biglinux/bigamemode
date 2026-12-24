@@ -94,7 +94,7 @@ fn decline(app: &adw::Application, process: &str) {
 fn tell(app: &adw::Application, notification: &gio::Notification, text: &str) {
     app.send_notification(Some(RESULT_ID), notification);
     if let Some(overlay) = window_in_front(app).and_then(|w| crate::widgets::toast::in_window(&w)) {
-        overlay.add_toast(adw::Toast::new(text));
+        overlay.add_toast(crate::widgets::toast::plain(text));
     }
 }
 

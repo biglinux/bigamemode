@@ -706,7 +706,7 @@ fn report_restore(overlay: &adw::ToastOverlay, done: Option<Restored>, done_text
         );
     }
     if ok {
-        overlay.add_toast(adw::Toast::new(done_text));
+        overlay.add_toast(widgets::toast::plain(done_text));
     }
 }
 
