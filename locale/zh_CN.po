@@ -6,8 +6,8 @@ msgstr ""
 "POT-Creation-Date: 2026-12-22 05:48-0300\n"
 "PO-Revision-Date: 2026-04-20 22:28\n"
 "Last-Translator: Translation Automator <auto@translator.ai>\n"
-"Language-Team: Chinese <zh@li.org>\n"
-"Language: zh\n"
+"Language-Team: Chinese (simplified) <zh@li.org>\n"
+"Language: zh_CN\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -193,6 +193,10 @@ msgstr "%s 无需管理员密码即可更改，而 falcond 会以 root 身份应
 #: bigame-engine/bigame-core/src/booster/knob.rs:185
 msgid "%s cannot be changed now: this machine or its service does not answer"
 msgstr "现在无法更改 %s：此电脑或相应的服务没有响应"
+
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "%s cannot be read or is not a file, so it cannot be replaced; nothing was changed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/profile_offer.rs:177
 msgid "%s closed"
@@ -665,7 +669,7 @@ msgid "A game update or another program changed these files since they were inst
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update."
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the files Big Game Mode replaced go back, which can be too old after a game update."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
@@ -9446,6 +9450,10 @@ msgstr "可执行文件是 32 位的，而 Direct3D 12 游戏是 64 位的：在
 msgid "the executable links %s"
 msgstr "可执行文件链接了 %s"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "the file that was there before was kept in %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/plan.rs
 msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
 msgstr ""
@@ -9539,10 +9547,6 @@ msgstr "游戏的 Wine 前缀仍在使用中；请完全关闭游戏后重试"
 #: bigame-engine/bigame-core/src/graphics/rules.rs:71
 msgid "the game's XeSS"
 msgstr "游戏的 XeSS"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "the game's earlier file was kept in %s"
-msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:873
 msgid "the game's executable was not found"

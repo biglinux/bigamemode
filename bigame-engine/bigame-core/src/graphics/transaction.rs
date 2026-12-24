@@ -1004,24 +1004,20 @@ fn remember_kept(state_dir: &Path, m: &Manifest, now: &[(PathBuf, PathBuf)]) -> 
 /// Put `original` in the place of `target`, whose hash is `there`, or take
 /// that file out where there is no original.
 fn restore_or_remove(target: &Path, original: Option<&Backup>, there: Option<&str>) -> Result<()> {
-    match original {
-        Some(b) => {
-            if manifest::sha256_file(&b.path)? != b.sha256 {
-                bail!(UserError::with(
-                    N_("backup %s is damaged; not restoring it"),
-                    [b.path.display().to_string()]
-                ));
-            }
-            place(&b.path, target, there)
+    if let Some(b) = original {
+        if manifest::sha256_file(&b.path)? != b.sha256 {
+            bail!(UserError::with(
+                N_("backup %s is damaged; not restoring it"),
+                [b.path.display().to_string()]
+            ));
         }
-        None => {
-            ensure_still(target, there)?;
-            if there.is_some() {
-                std::fs::remove_file(target)?;
-            }
-            Ok(())
-        }
+        return place(&b.path, target, there);
     }
+    ensure_still(target, there)?;
+    if there.is_some() {
+        std::fs::remove_file(target)?;
+    }
+    Ok(())
 }
 
 /// Take out everything the game's manifest lists, restoring originals.
@@ -1900,7 +1896,7 @@ mod tests {
         std::fs::create_dir(fx.game.join("Folder.dll")).unwrap();
         let shut = fx.game.join("shut.dll");
         std::fs::write(&shut, b"theirs").unwrap();
-        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
         for name in ["folder.dll", "shut.dll"] {
             assert!(replaced_by(&m, &[name.into()]).is_err(), "{name}");
         }
