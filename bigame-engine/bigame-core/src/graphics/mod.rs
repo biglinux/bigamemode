@@ -1592,14 +1592,25 @@ pub fn installed_with_anti_cheat() -> Vec<(String, String)> {
 }
 
 /// Restore every game AI Graphics changed ([`restore`]), as before removing
-/// Big Game Mode: each game's title and how it went. A game that runs is
-/// left as it is (and said); a record that does not name its game's process
-/// and folder the way its key does is not acted on.
+/// Big Game Mode: each game's title and how it went, an error when anything
+/// of Big Game Mode's is left, the game's own setting included. An apply that
+/// did not finish is undone too. A game that runs is left as it is (and
+/// said), and so is a record that does not load, or does not name its game's
+/// process and folder the way its key does. Empty only when no game has a
+/// record.
 #[must_use]
 pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
-    let state = state_dir();
-    let Ok(dir) = std::fs::read_dir(&state) else {
-        return Vec::new();
+    restore_all_in(&state_dir(), &restore)
+}
+
+fn restore_all_in(
+    state: &Path,
+    restore: &dyn Fn(&Target) -> anyhow::Result<Restoration>,
+) -> Vec<(String, anyhow::Result<Restoration>)> {
+    let dir = match std::fs::read_dir(state) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => return vec![(state.display().to_string(), Err(e.into()))],
     };
     let mut keys: Vec<String> = dir
         .flatten()
@@ -1609,13 +1620,28 @@ pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
     keys.sort();
     let mut out = Vec::new();
     for key in keys {
-        let Ok(Some(m)) = manifest::Manifest::load(&state, &key) else {
-            continue;
+        let m = match manifest::Manifest::load(state, &key) {
+            Ok(Some(m)) => m,
+            Ok(None) => continue,
+            Err(e) => {
+                let process = manifest::Manifest::peek(state, &key).and_then(|(p, _)| p);
+                out.push((process.unwrap_or(key), Err(e)));
+                continue;
+            }
         };
-        if m.state != manifest::State::Installed {
-            continue;
-        }
+        let not_named = |key: &str| {
+            UserError::with(
+                N_(
+                    "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page",
+                ),
+                [key],
+            )
+        };
         let Some(process) = m.process else {
+            out.push((
+                m.title.unwrap_or_else(|| key.clone()),
+                Err(not_named(&key).into()),
+            ));
             continue;
         };
         let target = Target {
@@ -1624,16 +1650,11 @@ pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
             app_id: key.strip_prefix("steam-").map(str::to_owned),
             install_root: m.install_root,
         };
-        if record_key(&state, &target) != key {
-            out.push((
-                target.name,
-                Err(anyhow::anyhow!(
-                    "its record ({key}) does not name the game's process and folder; restore it from the game's AI Graphics page"
-                )),
-            ));
+        if record_key(state, &target) != key {
+            out.push((target.name, Err(not_named(&key).into())));
             continue;
         }
-        let done = restore(&target);
+        let done = restore(&target).and_then(settings_put_back);
         out.push((target.name, done));
     }
     out
@@ -1657,7 +1678,11 @@ fn remove_in(
     running: Running<'_>,
     target: &Target,
 ) -> anyhow::Result<Vec<transaction::FileOutcome>> {
-    let done = restore_in(state, running, target)?;
+    Ok(settings_put_back(restore_in(state, running, target)?)?.files)
+}
+
+/// `done`, or an error when the game's own settings are still to put back.
+fn settings_put_back(done: Restoration) -> anyhow::Result<Restoration> {
     if let Some(why) = done.settings_error {
         return Err(UserError::with(
             N_("the game's files were put back, but its own setting could not be (%s); Restore tries it again"),
@@ -1665,7 +1690,7 @@ fn remove_in(
         )
         .into());
     }
-    Ok(done.files)
+    Ok(done)
 }
 
 /// Put back files that are missing (a game update, a file check by Steam),
@@ -2385,6 +2410,70 @@ mod tests {
         assert!(
             status_running_in(&s.state, &identity("Proj-Win64-Shipping.exe"), &library).is_some()
         );
+    }
+
+    #[test]
+    fn restore_all_says_what_it_could_not_put_back() {
+        let s = installed_game();
+        // An apply cut short, which Restore undoes like any other.
+        let key = s.game.key();
+        let mut m = manifest::Manifest::load(&s.state, &key).unwrap().unwrap();
+        m.state = manifest::State::Applying;
+        m.save(&s.state).unwrap();
+        // One of a newer format, and one that names no process.
+        for (key, extra) in [
+            ("steam-7", r#""schema":99,"process":"New.exe""#),
+            ("steam-8", r#""schema":1,"title":"Nameless""#),
+        ] {
+            let p = manifest::Manifest::path(&s.state, key);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(
+                p,
+                format!(
+                    r#"{{{extra},"game_key":"{key}","install_root":"/g","source":{{"component":"optiscaler","version":"1","url":null,"archive_sha256":null}},"started_at":0,"state":"installed","entries":[]}}"#
+                ),
+            )
+            .unwrap();
+        }
+        // One whose game's own setting cannot be put back: its registry is a
+        // folder.
+        let stuck = Target {
+            app_id: Some("5".into()),
+            name: "Stuck".into(),
+            ..steam_game(s.state.parent().unwrap(), "library/Stuck")
+        };
+        let mut m = s.install(&stuck).unwrap().manifest;
+        let reg = s.state.with_file_name("pfx").join("user.reg");
+        std::fs::create_dir_all(&reg).unwrap();
+        m.settings = vec![ingame::SettingChange {
+            file: reg,
+            key: r"Software\Game".into(),
+            value: "XESS".into(),
+            set: 3,
+            original: Some(0),
+        }];
+        m.save(&s.state).unwrap();
+
+        let results = restore_all_in(&s.state, &|t| restore_in(&s.state, &closed, t));
+        let mut got: Vec<(&str, bool)> = results
+            .iter()
+            .map(|(name, r)| (name.as_str(), r.is_ok()))
+            .collect();
+        got.sort_unstable();
+        assert_eq!(
+            got,
+            [
+                ("Game", true),
+                ("Nameless", false),
+                ("New.exe", false),
+                ("Stuck", false)
+            ]
+        );
+        assert!(!s.game.install_root.join("dxgi.dll").exists());
+        assert!(!stuck.install_root.join("dxgi.dll").exists());
+        // Nothing has a record: nothing to say.
+        let none = s.state.with_file_name("none");
+        assert!(restore_all_in(&none, &|_| unreachable!()).is_empty());
     }
 
     #[test]

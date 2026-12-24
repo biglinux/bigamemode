@@ -549,7 +549,9 @@ of it needs root.
     symlink where a file was placed is left alone.
   - Restore puts the files back even when the game's own registry setting
     cannot be put back yet (the prefix was deleted: nothing to restore); the
-    setting stays recorded and the next Restore tries again. Edited
+    setting stays recorded and the next Restore tries again. An original whose
+    folder a game update deleted is kept, and the rest is restored. Restoring
+    every game reports each record it could not act on. Edited
     configurations and orphaned backups are listed (`state/kept.json`) and
     shown in the support report.
   - Update and Apply changes carry the settings the user changed in
