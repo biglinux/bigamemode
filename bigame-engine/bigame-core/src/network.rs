@@ -45,7 +45,7 @@ pub struct Link {
     pub mtu: Option<u32>,
     /// Default gateway.
     pub gateway: Option<IpAddr>,
-    /// Queueing discipline on the root qdisc, e.g. `fq_codel`.
+    /// The queueing discipline packets wait in, e.g. `fq_codel`.
     pub qdisc: Option<String>,
 }
 
@@ -56,13 +56,18 @@ impl Link {
     /// Reported so the UI can say "already good" rather than offering to enable
     /// something that is on: `fq_codel` is the default qdisc on most
     /// distribution kernels, and claiming credit for it would be exactly the
-    /// kind of invented improvement this project refuses to make.
+    /// kind of invented improvement this project refuses to make. Wi-Fi shows
+    /// `noqueue` because the kernel's Wi-Fi stack runs its own `fq_codel`.
     #[must_use]
     pub fn has_modern_qdisc(&self) -> bool {
         self.qdisc
             .as_deref()
-            .is_some_and(|q| matches!(q, "fq_codel" | "cake" | "fq" | "fq_pie"))
+            .is_some_and(|q| is_modern(q) || (q == "noqueue" && self.medium == Medium::WiFi))
     }
+}
+
+fn is_modern(qdisc: &str) -> bool {
+    matches!(qdisc, "fq_codel" | "cake" | "fq" | "fq_pie")
 }
 
 /// Find the interface carrying the default route.
@@ -71,7 +76,7 @@ impl Link {
 #[must_use]
 pub fn primary_link() -> Option<Link> {
     let mut link = primary_link_brief()?;
-    link.qdisc = root_qdisc(&link.name);
+    link.qdisc = qdisc_of(&link.name);
     Some(link)
 }
 
@@ -137,14 +142,36 @@ fn read_num<T: std::str::FromStr>(path: &Path) -> Option<T> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
-fn root_qdisc(iface: &str) -> Option<String> {
+fn qdisc_of(iface: &str) -> Option<String> {
     let out = std::process::Command::new("tc")
         .args(["qdisc", "show", "dev", iface])
         .output()
         .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().find(|l| l.contains(" root "))?;
-    line.split_whitespace().nth(1).map(str::to_owned)
+    queueing(&String::from_utf8_lossy(&out.stdout)).map(str::to_owned)
+}
+
+/// The discipline packets wait in, from `tc qdisc show`: the root one, or
+/// under a root that only gives each hardware queue its own (`mq`), the
+/// queues' own, one without latency management first.
+fn queueing(shown: &str) -> Option<&str> {
+    let (mut root, mut queues) = (None, Vec::new());
+    for line in shown.lines() {
+        let mut words = line.split_whitespace().skip(1);
+        let Some(name) = words.next() else {
+            continue;
+        };
+        match words.nth(1) {
+            Some("root") => root = Some(name),
+            Some("parent") => queues.push(name),
+            _ => {}
+        }
+    }
+    let root = root?;
+    if !matches!(root, "mq" | "mqprio") {
+        return Some(root);
+    }
+    let slow = queues.iter().find(|q| !is_modern(q));
+    Some(slow.or(queues.first()).copied().unwrap_or(root))
 }
 
 // ── Latency statistics ───────────────────────────────────────────────────────
@@ -398,6 +425,39 @@ pub fn dns_disclaimer() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `mq` text is what iproute2 prints for a wired card with several
+    /// hardware queues.
+    #[test]
+    fn the_queues_under_mq_are_judged() {
+        let mq = "qdisc mq 0: root \n\
+                  qdisc fq_codel 0: parent :2 limit 10240p flows 1024 quantum 1514\n\
+                  qdisc fq_codel 0: parent :1 limit 10240p flows 1024 quantum 1514\n";
+        assert_eq!(queueing(mq), Some("fq_codel"));
+        let one_plain = mq.replacen("fq_codel", "pfifo_fast", 1);
+        assert_eq!(queueing(&one_plain), Some("pfifo_fast"));
+        assert_eq!(
+            queueing(
+                "qdisc cake 8001: root refcnt 2 bandwidth 100Mbit\nqdisc ingress ffff: parent ffff:fff1 \n"
+            ),
+            Some("cake")
+        );
+        assert_eq!(queueing(""), None);
+    }
+
+    #[test]
+    fn only_wifi_manages_latency_without_a_qdisc() {
+        let link = |medium| Link {
+            name: "x".into(),
+            medium,
+            speed_mbps: None,
+            mtu: None,
+            gateway: None,
+            qdisc: Some("noqueue".into()),
+        };
+        assert!(link(Medium::WiFi).has_modern_qdisc());
+        assert!(!link(Medium::Virtual).has_modern_qdisc());
+    }
 
     #[test]
     fn median_resists_a_single_outlier() {
