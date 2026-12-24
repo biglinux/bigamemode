@@ -27,7 +27,7 @@ use bigame_core::optimization::{
 use bigame_core::overview::State;
 use bigame_core::video_config::VideoConfig;
 
-use crate::i18n::i18n;
+use crate::i18n::{error_text, i18n};
 use crate::widgets::status::Chip;
 
 // ── The machine ─────────────────────────────────────────────────────────────
@@ -39,8 +39,12 @@ use crate::widgets::status::Chip;
 )]
 #[derive(Debug, Clone)]
 pub struct Machine {
-    /// falcond's general configuration.
+    /// falcond's general configuration; its defaults when it could not be
+    /// read.
     pub general: FalcondConfig,
+    /// Why the general configuration could not be read, when its file is
+    /// there.
+    pub general_unread: Option<String>,
     /// The general launch settings.
     pub video: VideoConfig,
     /// `none`, then the schedulers installed that falcond knows.
@@ -69,8 +73,13 @@ impl Machine {
     #[must_use]
     pub fn detect() -> Self {
         let caps = bigame_core::capabilities::SchedExtCaps::detect();
+        let (general, general_unread) = match bigame_core::config::read_or_defaults() {
+            Ok(general) => (general, None),
+            Err(e) => (FalcondConfig::default(), Some(error_text(&e))),
+        };
         Self {
-            general: bigame_core::config::read().unwrap_or_default(),
+            general,
+            general_unread,
             video: bigame_core::video_config::load(),
             schedulers: bigame_core::sched::detect_installed(),
             sched: caps.switchable(),
@@ -303,6 +312,22 @@ pub fn missing_advice_row(title: &str, what: &str, advice: &str) -> adw::ActionR
     row.set_title(title);
     row.set_subtitle(&format!("{what}\n→ {advice}"));
     let chip = Chip::new(State::Missing);
+    row.add_suffix(chip.widget());
+    row
+}
+
+/// The row in place of falcond's settings when their file cannot be read:
+/// a change would write over what an administrator put there.
+#[must_use]
+pub fn unread_row(why: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(i18n("falcond's configuration could not be read"))
+        .subtitle(why)
+        .subtitle_lines(4)
+        .subtitle_selectable(true)
+        .use_markup(false)
+        .build();
+    let chip = Chip::new(State::Error);
     row.add_suffix(chip.widget());
     row
 }
