@@ -176,6 +176,19 @@ pub fn write_env_file(cfg: &VideoConfig) -> Result<()> {
     Ok(())
 }
 
+/// `value` as environment.d(5) reads it back: `$` starts a variable there, and
+/// a backslash escapes.
+fn environment_d_value(value: &str) -> String {
+    if !value.contains(['\\', '"', '\'', '$']) {
+        return value.to_owned();
+    }
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "$$");
+    format!("\"{escaped}\"")
+}
+
 /// The environment.d file at `path` holding `env`, or no file for none.
 fn write_env_file_at(path: &Path, env: &HashMap<String, String>) -> Result<()> {
     if env.is_empty() {
@@ -189,8 +202,7 @@ fn write_env_file_at(path: &Path, env: &HashMap<String, String>) -> Result<()> {
     keys.sort();
     let mut content = String::from("# Managed by BiGameMode. Do not edit manually.\n");
     for k in keys {
-        // environment.d is KEY=VALUE per line, no quoting required for our values.
-        let _ = writeln!(content, "{}={}", k, env[k]);
+        let _ = writeln!(content, "{k}={}", environment_d_value(&env[k]));
     }
     // The next login reads it whole or not at all.
     crate::whole_file::save(path, &content).context("write env file")
@@ -685,6 +697,25 @@ mod tests {
             b"[upscaling\nwine"
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// The expected lines were read back by systemd's
+    /// `30-systemd-environment-d-generator`.
+    #[test]
+    fn a_path_reaches_the_session_as_it_is() {
+        for (value, line) in [
+            ("/h/a b.conf", "/h/a b.conf"),
+            (
+                "dxgi.maxFrameRate = 60; d3d9.x = 1",
+                "dxgi.maxFrameRate = 60; d3d9.x = 1",
+            ),
+            (
+                r#"/h/my $HOME\x/a "b" c'.conf"#,
+                r#""/h/my $$HOME\\x/a \"b\" c'.conf""#,
+            ),
+        ] {
+            assert_eq!(environment_d_value(value), line);
+        }
     }
 
     #[test]
