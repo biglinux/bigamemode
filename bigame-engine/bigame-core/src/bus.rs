@@ -23,7 +23,7 @@ pub static SYSTEM: SharedBus = SharedBus::new(Connection::system);
 pub static SESSION: SharedBus = SharedBus::new(Connection::session);
 
 impl SharedBus {
-    const fn new(open: fn() -> zbus::Result<Connection>) -> Self {
+    pub(crate) const fn new(open: fn() -> zbus::Result<Connection>) -> Self {
         Self {
             open,
             current: Mutex::new(None),
