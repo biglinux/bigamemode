@@ -405,6 +405,7 @@ mod tests {
             wine_fsr_mode: WineFsrMode::Quality,
             vkbasalt_enabled: false,
             vkbasalt_config_path: None,
+            vkbasalt_own_config_path: None,
         }
     }
 

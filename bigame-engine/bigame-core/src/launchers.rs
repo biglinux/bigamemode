@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
 use crate::games::{DetectedGame, LauncherRef, Source};
@@ -48,7 +49,7 @@ const HEROIC_RUNNERS: &[&str] = &["legendary", "gog", "nile", "sideload"];
 const ELECTRON_AS_NODE: &str = "ELECTRON_RUN_AS_NODE";
 
 /// A game launcher, as it is installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Launcher {
     /// The Steam client.
     Steam,
@@ -621,10 +622,18 @@ fn behind<S: std::hash::BuildHasher>(
 }
 
 /// The launchers open now whose games would not get what the session holds
-/// (Tuning's variables and the Turbo preset's) until they are opened again.
+/// (Tuning's variables, the Turbo preset's and the person's own values of the
+/// same ones) until they are opened again.
 #[must_use]
 pub fn behind_the_session() -> Vec<Launcher> {
-    let session = crate::video_config::session_env(&crate::video_config::load());
+    let session = match crate::video_config::session_environment() {
+        Ok(session) => session,
+        Err(e) => {
+            tracing::warn!(target: "launch", error = %format!("{e:#}"),
+                "the open launchers could not be compared with the session");
+            return Vec::new();
+        }
+    };
     let vkbasalt_layer = crate::vkbasalt_layer::is_on();
     find_open(&snapshot())
         .into_iter()

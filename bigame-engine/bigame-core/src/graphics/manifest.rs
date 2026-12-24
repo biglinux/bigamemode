@@ -275,9 +275,9 @@ impl Manifest {
     pub fn save(&self, state_dir: &Path) -> Result<()> {
         let path = Self::path(state_dir, &self.game_key);
         let dir = path.parent().context("manifest path has no parent")?;
-        let new_dir = !dir.exists();
+        let first = !path.exists();
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        if new_dir {
+        if first {
             // The game's folder entry must survive a crash too.
             std::fs::File::open(state_dir)?.sync_all()?;
         }
@@ -356,6 +356,25 @@ pub(crate) fn unique_name(prefix: &str) -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("{prefix}{}-{n}", std::process::id())
+}
+
+/// Take the `flock` lock `operation` names on `file`, held until it is closed.
+///
+/// # Errors
+/// Returns an error if it cannot be taken; with `LOCK_NB`, also when it is
+/// held elsewhere.
+pub(super) fn flock(file: &std::fs::File, operation: libc::c_int) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // SAFETY: the descriptor is `file`'s, open for the length of the call.
+        if unsafe { libc::flock(file.as_raw_fd(), operation) } == 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
 }
 
 /// Whether `a` and `b` name the same folder, links resolved. A folder that

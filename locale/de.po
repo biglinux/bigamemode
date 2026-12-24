@@ -227,9 +227,21 @@ msgstr "%s wurde mit einem Fehler beendet"
 msgid "%s code, without its DLL"
 msgstr "Code für %s, ohne dessen DLL"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s could not be fixed: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/launcher_notice.rs:277
 msgid "%s could not be opened again"
 msgstr "%s konnte nicht erneut geöffnet werden"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "%s could not be removed"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "%s did not answer and is asked again later"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/launchers.rs:718
 #: bigame-engine/bigame-core/src/launchers.rs:741
@@ -362,6 +374,14 @@ msgstr "%s mit den Starteinstellungen von Big Game Mode gestartet"
 msgid "%s starts %s"
 msgstr "%s startet %s"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: another profile already matches %s"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: it runs a script, which Big Game Mode does not save"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2853
 msgid "%s switched on in the game's settings"
 msgstr "%s in den Spieleinstellungen eingeschaltet"
@@ -397,6 +417,10 @@ msgstr "%s wurde angefordert, aber kein Scheduler ist geladen"
 #: bigame-engine/bigame-ui/src/widgets/launcher_notice.rs:261
 msgid "%s was reopened with the current settings"
 msgstr "%s wurde mit den aktuellen Einstellungen neu geöffnet"
+
+#: bigame-core/src/migration.rs
+msgid "%s was saved as %s, but the old profile could not be removed: %s"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:317
 msgid "%s was saved for the connection, but NetworkManager does not report it in use yet"
@@ -512,6 +536,10 @@ msgstr "%s: in der Sitzungsumgebung. Steam war bereits geöffnet und behält die
 #: bigame-engine/bigame-core/src/booster/report.rs:150
 msgid "%s: no measurable change"
 msgstr "%s: keine messbare Änderung"
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "%s: not applied"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/migration.rs:318
 msgid "%s: removed fields falcond ignores"
@@ -669,6 +697,10 @@ msgstr "Ein Mikro-Compositor um das Spiel: Skalierung, Bildratenbegrenzung, stab
 msgid "A native Linux game is capped only when Big Game Mode starts it (Games → Launch)."
 msgstr "Ein natives Linux-Spiel wird nur begrenzt, wenn Big Game Mode es startet (Spiele → Starten)."
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "A new file cannot take every line of this profile"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "A new layout: what used to be seven pages is six, each with one purpose, and the game library says how each game runs on Linux."
 msgstr "Ein neuer Aufbau: Aus bisher sieben Seiten werden sechs, jede mit einem Zweck, und die Spielebibliothek zeigt, wie jedes Spiel unter Linux läuft."
@@ -684,6 +716,10 @@ msgstr "Ein Profil für jedes Spiel"
 #: data/com.biglinux.BiGameMode.metainfo.xml:53
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "Ein Profil wird nur dann als angewendet angezeigt, wenn falcond es bestätigt, und Startseite, Infobereich und Details stimmen immer überein"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
@@ -2116,10 +2152,6 @@ msgstr "Löschen"
 msgid "Delete Profile"
 msgstr "Profil löschen"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1358
-msgid "Delete Profile?"
-msgstr "Profil löschen?"
-
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1962
 msgid "Delete profile"
 msgstr "Profil löschen"
@@ -2751,6 +2783,14 @@ msgstr "Spiel erkannt"
 msgid "Game detected. Waiting for its profile."
 msgstr "Spiel erkannt. Warten auf sein Profil."
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is already being updated"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is updated only while no game runs"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:364
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:232
 msgid "Game library"
@@ -2920,6 +2960,10 @@ msgstr "Gamescope würde nicht laufen"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:783
 msgid "Gamescope would run"
 msgstr "Gamescope würde laufen"
+
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "Gamescope's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/rules.rs:89
 msgid "Gamescope's frame limit (-r)"
@@ -3376,6 +3420,10 @@ msgstr "Installiert. Pro Spiel angezeigt, laut seinem Profil (Aus, An, Erzwungen
 msgid "Installed; every replaced file was backed up"
 msgstr "Installiert; jede ersetzte Datei wurde gesichert"
 
+#: bigame-engine/bigame-ui/src/widgets/error_indicator.rs
+msgid "Installing the missing packages…"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:226
 msgid "Insufficient History"
 msgstr "Zu wenig Verlauf"
@@ -3462,6 +3510,10 @@ msgstr "Journal und Protokolldateien"
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:207
 msgid "Keep %s"
 msgstr "%s behalten"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Keep both"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1705
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1821
@@ -4164,6 +4216,10 @@ msgstr "Keine erzeugten Frames von OptiScaler. Die eigene Frame-Generierung des 
 msgid "No help available for this view."
 msgstr "Für diese Ansicht ist keine Hilfe verfügbar."
 
+#: bigame-engine/bigame-ui/src/views/details/problems.rs
+msgid "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:376
 msgid "No preference asked for"
 msgstr "Keine Präferenz angefordert"
@@ -4315,6 +4371,10 @@ msgstr "Nicht installiert. Visuelle Filter (Schärfung, Farbe) für Vulkan- und 
 msgid "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable."
 msgstr "Nicht installiert. falcond wendet das Leistungsprofil jedes Spiels an (Energieprofil, CPU-Scheduler, 3D V-Cache), solange Turbo eingeschaltet ist; ohne falcond wendet Turbo nur die allgemeinen Einstellungen und Voreinstellungen an, und diese Optionen sind nicht verfügbar."
 
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Not left out here, but changed in Games or AI Graphics: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1596
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:451
 msgid "Not listed"
@@ -4359,10 +4419,6 @@ msgstr "Nicht empfohlen"
 #: bigame-engine/bigame-ui/src/views/telemetry.rs:240
 msgid "Not reported"
 msgstr "Nicht gemeldet"
-
-#: bigame-engine/bigame-ui/src/views/settings.rs:537
-msgid "Not restored (close them and try again): %s"
-msgstr "Nicht wiederhergestellt (schließen Sie sie und versuchen Sie es erneut): %s"
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
@@ -4631,6 +4687,14 @@ msgstr "Eine Regel zieht sich durch das Projekt: Nichts wird angeboten, was der 
 msgid "One view"
 msgstr "Eine Ansicht"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Online game information is off in Settings"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:812
 msgid "Only for the FSR filter"
 msgstr "Nur für den FSR-Filter"
@@ -4690,6 +4754,10 @@ msgstr "Nach dem Start eines Spiels Optimierung öffnen, um zu sehen, was es tat
 msgid "Open Tuning"
 msgstr "Feinabstimmung öffnen"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:221
 msgid "Open its menu (⋮) and choose Create with Wizard, or Edit when it already has a profile."
 msgstr "Sein Menü (⋮) öffnen und Mit Assistent erstellen wählen, oder Bearbeiten, wenn es bereits ein Profil hat."
@@ -4697,6 +4765,10 @@ msgstr "Sein Menü (⋮) öffnen und Mit Assistent erstellen wählen, oder Bearb
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1255
 msgid "Open official page"
 msgstr "Offizielle Seite öffnen"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open the existing one"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:115
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:127
@@ -5228,10 +5300,6 @@ msgstr "Profil für %s"
 msgid "Profile imported"
 msgstr "Profil importiert"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:729
-msgid "Profile imported via drag-and-drop"
-msgstr "Profil per Drag & Drop importiert"
-
 #: bigame-engine/bigame-core/src/profiles.rs:241
 #: bigame-engine/bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
@@ -5548,10 +5616,6 @@ msgstr "Neu erstellen"
 msgid "Reinstall falcond. If it keeps happening, report it and include the Support report."
 msgstr "falcond neu installieren. Passiert es weiterhin, bitte melden und den Support-Bericht beifügen."
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1359
-msgid "Remove \"%s\" permanently?"
-msgstr "\"%s\" dauerhaft entfernen?"
-
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1081
 msgid "Remove the launch option"
 msgstr "Startoption entfernen"
@@ -5559,6 +5623,14 @@ msgstr "Startoption entfernen"
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2912
 msgid "Removing the launch option…"
 msgstr "Startoption wird entfernt…"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename this profile?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:341
 #: bigame-engine/bigame-ui/src/views/tuning.rs:728
@@ -5599,6 +5671,10 @@ msgstr "Reparieren legt fehlende Dateien zurück; eine geänderte Binärdatei ge
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr "Reparieren legt in diesem Spiel jetzt nichts mehr zurück; Grafik des Spiels wiederherstellen entfernt, was Big Game Mode abgelegt hat"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Replace it"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
 msgid "Report copied"
@@ -5831,6 +5907,14 @@ msgstr "Profil zuerst speichern?"
 msgid "Save to file…"
 msgstr "In Datei speichern…"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save without them"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save your changes?"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2962
 msgid "Save your choice?"
 msgstr "Auswahl speichern?"
@@ -6049,6 +6133,10 @@ msgstr "Damit aus Steam gestartete Spiele auch bei geschlossenem Fenster bemerkt
 msgid "Softer, with more frames."
 msgstr "Weicher, mit mehr Frames."
 
+#: bigame-ui/src/views/settings.rs
+msgid "Some games were not restored"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/home.rs:698
 #: bigame-engine/bigame-ui/src/views/home.rs:703
 #: bigame-engine/bigame-ui/src/views/settings.rs:210
@@ -6132,6 +6220,10 @@ msgstr "Das Spiel unter Spiele → ⋮ → Starten (Turbo) starten. Ein Steam-Sp
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1075
 msgid "Start this game with Turbo on and this profile"
 msgstr "Dieses Spiel mit eingeschaltetem Turbo und diesem Profil starten"
+
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1464
 msgid "Started through"
@@ -6278,6 +6370,10 @@ msgstr "Schritt für Schritt"
 msgid "Still to be restored: %s"
 msgstr "Noch wiederherzustellen: %s"
 
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stop measuring"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "Das Stoppskript sollte ein absoluter Pfad sein"
@@ -6285,6 +6381,10 @@ msgstr "Das Stoppskript sollte ein absoluter Pfad sein"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:218
 msgid "Stopped: Turbo is off"
 msgstr "Gestoppt: Turbo ist aus"
+
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stopping…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/logs.rs:48
 msgid "Success"
@@ -6667,6 +6767,10 @@ msgstr "Das neueste stabile Release auf der GitHub-Seite von OptiScaler, nie äl
 msgid "The notice names what was in the game besides the game itself, read from the game while it ran, with the game's reason"
 msgstr "Der Hinweis nennt, was außer dem Spiel selbst darin lief, aus dem laufenden Spiel gelesen, mit dem Grund, den das Spiel angab"
 
+#: bigame-engine/bigame-ui/src/profile_offer.rs
+msgid "The old profile is still there: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/app.rs:543
 msgid "The per-game optimization service failed, so games are not being optimized."
 msgstr "Der Dienst für die Optimierung pro Spiel ist fehlgeschlagen, daher werden Spiele nicht optimiert."
@@ -6724,6 +6828,10 @@ msgstr "Das Profil fordert einen sched-ext-Scheduler an, aber auf diesem Rechner
 #: bigame-engine/bigame-ui/src/views/profiles.rs:2067
 msgid "The profile for %s will be removed. This cannot be undone."
 msgstr "Das Profil für %s wird entfernt. Dies kann nicht rückgängig gemacht werden."
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "The profile has changes that are not saved."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:357
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:410
@@ -6895,6 +7003,14 @@ msgstr "Die Einstellung dieses Spiels bleibt erhalten und gilt, sobald lsfg-vk i
 msgid "This game's settings"
 msgstr "Einstellungen dieses Spiels"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "This game's settings file is damaged, so its settings start over. The damaged file is kept as %s"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This is the profile for %a. Rename it, and it is for %b only; keep both, and %a keeps the profile it has."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:305
 msgid "This kernel has no sched-ext"
 msgstr "Dieser Kernel hat kein sched-ext"
@@ -6988,6 +7104,14 @@ msgstr "Turbo konnte zwischen zwei Durchläufen nicht umgeschaltet werden"
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Turbo konnte nicht eingeschaltet werden; das Spiel startet ohne sein Profil. Siehe Startseite."
 
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off: %s"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
 msgstr "Turbo stellt genau das wieder her, was es vorgefunden hat, und Ihre Spielprofile kommen im Spiel an."
@@ -7003,6 +7127,10 @@ msgstr "Turbo mit einem Klick"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:114
 msgid "Turbo is falcond's service, as systemd reports it: on means enabled and running, off means stopped. Nothing is claimed that systemd does not confirm."
 msgstr "Turbo ist der falcond-Dienst, wie systemd ihn meldet: An bedeutet aktiviert und laufend, Aus bedeutet gestoppt. Nichts wird behauptet, was systemd nicht bestätigt."
+
+#: bigame-engine/bigame-ui/src/window.rs
+msgid "Turbo is not back to normal"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:144
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:149
@@ -7829,6 +7957,10 @@ msgstr "Ja, durch die Feinabstimmung"
 msgid "Yes, by the game's profile (Always)"
 msgstr "Ja, durch das Profil des Spiels (Immer)"
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "You already have a profile for %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1721
 msgid "Your choice"
 msgstr "Auswahl"
@@ -7920,6 +8052,10 @@ msgstr "ein Administrator hat den Dienst von falcond gesperrt (masked), daher wi
 #: bigame-engine/bigame-core/src/graphics/backend.rs:36
 msgid "an external component Big Game Mode does not distribute, install or remove"
 msgstr "eine externe Komponente, die Big Game Mode weder verteilt noch installiert oder entfernt"
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "an original could not go back, as its folder is not in the game any more; it was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/plan.rs:721
 msgid "another tool already hooks the game"
@@ -8319,6 +8455,10 @@ msgstr "Allgemeines Proton-Profil von falcond"
 msgid "falcond's general Proton profile is applied: this game has no profile of its own"
 msgstr "Das allgemeine Proton-Profil von falcond ist angewendet: Dieses Spiel hat kein eigenes Profil"
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "falcond's own profile for this game applies in its place."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:317
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "Die eigenen Einstellungen von falcond, der CPU-Governor, die Verfügbarkeit von sched-ext, die Gamescope-Optionen, die dieser Build akzeptiert, und die Umgebungsdatei."
@@ -8517,6 +8657,10 @@ msgstr "seine Frame-Generierung ist experimentell und erhöht die Latenz"
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr "sein Protokoll nennt, was fehlt; Big Game Mode ändert seine Dateien nicht"
 
+#: bigame-engine/bigame-core/src/graphics/mod.rs
+msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:758
 msgid "jitter"
 msgstr "Jitter"
@@ -8649,6 +8793,10 @@ msgstr "Leichteres Modell von lsfg-vk"
 #: bigame-engine/bigame-core/src/fg.rs:722
 msgid "lsfg-vk's profile “%s” also covers other games; change this game's frame generation in lsfg-vk-ui"
 msgstr "das lsfg-vk-Profil „%s“ gilt auch für andere Spiele; die Frame-Generierung dieses Spiels in lsfg-vk-ui ändern"
+
+#: bigame-core/src/fg.rs
+msgid "lsfg-vk's settings file is of a version Big Game Mode does not write; change it in lsfg-vk-ui instead"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:305
 msgid "lsfg-vk: the global switch, your Lossless.dll and each game's multiplier. It raises the frame rate you see, not the one the game renders."
@@ -9149,6 +9297,10 @@ msgstr "die ausführbare Datei ist 32-Bit, und Direct3D-12-Spiele sind 64-Bit: D
 msgid "the executable links %s"
 msgstr "die ausführbare Datei bindet %s ein"
 
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:261
 msgid "the game has just started; OptiScaler has not reported yet"
 msgstr "das Spiel wurde gerade gestartet; OptiScaler hat sich noch nicht gemeldet"
@@ -9418,10 +9570,6 @@ msgstr "die Variablen PROTON_FSR4_UPGRADE=1 (GE-Proton, das auch den Anbieter he
 msgid "the vkBasalt shaders are not all in place"
 msgstr "die vkBasalt-Shader sind nicht alle vorhanden"
 
-#: bigame-engine/bigame-ui/src/profile_offer.rs:333
-msgid "the worker thread failed"
-msgstr "der Arbeitsthread ist fehlgeschlagen"
-
 #: bigame-engine/bigame-ui/src/crash_watch.rs:326
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:612
 #: bigame-engine/bigame-ui/src/views/home.rs:279
@@ -9437,6 +9585,14 @@ msgstr "der Worker-Thread wurde beendet"
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1325
 msgid "there is no earlier version to go back to"
 msgstr "es gibt keine frühere Version, zu der zurückgegangen werden kann"
+
+#: bigame-core/src/graphics/transaction.rs
+msgid "these files could not be put back, and Restore tries them again: %s"
+msgstr ""
+
+#: bigame-core/src/graphics/mod.rs
+msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:484
 #: bigame-engine/bigame-core/src/recommend.rs:173

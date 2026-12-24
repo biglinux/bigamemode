@@ -2336,11 +2336,10 @@ fn change_version(page: &Rc<Page>, to: Option<bigame_core::graphics::optiscaler:
     });
 }
 
-/// What a Restore did ([`graphics::restore`]), as one toast — the page's and
-/// the Profiles menu's alike: files another program changed since and left
-/// alone, where the user's edited `OptiScaler` settings went, and a game
-/// setting that could not be put back yet are said, not hidden behind a
-/// success.
+/// What a Restore did ([`graphics::restore`]), as one text for the page, the
+/// Profiles menu and Settings: files left in the game, where the user's edited
+/// `OptiScaler` settings went, and a game setting that could not be put back
+/// yet are said, not hidden behind a success.
 pub(crate) fn restoration_text(
     result: Result<anyhow::Result<graphics::Restoration>, Box<dyn std::any::Any + Send>>,
 ) -> String {
@@ -2355,7 +2354,13 @@ pub(crate) fn restoration_text(
         .iter()
         .filter(|o| matches!(o, FileOutcome::KeptChanged(_)))
         .count();
-    let mut text = if kept == 0 {
+    let behind_links = done.behind_links();
+    let mut text = if !behind_links.is_empty() {
+        labelled(
+            &i18n("Could not restore"),
+            &i18n(graphics::BEHIND_LINKS).replace("%s", &behind_links),
+        )
+    } else if kept == 0 {
         i18n("The game's files are as they were before")
     } else {
         format!(
@@ -2363,16 +2368,26 @@ pub(crate) fn restoration_text(
             i18n("Restored; files another program changed since were left alone")
         )
     };
-    // The user's OptiScaler settings went with its ini: where the copy is.
+    // The user's OptiScaler settings went with its ini, and an original can
+    // have no folder to go back to: where the copy is.
     for o in &done.files {
-        if let FileOutcome::EditedCopyKept(_, copy) = o {
-            let _ = write!(
-                text,
-                " · {}",
-                i18n("your edited settings were kept in %s")
-                    .replace("%s", &copy.display().to_string())
-            );
-        }
+        let (said, copy) = match o {
+            FileOutcome::EditedCopyKept(_, copy) => {
+                (i18n("your edited settings were kept in %s"), copy)
+            }
+            FileOutcome::OriginalKept(_, copy) => (
+                i18n(
+                    "an original could not go back, as its folder is not in the game any more; it was kept in %s",
+                ),
+                copy,
+            ),
+            _ => continue,
+        };
+        let _ = write!(
+            text,
+            " · {}",
+            said.replace("%s", &copy.display().to_string())
+        );
     }
     if let Some(why) = &done.settings_error {
         let _ = write!(

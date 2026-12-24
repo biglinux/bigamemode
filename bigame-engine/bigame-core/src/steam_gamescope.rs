@@ -29,7 +29,9 @@
 use anyhow::Result;
 
 use crate::error::UserError;
+use crate::game_settings::GameSettings;
 use crate::gamescope::{Config, Mode};
+use crate::launcher_change::{Begun, For, LauncherChange, OwnFile, Turn};
 use crate::steam::{COMMAND, Inserted, is_command, option_words};
 use crate::text::N_;
 
@@ -233,7 +235,10 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
     if apps.is_empty() {
         return Ok(Applied::NotSteam);
     }
-    let mut settings = crate::game_settings::load(process)?;
+    let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
+        return Ok(Applied::SteamRunning);
+    };
+    let settings = crate::game_settings::load(process)?;
     // Older versions wrote Wine FSR's switch apart, with no record of it in
     // `steam_env`: it goes out once, and comes back under the record if it
     // is still wanted.
@@ -268,9 +273,7 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
             [command]
         ));
     }
-    let record = env_record_path();
-    let mut records: std::collections::BTreeMap<String, Inserted> =
-        crate::mangohud::read_record(&record)?;
+    let records: EnvRecords = crate::mangohud::read_record(&env_record_path())?;
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
     let plan = plan(
         &accounts,
@@ -283,21 +286,32 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
         },
         &wanted,
     );
-    crate::steam::set_all(&plan.changes)?;
-    if records.get(process) != Some(&plan.env) {
-        records.insert(process.to_owned(), plan.env);
-        crate::mangohud::write_record(&record, &records)?;
-    }
-    settings.steam_gamescope = wanted.gamescope.filter(|_| plan.segment_written);
-    settings.steam_env = wanted.env;
-    settings.steam_wine_fsr_off = wanted.wine_fsr_off;
-    crate::game_settings::save(process, &settings)?;
+    let gamescope = wanted.gamescope.filter(|_| plan.segment_written);
+    turn.make(LauncherChange {
+        own: vec![
+            OwnFile::changed(env_record_path(), |records: &mut EnvRecords| {
+                records.insert(process.to_owned(), plan.env);
+            })?,
+            OwnFile::changed(
+                crate::game_settings::path(process)?,
+                |settings: &mut GameSettings| {
+                    settings.steam_gamescope = gamescope;
+                    settings.steam_env = wanted.env;
+                    settings.steam_wine_fsr_off = wanted.wine_fsr_off;
+                },
+            )?,
+        ],
+        steam: plan.changes,
+        ..LauncherChange::default()
+    })?;
     Ok(if plan.theirs {
         Applied::TheirGamescope(plan.last)
     } else {
         Applied::Written(plan.last)
     })
 }
+
+type EnvRecords = std::collections::BTreeMap<String, Inserted>;
 
 /// Where the variables put into each account's launch options are
 /// recorded, by game.

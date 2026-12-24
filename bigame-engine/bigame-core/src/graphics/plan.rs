@@ -194,7 +194,17 @@ fn native_choice(r: &Report, vendor: GpuVendor, dlss_runs: bool) -> Option<(&'st
 /// What works without the game's help, for a game AI Graphics cannot
 /// upscale: scaling the finished image from outside it, and frame
 /// generation outside it. Neither is AI Graphics' to switch on here.
-fn outside_the_game() -> Vec<Step> {
+///
+/// A game that has anti-cheat, or may have, or that the game list blocks, gets
+/// Gamescope alone: lsfg-vk is a Vulkan layer loaded into the game, which is
+/// what anti-cheat looks for.
+fn outside_the_game(r: &Report) -> Vec<Step> {
+    let blocked = r.listed.as_ref().is_some_and(|e| e.block.is_some());
+    if blocked || !r.anti_cheat.is_empty() || r.scan_truncated || r.scan_unreadable.is_some() {
+        return vec![Step::Instead(Text::plain(N_(
+            "Gamescope's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game",
+        )))];
+    }
     vec![
         Step::Instead(Text::plain(N_(
             "Gamescope's or Wine's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game",
@@ -209,6 +219,11 @@ fn outside_the_game() -> Vec<Step> {
 /// injected.
 pub const TOO_LARGE_TO_CHECK: &str = N_(
     "the game's folder has too many files to check them all for anti-cheat, so nothing is injected into it",
+);
+
+/// Why a game with a folder the scan could not list gets nothing injected.
+pub const FOLDER_NOT_READ: &str = N_(
+    "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game",
 );
 
 /// Build the plan for a game.
@@ -283,7 +298,7 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
                     Step::Note(why),
                 ]
                 .into_iter()
-                .chain(outside_the_game())
+                .chain(outside_the_game(r))
                 .collect(),
             ),
         };
@@ -343,10 +358,17 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
         }
         return p;
     }
-    // A folder too large to read whole may hold anti-cheat the scan never
-    // reached: nothing is injected into it.
-    if r.scan_truncated {
-        let mut p = keep_native(Text::plain(TOO_LARGE_TO_CHECK));
+    // A folder not read whole may hold anti-cheat the scan never reached:
+    // nothing is injected into it.
+    let not_checked = match &r.scan_unreadable {
+        Some(folder) => Some(Text::with(
+            FOLDER_NOT_READ,
+            [r.install_root.join(folder).display().to_string()],
+        )),
+        None => r.scan_truncated.then(|| Text::plain(TOO_LARGE_TO_CHECK)),
+    };
+    if let Some(why) = not_checked {
+        let mut p = keep_native(why);
         if native.is_none() {
             p.standing = Standing::Blocked;
         }
@@ -627,7 +649,7 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
                 [b.label()],
             )));
         }
-        steps.extend(outside_the_game());
+        steps.extend(outside_the_game(r));
         return nothing(
             Standing::NotRecommended,
             Text::plain(N_("no upscaler for OptiScaler to take over")),
@@ -995,6 +1017,7 @@ mod tests {
             render_gpu: Some(0),
             installed: None,
             scan_truncated: false,
+            scan_unreadable: None,
             listed: None,
             proton: None,
             components: vec![],
@@ -1602,6 +1625,46 @@ mod tests {
             plan(&r, &recommended(), &Context::default()).standing,
             Standing::Blocked
         );
+        // A folder that cannot be read is named, not called too large.
+        let mut r = report(sottr(), gpu(GpuVendor::Amd, Some(4)));
+        r.scan_unreadable = Some("bin".into());
+        let p = plan(&r, &recommended(), &Context::default());
+        assert!(p.optiscaler.is_none() && p.files.is_empty());
+        assert!(p.steps.iter().any(|s| {
+            let text = s.text().english();
+            text.contains("bin") && text != TOO_LARGE_TO_CHECK
+        }));
+    }
+
+    #[test]
+    fn a_game_with_anti_cheat_is_offered_no_layer() {
+        let instead = |r: &Report| -> Vec<String> {
+            plan(r, &recommended(), &Context::default())
+                .steps
+                .iter()
+                .filter(|s| matches!(s, Step::Instead(_)))
+                .map(|s| s.text().english())
+                .collect()
+        };
+        let plain = report(Native::default(), gpu(GpuVendor::Amd, Some(4)));
+        assert!(instead(&plain).iter().any(|s| s.contains("lsfg-vk")));
+        let mut protected = plain.clone();
+        protected.anti_cheat = vec![AntiCheat {
+            name: "BattlEye".into(),
+            evidence: "BattlEye".into(),
+        }];
+        let mut unread = plain.clone();
+        unread.scan_unreadable = Some("bin".into());
+        let mut too_large = plain.clone();
+        too_large.scan_truncated = true;
+        let mut blocked = plain;
+        blocked.listed = listed("[[game]]\nsteam_app_id = \"1\"\nblock = \"it bans\"\n");
+        assert!(blocked.listed.is_some());
+        for r in [protected, unread, too_large, blocked] {
+            let offered = instead(&r);
+            assert_eq!(offered.len(), 1, "{offered:?}");
+            assert!(offered[0].contains("Gamescope") && !offered[0].contains("lsfg-vk"));
+        }
     }
 
     #[test]

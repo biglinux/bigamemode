@@ -17,7 +17,7 @@ use libadwaita as adw;
 use bigame_core::overview::{Snapshot, State};
 
 use crate::i18n::{N_, i18n};
-use crate::widgets::status::{self, Body, Chip, StatusRow};
+use crate::widgets::status::{self, Body, Chip, Line, StatusRow};
 
 /// One stage of the pipeline strip.
 #[derive(Clone)]
@@ -623,7 +623,7 @@ impl Pipeline {
         }
         body = body.note(&i18n("Evidence: OptiScaler's log in the game folder, written since the process started, and the DLLs the game mapped."));
         let mut rows = body.build();
-        rows.extend(self.ai_installs.borrow().iter().cloned());
+        rows.extend(self.ai_installs.borrow().iter().cloned().map(Line::Row));
         self.ai.set_body(rows);
     }
 
@@ -633,13 +633,14 @@ impl Pipeline {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let found = gio::spawn_blocking(|| {
+                let state = bigame_core::graphics::state_dir();
                 bigame_core::graphics::installed()
                     .into_iter()
                     .map(|t| {
                         let status = bigame_core::graphics::status(&t);
                         let version = bigame_core::graphics::manifest::Manifest::load(
-                            &bigame_core::graphics::state_dir(),
-                            &t.key(),
+                            &state,
+                            &bigame_core::graphics::record_key(&state, &t),
                         )
                         .ok()
                         .flatten()
