@@ -326,7 +326,7 @@ async fn take_turns(
                 return Ok(false);
             }
             let stats = recorded.context(UserError::plain(N_(
-                "the game rendered too few frames to measure: it may have closed, or not started through MangoHud",
+                "The game rendered too few frames to measure: it may have closed, or not started through MangoHud. Install mangohud (and lib32-mangohud for a 32-bit game) or give the game more seconds to reach the scene, then measure again.",
             )))?;
             if !warmup {
                 match arm {

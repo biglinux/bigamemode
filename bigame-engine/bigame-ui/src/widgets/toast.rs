@@ -102,17 +102,26 @@ pub fn with_action(
 /// *Details* button that shows the technical text. It does not wait for the
 /// toasts already there. The full error also goes to the log.
 pub fn error(widget: &impl IsA<gtk4::Widget>, message: &str, details: &str) {
+    refused(widget, message, details);
+}
+
+/// [`error`] for an action the person tries again: its toast is dismissed
+/// then, or the old answer would still stand beside the new one.
+pub fn refused(
+    widget: &impl IsA<gtk4::Widget>,
+    message: &str,
+    details: &str,
+) -> Option<adw::Toast> {
     tracing::warn!(message, details, "shown to the user");
-    let Some(overlay) = overlay_for(widget, message) else {
-        return;
-    };
+    let overlay = overlay_for(widget, message)?;
     let toast = plain(message);
     toast.set_timeout(8);
     toast.set_priority(adw::ToastPriority::High);
     if !details.is_empty() {
         add_details(&toast, &overlay, message, details);
     }
-    overlay.add_toast(toast);
+    overlay.add_toast(toast.clone());
+    Some(toast)
 }
 
 /// Characters one line of a toast holds in the main window; the rest is cut.

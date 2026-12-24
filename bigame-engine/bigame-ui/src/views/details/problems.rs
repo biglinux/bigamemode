@@ -198,9 +198,14 @@ impl Problems {
         &self.group
     }
 
-    fn update_summary(&self) {
+    /// How many findings need attention.
+    pub fn total(&self) -> usize {
         let (runtime, health) = *self.counts.borrow();
-        let total = runtime + health;
+        runtime + health
+    }
+
+    fn update_summary(&self) {
+        let total = self.total();
         let (icon, title) = if total == 0 {
             ("emblem-ok-symbolic", i18n("Nothing needs attention"))
         } else {

@@ -33,9 +33,8 @@ pub struct ErrorIndicator {
 impl ErrorIndicator {
     pub fn new() -> Self {
         let button = gtk4::Button::builder()
-            .icon_name("dialog-information-symbolic")
+            .icon_name("dialog-warning-symbolic")
             .css_classes(["error-indicator", "circular"])
-            .tooltip_text(i18n("Service Issues Detected"))
             .visible(false)
             .build();
 
@@ -89,6 +88,7 @@ impl ErrorIndicator {
                         && let Some(display) = gtk4::gdk::Display::default()
                     {
                         display.clipboard().set_text(text);
+                        crate::widgets::toast::show(&button, &i18n("Copied"));
                     }
                 });
             }
@@ -145,6 +145,12 @@ impl ErrorIndicator {
     }
 
     fn show(&self, problem: Problem) {
+        // While its action runs the button says that instead.
+        if self.button.get_sensitive() {
+            self.button.set_tooltip_text(Some(&problem.title));
+            self.button
+                .update_property(&[gtk4::accessible::Property::Label(&problem.title)]);
+        }
         *self.problem.borrow_mut() = problem;
         self.button.set_visible(true);
     }
@@ -191,7 +197,9 @@ fn run_action(button: &gtk4::Button, cmd: Vec<String>, done: Option<Rc<dyn Fn()>
             button.set_icon_name(&icon);
         }
         button.set_tooltip_text(tooltip.as_deref());
-        button.reset_property(gtk4::AccessibleProperty::Label);
+        button.update_property(&[gtk4::accessible::Property::Label(
+            tooltip.as_deref().unwrap_or_default(),
+        )]);
         button.set_sensitive(true);
         if let Some(details) = failure {
             tracing::warn!(command = %shown, error = %details, "the missing packages were not installed");

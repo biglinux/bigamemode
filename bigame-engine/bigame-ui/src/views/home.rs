@@ -334,9 +334,7 @@ pub fn build(
     // The button is deliberately NOT focused on start-up: a focused button is
     // the target of any activation the toolkit delivers, and this one changes
     // system state. It is one Tab away.
-    button.set_state(&State::Working {
-        step: i18n("Reading Turbo's state"),
-    });
+    button.set_state(&State::Reading);
 
     // ── Activation: the button, or `app.turbo` from the tray ────────────
     let start: Rc<dyn Fn(bool, Ended)> = {
@@ -520,7 +518,7 @@ pub fn build(
         let switching = Rc::clone(&switching_preset);
         let root = home_root.clone();
         let show = Rc::clone(&show_report);
-        let known = Cell::new(false);
+        let (known, resynced) = (Cell::new(false), Cell::new(false));
         crate::standing::subscribe(move |standing| {
             // A switch from here answers for itself when it ends.
             if switching.get() || (known.get() && !button.state().is_interactive()) {
@@ -529,7 +527,8 @@ pub fn build(
             let headline = standing.headline();
             // Between two states, or unreadable: what is shown stays, since
             // neither is Turbo going off.
-            if known.get() && matches!(headline, Headline::Changing | Headline::TurboUnreadable) {
+            let settled = !matches!(headline, Headline::Changing | Headline::TurboUnreadable);
+            if known.get() && !settled {
                 return;
             }
             let first = !known.replace(true);
@@ -552,7 +551,7 @@ pub fn build(
                 }
                 notice.check(false);
             }
-            if first && headline != Headline::TurboUnreadable {
+            if settled && !resynced.replace(true) {
                 resync_preset(on, &card, &notice);
             }
             let state = shown(standing, attempt.borrow().as_ref());
@@ -645,15 +644,14 @@ pub fn build(
                     let net = net_tile.clone();
                     glib::spawn_future_local(async move {
                         let target = crate::settings::load().ping_target;
-                        let ms = gio::spawn_blocking(move || {
+                        let ping = gio::spawn_blocking(move || {
                             crate::views::telemetry::read_ping_ms(&target)
                         })
-                        .await
-                        .ok()
-                        .flatten();
-                        match ms.and_then(|m| m.parse::<f64>().ok()) {
-                            Some(ms) => net.set(&format!("{ms:.1} ms"), ms),
-                            None => net.set(&net_fallback(), 0.0),
+                        .await;
+                        if let Ok(Ok(Some(ms))) = ping {
+                            net.set(&format!("{ms:.1} ms"), ms);
+                        } else {
+                            net.set(&net_fallback(), 0.0);
                         }
                     });
                 }

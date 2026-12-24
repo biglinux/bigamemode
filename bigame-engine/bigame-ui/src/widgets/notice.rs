@@ -11,6 +11,7 @@
 //! one is chosen.
 
 use adw::prelude::*;
+use gtk4::glib;
 use libadwaita as adw;
 
 use bigame_core::optimization::Conflict;
@@ -219,7 +220,22 @@ pub fn ask_conflict(
     dialog.set_default_response(Some("keep"));
     dialog.set_close_response("keep");
     dialog.connect_response(None, move |_, response| on_choice(response == "use"));
+    return_focus(&dialog, anchor);
     dialog.present(Some(anchor));
+}
+
+/// Give the focus to `row`, which `dialog` is asked about, once it closes: a
+/// picker's list, where the focus was, is gone by then.
+pub fn return_focus(dialog: &adw::AlertDialog, row: &impl IsA<gtk4::Widget>) {
+    let row = row.downgrade();
+    dialog.connect_closed(move |_| {
+        let row = row.clone();
+        glib::idle_add_local_once(move || {
+            if let Some(row) = row.upgrade() {
+                row.grab_focus();
+            }
+        });
+    });
 }
 
 /// Start a sentence with a capital: the matrix writes its reasons as

@@ -152,9 +152,10 @@ impl Panel {
         }
         if let Some(note) = &said.note {
             let row = adw::ActionRow::builder()
-                .subtitle(note)
-                .subtitle_lines(4)
+                .title(note)
+                .title_lines(0)
                 .use_markup(false)
+                .css_classes(["game-info-details"])
                 .build();
             row.add_prefix(&gtk4::Image::from_icon_name("dialog-information-symbolic"));
             self.add(group, &row);
@@ -234,10 +235,12 @@ impl Panel {
             }
             Peak::NotEnough(o) => {
                 peak.set_title(&i18n("Insufficient History"));
-                let (samples, span) = o.map_or((0, 0), |o| (o.samples, o.span));
+                let read = match o {
+                    Some(o) if o.samples > 0 => observed_text(o.samples, o.span),
+                    _ => i18n("No count has been read yet."),
+                };
                 peak.set_subtitle(&format!(
-                    "{} {}",
-                    observed_text(samples, span),
+                    "{read} {}",
                     i18n("A day's peak needs readings over at least half a day.")
                 ));
             }

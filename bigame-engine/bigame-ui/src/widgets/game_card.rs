@@ -106,6 +106,21 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Why the game's profile may never apply, when its process is a guess.
+    fn caution(&self) -> Option<String> {
+        if self.key_is_verified {
+            None
+        } else if self.has_profile {
+            Some(i18n(
+                "No game executable was found, so this profile may not match the running game.",
+            ))
+        } else {
+            Some(i18n(
+                "No game executable was found, so a profile made for it may not match the running game.",
+            ))
+        }
+    }
+
     /// Status line under the title: whether the game has a profile. The
     /// launcher is on the cover's badge.
     #[must_use]
@@ -215,6 +230,8 @@ pub struct Card {
     status: gtk4::Label,
     status_text: String,
     source: String,
+    /// What the cover's warning says.
+    caution: Option<String>,
     play: Option<gtk4::Button>,
 }
 
@@ -228,11 +245,12 @@ impl Card {
             self.status_text.clone()
         };
         self.status.set_label(&status);
+        let mut said = format!("{} · {status}", self.source);
+        if let Some(caution) = &self.caution {
+            said = format!("{said}. {caution}");
+        }
         self.cell
-            .update_property(&[gtk4::accessible::Property::Description(&format!(
-                "{} · {status}",
-                self.source
-            ))]);
+            .update_property(&[gtk4::accessible::Property::Description(&said)]);
         if let Some(play) = &self.play {
             play.set_sensitive(!running);
         }
@@ -265,13 +283,15 @@ where
         .hexpand(true)
         .css_classes(["suggested-action"])
         .build();
-    primary.update_property(&[gtk4::accessible::Property::Label(
+    // Its label is its name: the game goes into the description.
+    primary.update_property(&[gtk4::accessible::Property::Description(
         &name.replace("%s", &entry.title),
     )]);
 
     let menu = gtk4::Button::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text(i18n("More options"))
+        .css_classes(["osd"])
         .build();
     menu.update_property(&[gtk4::accessible::Property::Label(
         &i18n("More options for %s").replace("%s", &entry.title),
@@ -418,6 +438,7 @@ where
         status,
         status_text: entry.status(),
         source: entry.source.clone(),
+        caution: entry.caution(),
         play: play_button,
     };
     card.show_running(false);
@@ -483,12 +504,10 @@ fn build_poster(entry: &Entry, actions: &gtk4::Box) -> (gtk4::Widget, gtk4::Box)
     corner.append(&badge);
     // A key that cannot match a process is worth saying out loud rather than
     // discovering later when the profile never activates.
-    if !entry.key_is_verified {
+    if let Some(caution) = entry.caution() {
         let warn = gtk4::Image::from_icon_name("dialog-warning-symbolic");
         warn.add_css_class("warning");
-        warn.set_tooltip_text(Some(&i18n(
-            "No game executable was found, so this profile may not match the running game.",
-        )));
+        warn.set_tooltip_text(Some(&caution));
         corner.append(&warn);
     }
     let tags = gtk4::Box::new(gtk4::Orientation::Vertical, 4);

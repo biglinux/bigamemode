@@ -19,6 +19,7 @@ use bigame_core::game_crash::Crash;
 use crate::crash_watch::{self, Event};
 use crate::i18n::i18n;
 use crate::widgets::notice::{Kind, Notice};
+use crate::widgets::toast;
 
 /// The notice, with the crash it is about.
 pub struct CrashNotice {
@@ -88,7 +89,12 @@ impl CrashNotice {
             match event {
                 Event::Crashed(crash, times) => me.show(crash, *times),
                 Event::Busy => me.busy(),
-                Event::LeftOut { ok, text } => me.left_out(*ok, text),
+                Event::LeftOut {
+                    crash,
+                    ok,
+                    title,
+                    text,
+                } => me.left_out(crash, *ok, title, text),
             }
             glib::ControlFlow::Continue
         });
@@ -125,13 +131,7 @@ impl CrashNotice {
         if let Some(dir) = crash.report.clone() {
             self.notice
                 .add_action(&i18n("Open the game's report"), false, move |button| {
-                    let file = gio::File::for_path(&dir);
-                    let window = button.root().and_downcast::<gtk4::Window>();
-                    gtk4::FileLauncher::new(Some(&file)).launch(
-                        window.as_ref(),
-                        gio::Cancellable::NONE,
-                        |_| {},
-                    );
+                    open_report(button, &dir);
                 });
         }
         if !crash.removable().is_empty() {
@@ -154,17 +154,15 @@ impl CrashNotice {
         }
     }
 
-    fn left_out(self: &Rc<Self>, ok: bool, text: &str) {
-        let Some(crash) = self.crash.borrow().clone() else {
+    fn left_out(self: &Rc<Self>, crash: &Crash, ok: bool, title: &str, text: &str) {
+        // The notice is about another game that crashed meanwhile.
+        if self.crash.borrow().as_ref() != Some(crash) {
+            toast::error(&self.revealer, title, text);
             return;
-        };
+        }
         if ok {
             self.notice.clear_actions();
-            self.notice.set(
-                Kind::Success,
-                &i18n("Left out of %s").replace("%s", &crash.game),
-                text,
-            );
+            self.notice.set(Kind::Success, title, text);
             let weak = Rc::downgrade(self);
             self.notice.add_action(&i18n("Dismiss"), false, move |_| {
                 if let Some(me) = weak.upgrade() {
@@ -172,13 +170,9 @@ impl CrashNotice {
                 }
             });
         } else {
-            self.notice.set(
-                Kind::Error,
-                &i18n("Not everything was left out of %s").replace("%s", &crash.game),
-                text,
-            );
+            self.notice.set(Kind::Error, title, text);
             // The way to try again.
-            self.set_actions(&crash);
+            self.set_actions(crash);
         }
         self.revealer.set_visible(true);
         self.revealer.set_reveal_child(true);
@@ -188,4 +182,22 @@ impl CrashNotice {
         self.revealer.set_reveal_child(false);
         self.crash.borrow_mut().take();
     }
+}
+
+/// Open the game's report in folder `dir`, asked for with `button`.
+pub fn open_report(button: &gtk4::Button, dir: &std::path::Path) {
+    let window = button.root().and_downcast::<gtk4::Window>();
+    let (button, dir) = (button.downgrade(), dir.to_path_buf());
+    gtk4::FileLauncher::new(Some(&gio::File::for_path(&dir))).launch(
+        window.as_ref(),
+        gio::Cancellable::NONE,
+        move |opened| {
+            if let (Err(e), Some(button)) = (opened, button.upgrade())
+                && !e.matches(gtk4::DialogError::Dismissed)
+            {
+                let message = i18n("Could not open %s").replace("%s", &dir.display().to_string());
+                toast::error(&button, &message, e.message());
+            }
+        },
+    );
 }

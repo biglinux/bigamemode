@@ -63,7 +63,7 @@ impl Records {
         tabs.add(
             "crashes",
             &i18n("Games that crashed"),
-            "dialog-error-symbolic",
+            "input-gaming-symbolic",
             crashes.widget(),
         );
         tabs.add(
