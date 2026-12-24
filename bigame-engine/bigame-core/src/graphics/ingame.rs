@@ -123,6 +123,7 @@ fn switch_on_with(
     match switch_text(&text, s, &file) {
         None => skip(Skip::NeverRan),
         Some(Switch::AlreadyOn) => (Applied::AlreadyOn(s.input), Vec::new()),
+        Some(Switch::OtherType) => skip(Skip::Failed),
         Some(Switch::Write(new, changes)) => match write_atomic(&file, &new) {
             Ok(()) => {
                 tracing::info!(target: "graphics", key = %s.registry, value = %s.value, set = s.on,
@@ -140,6 +141,8 @@ fn switch_on_with(
 
 enum Switch {
     AlreadyOn,
+    /// The value is there and is not a DWORD, so it could not be put back.
+    OtherType,
     Write(String, Vec<SettingChange>),
 }
 
@@ -152,6 +155,9 @@ fn switch_text(text: &str, s: &InputSetting, file: &Path) -> Option<Switch> {
     let current = reg::get(text, &s.registry, &s.value);
     if current.is_some_and(|v| v != 0) {
         return Some(Switch::AlreadyOn);
+    }
+    if current.is_none() && reg::has_value(text, &s.registry, &s.value) {
+        return Some(Switch::OtherType);
     }
     let mut new = reg::set(text, &s.registry, &s.value, Some(s.on))?;
     let change = |value: &str, set, original| SettingChange {
@@ -453,6 +459,16 @@ mod reg {
         section(&text.split('\n').collect::<Vec<_>>(), key).is_some()
     }
 
+    /// Whether the key has the value, of whatever type.
+    pub fn has_value(text: &str, key: &str, value: &str) -> bool {
+        let lines: Vec<&str> = text.split('\n').collect();
+        section(&lines, key).is_some_and(|(start, end)| {
+            lines[start + 1..end]
+                .iter()
+                .any(|l| value_line(l).is_some_and(|(n, _)| n.eq_ignore_ascii_case(value)))
+        })
+    }
+
     /// The value as a DWORD; `None` when the key or the value is not there,
     /// or the value is not a DWORD.
     pub fn get(text: &str, key: &str, value: &str) -> Option<u32> {
@@ -603,6 +619,16 @@ mod tests {
         assert_eq!(restored, [Restored::LeftAsChanged("XESS".into())]);
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(reg::get(&text, KEY, "XESS"), Some(2));
+    }
+
+    #[test]
+    fn a_value_of_another_type_is_left_alone() {
+        let text = USER_REG.replace("\"XESS\"=dword:00000000", "\"XESS\"=\"Quality\"");
+        let (dir, file) = prefix_with(&text);
+        let (applied, changes) = switch_on_with(Some(dir.path()), &sottr(), &free, Duration::ZERO);
+        assert_eq!(applied, Applied::NotWritten(Input::Xess, Skip::Failed));
+        assert_eq!(changes, []);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     }
 
     #[test]
