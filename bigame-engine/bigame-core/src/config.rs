@@ -1,13 +1,14 @@
-//! Read/write falcond configuration (`/etc/falcond/config.conf`).
+//! falcond's configuration (`/etc/falcond/config.conf`): reading it, and
+//! changing single settings of it through the privileged helper, authorized
+//! by Polkit.
 //!
-//! The file is falcond's `otter_conf` format (TOML is still read). Writing goes
-//! through the privileged helper, authorized by Polkit.
+//! The file is the administrator's too: a change carries over every line it
+//! does not touch, as the file has it at that moment.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
 
 /// falcond's configuration file.
 ///
@@ -17,43 +18,22 @@ use serde::{Deserialize, Serialize};
 /// and a stock `/etc/falcond/` holds exactly that one file.
 pub const CONFIG_PATH: &str = "/etc/falcond/config.conf";
 
-/// Falcond daemon configuration (mirrors Zig `Config` struct).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// The settings of falcond's configuration that Big Game Mode shows and
+/// changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FalcondConfig {
     /// Enable performance mode switching for matched games.
-    #[serde(default = "default_true")]
     pub enable_performance_mode: bool,
     /// Global sched-ext scheduler (none, bpfland, lavd, rusty, flash).
-    #[serde(default)]
     pub scx_sched: String,
     /// Scheduler mode (default, gaming, power, latency, server).
-    #[serde(default = "default_mode")]
     pub scx_sched_props: String,
     /// `VCache` mode (none, cache, freq).
-    #[serde(default)]
     pub vcache_mode: String,
     /// Profile mode (none, handheld, htpc).
-    #[serde(default)]
     pub profile_mode: String,
     /// /proc scan interval in milliseconds.
-    #[serde(default = "default_poll")]
     pub poll_interval_ms: u32,
-    /// Process names excluded from performance-mode activation.
-    /// Preserved on read-modify-write to avoid clobbering user config.
-    #[serde(default)]
-    pub system_processes: Vec<String>,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_mode() -> String {
-    "default".into()
-}
-
-fn default_poll() -> u32 {
-    9000
 }
 
 impl Default for FalcondConfig {
@@ -65,138 +45,160 @@ impl Default for FalcondConfig {
             vcache_mode: "none".into(),
             profile_mode: "none".into(),
             poll_interval_ms: 9000,
-            system_processes: Vec::new(),
         }
+    }
+}
+
+impl FalcondConfig {
+    /// Every setting, by its key in the file, written as falcond reads it.
+    fn settings(&self) -> [(&'static str, String); 6] {
+        [
+            (
+                "enable_performance_mode",
+                self.enable_performance_mode.to_string(),
+            ),
+            ("scx_sched", self.scx_sched.clone()),
+            ("scx_sched_props", self.scx_sched_props.clone()),
+            ("vcache_mode", self.vcache_mode.clone()),
+            ("profile_mode", self.profile_mode.clone()),
+            ("poll_interval_ms", self.poll_interval_ms.to_string()),
+        ]
     }
 }
 
 /// Read falcond config from disk.
 ///
 /// # Errors
-/// Returns an error if the file cannot be read.
+/// Returns an error if the file cannot be read, a missing one included.
 pub fn read() -> Result<FalcondConfig> {
     read_from(Path::new(CONFIG_PATH))
 }
 
-/// Read falcond config from a specific path.
-///
-/// Supports both `otter_conf` (bare identifiers) and TOML (quoted strings) formats.
+/// [`read`], with falcond's own defaults for a file that does not exist.
 ///
 /// # Errors
-/// Returns an error if the file cannot be read; a file in neither format
-/// reads as falcond's defaults, as falcond itself treats it.
+/// Returns an error if the file exists and cannot be read.
+pub fn read_or_defaults() -> Result<FalcondConfig> {
+    Ok(text_of(Path::new(CONFIG_PATH))?
+        .as_deref()
+        .map_or_else(FalcondConfig::default, parse))
+}
+
+/// Read falcond config from a specific path. A setting the file does not
+/// give has falcond's default.
+///
+/// # Errors
+/// Returns an error if the file cannot be read.
 pub fn read_from(path: &Path) -> Result<FalcondConfig> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("read falcond config: {}", path.display()))?;
-    // A file in quoted TOML still reads; otherwise it is falcond's own format.
-    if let Ok(cfg) = toml::from_str::<FalcondConfig>(&content) {
-        return Ok(cfg);
-    }
-    Ok(parse_otter_conf(&content))
+    Ok(parse(&content))
 }
 
-/// Parse `otter_conf` format: `key = value` with bare identifiers for enums.
-fn parse_otter_conf(content: &str) -> FalcondConfig {
+/// The file's text; `None` when there is no file.
+fn text_of(path: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("read falcond config: {}", path.display())),
+    }
+}
+
+/// The `key = value` of a line; `None` for a comment or a blank line.
+fn setting(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return None;
+    }
+    let (key, value) = line.split_once('=')?;
+    Some((key.trim(), value.trim()))
+}
+
+fn parse(content: &str) -> FalcondConfig {
     let mut cfg = FalcondConfig::default();
-    for line in content.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((key, val)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
-        let val = val.trim();
-        let val = val.trim_matches('"');
+    for (key, value) in content.lines().filter_map(setting) {
+        let value = value.trim_matches('"');
         match key {
-            "enable_performance_mode" => cfg.enable_performance_mode = val == "true",
-            "scx_sched" => cfg.scx_sched = val.to_string(),
-            "scx_sched_props" => cfg.scx_sched_props = val.to_string(),
-            "vcache_mode" => cfg.vcache_mode = val.to_string(),
-            "profile_mode" => cfg.profile_mode = val.to_string(),
-            "poll_interval_ms" => cfg.poll_interval_ms = val.parse().unwrap_or(9000),
-            "system_processes" => {
-                let inner = val.trim_start_matches('[').trim_end_matches(']');
-                if !inner.is_empty() {
-                    cfg.system_processes = inner
-                        .split(',')
-                        .map(|s| s.trim().trim_matches('"').to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect();
-                }
-            }
+            "enable_performance_mode" => cfg.enable_performance_mode = value == "true",
+            "scx_sched" => value.clone_into(&mut cfg.scx_sched),
+            "scx_sched_props" => value.clone_into(&mut cfg.scx_sched_props),
+            "vcache_mode" => value.clone_into(&mut cfg.vcache_mode),
+            "profile_mode" => value.clone_into(&mut cfg.profile_mode),
+            "poll_interval_ms" => cfg.poll_interval_ms = value.parse().unwrap_or(9000),
             _ => {}
         }
     }
     cfg
 }
 
-/// [`write()`] for callers without a Tokio reactor — the GTK main loop, or a
-/// `gio::spawn_blocking` worker. zbus here runs on Tokio, so its async calls
-/// cannot simply be awaited from a `GLib` future.
+/// Change falcond's configuration from `was` to `now`: only the settings
+/// that differ are written, over the file as it is at this moment.
+///
+/// The privileged helper writes it as root and reloads falcond with `SIGHUP`,
+/// or restarts it when a setting falcond reads only at start-up changed.
+///
+/// Blocks, so never on the GTK main loop.
 ///
 /// # Errors
-/// Returns an error if the runtime cannot be built or the write fails.
-pub fn write_blocking(config: &FalcondConfig) -> Result<()> {
+/// Returns an error if the file exists and cannot be read, or the helper
+/// refuses the result or cannot be reached.
+pub fn change_blocking(was: &FalcondConfig, now: &FalcondConfig) -> Result<()> {
+    if was == now {
+        return Ok(());
+    }
+    let content = changed(text_of(Path::new(CONFIG_PATH))?.as_deref(), was, now);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(write(config))
+        .block_on(async {
+            let proxy = crate::dbus_client::daemon_proxy().await?;
+            proxy.apply_falcond_config(&content).await?;
+            Ok(())
+        })
 }
 
-/// Write falcond config via `DBus`.
-///
-/// The privileged helper writes it as root and reloads falcond with `SIGHUP`,
-/// or restarts it when `enable_performance_mode` changed, which falcond reads
-/// only at start-up.
-///
-/// # Errors
-/// Returns error if serialization or `DBus` fails.
-pub async fn write(config: &FalcondConfig) -> Result<()> {
-    write_to(config, Path::new(CONFIG_PATH)).await
-}
-
-/// Serialize config to `otter_conf` format (bare identifiers for enums, no TOML quoting).
-///
-/// `otter_conf` expects: `key = bare_value` for enums/bools/ints,
-/// and `key = "quoted"` only for string slices.
-fn serialize_otter_conf(config: &FalcondConfig) -> String {
+/// `content` with the settings that differ between `was` and `now` set to
+/// `now`'s, every other line as it is; all of `now` where there is no file.
+fn changed(content: Option<&str>, was: &FalcondConfig, now: &FalcondConfig) -> String {
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "enable_performance_mode = {}",
-        config.enable_performance_mode
-    );
-    let _ = writeln!(out, "scx_sched = {}", config.scx_sched);
-    let _ = writeln!(out, "scx_sched_props = {}", config.scx_sched_props);
-    let _ = writeln!(out, "vcache_mode = {}", config.vcache_mode);
-    let _ = writeln!(out, "profile_mode = {}", config.profile_mode);
-    let _ = writeln!(out, "poll_interval_ms = {}", config.poll_interval_ms);
-    if !config.system_processes.is_empty() {
-        let quoted: Vec<String> = config
-            .system_processes
-            .iter()
-            .map(|s| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")))
-            .collect();
-        let _ = writeln!(out, "system_processes = [{}]", quoted.join(", "));
+    let mut pending: Vec<(&str, String)> = now
+        .settings()
+        .into_iter()
+        .zip(was.settings())
+        .filter(|(now, was)| content.is_none() || now != was)
+        .map(|(now, _)| now)
+        .collect();
+    let mut lines = content.unwrap_or_default().lines();
+    while let Some(line) = lines.next() {
+        let Some((key, value)) = setting(line) else {
+            let _ = writeln!(out, "{line}");
+            continue;
+        };
+        if let Some(at) = pending.iter().position(|(k, _)| *k == key) {
+            let (key, value) = pending.remove(at);
+            let _ = writeln!(out, "{key} = {value}");
+        } else if value.starts_with('[') && !value.contains(']') {
+            // falcond reads a list spread over lines; the helper takes one
+            // on a single line only.
+            let mut list = value.to_owned();
+            for rest in lines.by_ref().map(str::trim) {
+                if rest.starts_with('#') {
+                    continue;
+                }
+                list.push_str(rest);
+                if rest.contains(']') {
+                    break;
+                }
+            }
+            let _ = writeln!(out, "{key} = {}", list.replace(",]", "]"));
+        } else {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    for (key, value) in pending {
+        let _ = writeln!(out, "{key} = {value}");
     }
     out
-}
-
-/// Write falcond config via `DBus`.
-///
-/// The helper always writes [`CONFIG_PATH`]; `_path` is not used.
-///
-/// # Errors
-/// Returns error if serialization or `DBus` fails.
-pub async fn write_to(config: &FalcondConfig, _path: &Path) -> Result<()> {
-    let content = serialize_otter_conf(config);
-
-    let proxy = crate::dbus_client::daemon_proxy().await?;
-    proxy.apply_falcond_config(&content).await?;
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -204,65 +206,69 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_values() {
-        let cfg = FalcondConfig::default();
-        assert!(cfg.enable_performance_mode);
-        assert_eq!(cfg.scx_sched, "none");
-        assert_eq!(cfg.scx_sched_props, "default");
-        assert_eq!(cfg.vcache_mode, "none");
-        assert_eq!(cfg.profile_mode, "none");
-        assert_eq!(cfg.poll_interval_ms, 9000);
+    fn a_file_without_a_setting_has_its_default() {
+        assert_eq!(parse(""), FalcondConfig::default());
+        // Reads as TOML too, which has no value for the names it lacks.
+        let numbers = parse("poll_interval_ms = 3000\nenable_performance_mode = false\n");
+        assert_eq!(numbers.scx_sched, "none");
+        assert_eq!(numbers.vcache_mode, "none");
+        assert_eq!(numbers.profile_mode, "none");
+        assert_eq!(numbers.poll_interval_ms, 3000);
+        assert!(!numbers.enable_performance_mode);
     }
 
     #[test]
-    fn round_trip_serialization() {
-        let cfg = FalcondConfig {
-            enable_performance_mode: false,
-            scx_sched: "bpfland".into(),
-            scx_sched_props: "gaming".into(),
-            vcache_mode: "cache".into(),
-            profile_mode: "handheld".into(),
-            poll_interval_ms: 5000,
-            ..Default::default()
+    fn quoted_and_bare_values_read_alike() {
+        let quoted = "scx_sched = \"lavd\"\nscx_sched_props = \"latency\"\nvcache_mode = \"freq\"\nprofile_mode = \"htpc\"\n";
+        let read = parse(quoted);
+        assert_eq!(read, parse(&quoted.replace('"', "")));
+        assert_eq!(
+            (read.scx_sched.as_str(), read.profile_mode.as_str()),
+            ("lavd", "htpc")
+        );
+    }
+
+    #[test]
+    fn a_change_keeps_every_other_line() {
+        let file = "# set by the administrator\nenable_performance_mode = true\n\n\
+                    system_processes = [\n  \"mylauncher.exe\",\n  # the store\n  \"store.exe\",\n]\n\
+                    scx_sched = \"lavd\"\nadmin_note = keep\npoll_interval_ms = 5000\n";
+        let shown = FalcondConfig {
+            scx_sched: "lavd".into(),
+            ..FalcondConfig::default()
         };
-        let toml_str = toml::to_string_pretty(&cfg).unwrap();
-        let parsed: FalcondConfig = toml::from_str(&toml_str).unwrap();
-        assert!(!parsed.enable_performance_mode);
-        assert_eq!(parsed.scx_sched, "bpfland");
-        assert_eq!(parsed.scx_sched_props, "gaming");
-        assert_eq!(parsed.vcache_mode, "cache");
-        assert_eq!(parsed.poll_interval_ms, 5000);
+        let asked = FalcondConfig {
+            enable_performance_mode: false,
+            vcache_mode: "cache".into(),
+            ..shown.clone()
+        };
+        // The interval the page still shows as 9000 is not written back.
+        assert_eq!(
+            changed(Some(file), &shown, &asked),
+            "# set by the administrator\nenable_performance_mode = false\n\n\
+             system_processes = [\"mylauncher.exe\",\"store.exe\"]\n\
+             scx_sched = \"lavd\"\nadmin_note = keep\npoll_interval_ms = 5000\n\
+             vcache_mode = cache\n"
+        );
     }
 
     #[test]
-    fn read_from_file() {
+    fn a_new_file_holds_every_setting() {
+        let asked = FalcondConfig {
+            poll_interval_ms: 5000,
+            ..FalcondConfig::default()
+        };
+        let text = changed(None, &FalcondConfig::default(), &asked);
+        assert_eq!(text.lines().count(), 6);
+        assert_eq!(parse(&text), asked);
+    }
+
+    #[test]
+    fn an_unreadable_file_is_not_a_missing_one() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.conf");
-        let content = r#"
-enable_performance_mode = true
-scx_sched = "lavd"
-scx_sched_props = "latency"
-vcache_mode = "freq"
-profile_mode = "htpc"
-poll_interval_ms = 3000
-"#;
-        std::fs::write(&path, content).unwrap();
-        let cfg = read_from(&path).unwrap();
-        assert!(cfg.enable_performance_mode);
-        assert_eq!(cfg.scx_sched, "lavd");
-        assert_eq!(cfg.scx_sched_props, "latency");
-        assert_eq!(cfg.vcache_mode, "freq");
-        assert_eq!(cfg.profile_mode, "htpc");
-        assert_eq!(cfg.poll_interval_ms, 3000);
-    }
-
-    #[test]
-    fn partial_toml_uses_defaults() {
-        let content = "scx_sched = \"rusty\"\n";
-        let cfg: FalcondConfig = toml::from_str(content).unwrap();
-        assert!(cfg.enable_performance_mode); // default_true
-        assert_eq!(cfg.scx_sched, "rusty");
-        assert_eq!(cfg.scx_sched_props, "default"); // default_mode
-        assert_eq!(cfg.poll_interval_ms, 9000); // default_poll
+        assert!(text_of(&path).unwrap().is_none());
+        std::fs::write(&path, b"scx_sched = \xff\n").unwrap();
+        assert!(text_of(&path).is_err());
     }
 }

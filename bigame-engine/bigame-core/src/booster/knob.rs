@@ -128,28 +128,15 @@ impl Knob {
                 "energy_performance_available_preferences",
             )),
             Self::GpuDpmLevel { card } => {
-                // amdgpu does not enumerate these; the set is fixed by the driver.
-                if PathBuf::from(format!(
+                // The helper takes the driver's own choice only.
+                let level = PathBuf::from(format!(
                     "/sys/class/drm/{card}/device/power_dpm_force_performance_level"
-                ))
-                .exists()
-                {
-                    [
-                        "auto",
-                        "low",
-                        "high",
-                        "manual",
-                        "profile_standard",
-                        "profile_min_sclk",
-                        "profile_min_mclk",
-                        "profile_peak",
-                    ]
-                    .iter()
-                    .map(|s| (*s).to_owned())
+                ));
+                level
+                    .exists()
+                    .then(|| "auto".to_owned())
+                    .into_iter()
                     .collect()
-                } else {
-                    Vec::new()
-                }
             }
             Self::VCacheMode => {
                 if crate::hardware::Hardware::detect().cpu.vcache.is_some() {
@@ -260,11 +247,41 @@ impl Knob {
         } else {
             self.read()
         };
-        match read {
-            Some(actual) if actual == expected => Verification::Confirmed,
-            Some(actual) => Verification::Mismatch { actual },
-            None => Verification::Unreadable,
-        }
+        Verification::of(read, expected)
+    }
+}
+
+/// What holds the knobs: the running system, or a test's table.
+pub(super) trait Machine {
+    /// As [`Knob::read`].
+    fn read(&self, knob: &Knob) -> Option<String>;
+    /// As [`Knob::write`].
+    async fn write(&self, knob: &Knob, value: &str) -> Result<()>;
+    /// As [`Knob::verify`].
+    fn verify(&self, knob: &Knob, expected: &str) -> Verification;
+    /// Whether what kept the knob's state is no longer on this machine, so
+    /// it will not be readable later either.
+    fn is_gone(&self, knob: &Knob) -> bool;
+}
+
+/// The running system.
+pub(super) struct Live;
+
+impl Machine for Live {
+    fn read(&self, knob: &Knob) -> Option<String> {
+        knob.read()
+    }
+
+    async fn write(&self, knob: &Knob, value: &str) -> Result<()> {
+        knob.write(value).await
+    }
+
+    fn verify(&self, knob: &Knob, expected: &str) -> Verification {
+        knob.verify(expected)
+    }
+
+    fn is_gone(&self, knob: &Knob) -> bool {
+        *knob == Knob::PowerProfile && crate::dbus::power_profiles_gone()
     }
 }
 
@@ -306,6 +323,15 @@ pub enum Verification {
 }
 
 impl Verification {
+    /// What `read` says of a knob that is to hold `expected`.
+    fn of(read: Option<String>, expected: &str) -> Self {
+        match read {
+            Some(actual) if actual == expected => Self::Confirmed,
+            Some(actual) => Self::Mismatch { actual },
+            None => Self::Unreadable,
+        }
+    }
+
     /// True only when the change was observed to have taken effect.
     #[must_use]
     pub fn is_confirmed(&self) -> bool {
@@ -389,6 +415,70 @@ fn split_sysfs(path: &PathBuf) -> Vec<String> {
 }
 
 #[cfg(test)]
+pub(super) mod bench {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    use super::{Knob, Machine, Result, Verification};
+
+    type AtWrite = Box<dyn Fn(&Knob)>;
+
+    /// Knobs kept in a table, some of which refuse a write.
+    #[derive(Default)]
+    pub struct Bench {
+        pub values: RefCell<BTreeMap<String, String>>,
+        /// A write to these fails.
+        pub refusing: Vec<Knob>,
+        /// A write to these is accepted and changes nothing.
+        pub deaf: Vec<Knob>,
+        /// Every write that arrived, in order.
+        pub written: RefCell<Vec<(Knob, String)>>,
+        /// Run at each write.
+        pub at_write: Option<AtWrite>,
+        pub gone: bool,
+    }
+
+    impl Bench {
+        pub fn holding(values: &[(Knob, &str)]) -> Self {
+            let values = values.iter().map(|(k, v)| (k.id(), (*v).to_owned()));
+            Self {
+                values: RefCell::new(values.collect()),
+                ..Self::default()
+            }
+        }
+    }
+
+    impl Machine for Bench {
+        fn read(&self, knob: &Knob) -> Option<String> {
+            self.values.borrow().get(&knob.id()).cloned()
+        }
+
+        fn write(&self, knob: &Knob, value: &str) -> impl Future<Output = Result<()>> {
+            if let Some(look) = &self.at_write {
+                look(knob);
+            }
+            let write = (knob.clone(), value.to_owned());
+            self.written.borrow_mut().push(write);
+            if self.refusing.contains(knob) {
+                return std::future::ready(Err(anyhow::anyhow!("refused")));
+            }
+            if !self.deaf.contains(knob) {
+                self.values.borrow_mut().insert(knob.id(), value.to_owned());
+            }
+            std::future::ready(Ok(()))
+        }
+
+        fn verify(&self, knob: &Knob, expected: &str) -> Verification {
+            Verification::of(self.read(knob), expected)
+        }
+
+        fn is_gone(&self, _: &Knob) -> bool {
+            self.gone
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -442,14 +532,18 @@ mod tests {
 
     #[test]
     fn verification_distinguishes_all_three_outcomes() {
-        assert!(Verification::Confirmed.is_confirmed());
-        assert!(!Verification::Unreadable.is_confirmed());
-        assert!(
-            !Verification::Mismatch {
-                actual: "auto".into()
+        let of = |read: Option<&str>| Verification::of(read.map(str::to_owned), "performance");
+        assert_eq!(of(Some("performance")), Verification::Confirmed);
+        assert_eq!(
+            of(Some("balanced")),
+            Verification::Mismatch {
+                actual: "balanced".into()
             }
-            .is_confirmed()
         );
+        assert_eq!(of(None), Verification::Unreadable);
+        assert!(of(Some("performance")).is_confirmed());
+        assert!(!of(Some("balanced")).is_confirmed());
+        assert!(!of(None).is_confirmed());
     }
 
     #[test]

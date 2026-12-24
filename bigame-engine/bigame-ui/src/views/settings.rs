@@ -278,6 +278,7 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
         .title(i18n("Address to ping"))
         .text(if selected == other { current } else { "" })
         .visible(selected == other)
+        .show_apply_button(true)
         .build();
 
     {
@@ -286,38 +287,58 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
             let chosen = row.selected();
             let is_other = chosen == other;
             entry.set_visible(is_other);
-            let target = if is_other {
-                entry.text().trim().to_owned()
-            } else {
-                usize::try_from(chosen)
-                    .ok()
-                    .and_then(|i| choices.get(i))
-                    .map(|(a, _)| a.clone())
-                    .unwrap_or_default()
-            };
-            save_ping_target(target);
+            if is_other {
+                // The one in use, until another is typed.
+                entry.set_text(&settings::load().ping_target);
+                let entry = entry.clone();
+                // Once the list the choice was made in has given focus back.
+                glib::idle_add_local_once(move || {
+                    entry.grab_focus();
+                });
+            } else if let Some((address, _)) =
+                usize::try_from(chosen).ok().and_then(|i| choices.get(i))
+            {
+                save_ping_target(row, address);
+            }
         });
     }
-    entry.connect_changed(|row| save_ping_target(row.text().trim().to_owned()));
+    entry.connect_changed(|row| row.remove_css_class("error"));
+    entry.connect_apply(|row| {
+        let target = row.text();
+        let target = target.trim();
+        if is_host(target) {
+            save_ping_target(row, target);
+        } else {
+            row.add_css_class("error");
+            crate::widgets::toast::show(row, &i18n("Not an IP address or a host name"));
+        }
+    });
     [combo.upcast(), entry.upcast()]
 }
 
 /// Run `apply` with each state `row` is switched to. When it fails, say why
 /// and put the switch back: it never shows a choice that is not kept.
+///
+/// Not within the notification: the row and the switch in it, still telling
+/// each other of the change, would then switch back and forth for ever.
 fn on_switch(row: &adw::SwitchRow, apply: impl Fn(bool) -> Result<(), String> + 'static) {
     let reverting = std::rc::Rc::new(std::cell::Cell::new(false));
     row.connect_active_notify(move |row| {
         if reverting.get() {
             return;
         }
-        if let Err(e) = apply(row.is_active()) {
+        let on = row.is_active();
+        if let Err(e) = apply(on) {
             crate::widgets::toast::show(
                 row,
                 &crate::i18n::labelled(&i18n("Could not change it"), &e),
             );
-            reverting.set(true);
-            row.set_active(!row.is_active());
-            reverting.set(false);
+            let (row, reverting) = (row.clone(), std::rc::Rc::clone(&reverting));
+            glib::idle_add_local_once(move || {
+                reverting.set(true);
+                row.set_active(!on);
+                reverting.set(false);
+            });
         }
     });
 }
@@ -452,7 +473,16 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
     let update = gtk4::Button::builder()
         .label(i18n("Refresh Cached Information"))
         .valign(gtk4::Align::Center)
+        .sensitive(crate::game_info::wants_any(current))
         .build();
+    {
+        let update = update.downgrade();
+        settings::follow_game_info(move |s| {
+            if let Some(update) = update.upgrade() {
+                update.set_sensitive(crate::game_info::wants_any(s));
+            }
+        });
+    }
     update.connect_clicked(|b| {
         if crate::game_watch::current().is_some() {
             crate::widgets::toast::show(
@@ -461,8 +491,15 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
             );
             return;
         }
-        crate::game_info::update_library();
-        crate::widgets::toast::show(b, &i18n("Asking the sources again…"));
+        let b = b.clone();
+        glib::spawn_future_local(async move {
+            let text = if crate::game_info::update_library().await {
+                i18n("Asking the sources again…")
+            } else {
+                i18n("No games found")
+            };
+            crate::widgets::toast::show(&b, &text);
+        });
     });
     let clear = gtk4::Button::builder()
         .label(i18n("Clear Downloaded Metadata"))
@@ -543,17 +580,43 @@ fn restore_all_graphics_row() -> adw::ActionRow {
     row
 }
 
-/// Keep `target` as the ping target, unless it is empty or would be read as
-/// an option by ping.
-fn save_ping_target(target: String) {
-    if target.is_empty() || target.starts_with('-') {
-        return;
-    }
+/// Whether `text` is an IP address or can be a host's name. One whose last
+/// part is a number is an address cut short, which ping would complete.
+fn is_host(text: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+    };
+    let name = text.strip_suffix('.').unwrap_or(text);
+    text.parse::<std::net::IpAddr>().is_ok()
+        || name.split('.').all(part)
+            && !name
+                .rsplit('.')
+                .next()
+                .is_some_and(|last| last.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Keep `target` as the ping target, or say by `row` why it is not kept.
+fn save_ping_target(row: &impl IsA<gtk4::Widget>, target: &str) {
     let mut s = settings::load();
-    if s.ping_target != target {
-        s.ping_target = target;
-        settings::save(&s);
+    target.clone_into(&mut s.ping_target);
+    if let Err(e) = settings::try_save(&s) {
+        crate::widgets::toast::show(
+            row,
+            &crate::i18n::labelled(&i18n("Could not change it"), &e.to_string()),
+        );
     }
+}
+
+/// What to do with each of the user's profiles, as its file is now.
+fn plan_migration() -> Vec<bigame_core::migration::Action> {
+    bigame_core::migration::plan(
+        bigame_core::profiles::user_dir(),
+        &bigame_core::games::detect_all(),
+    )
 }
 
 /// Build the Settings page.
@@ -633,14 +696,9 @@ pub fn build() -> gtk4::Widget {
         let migrate = migrate.clone();
         let button = migrate_button.clone();
         glib::spawn_future_local(async move {
-            let plan = gio::spawn_blocking(|| {
-                bigame_core::migration::plan(
-                    bigame_core::profiles::user_dir(),
-                    &bigame_core::games::detect_all(),
-                )
-            })
-            .await
-            .unwrap_or_default();
+            let plan = gio::spawn_blocking(plan_migration)
+                .await
+                .unwrap_or_default();
             let fixable = plan
                 .iter()
                 .filter(|a| {
@@ -663,7 +721,6 @@ pub fn build() -> gtk4::Widget {
             button.set_visible(true);
             let migrate = migrate.clone();
             button.connect_clicked(move |b| {
-                let plan = plan.clone();
                 let migrate = migrate.clone();
                 let b = b.clone();
                 glib::spawn_future_local(async move {
@@ -675,7 +732,8 @@ pub fn build() -> gtk4::Widget {
                                 bigame_core::error::UserError::plain(N_("HOME is not set"))
                             })?;
                         bigame_core::migration::apply(
-                            &plan,
+                            // The files as they are at this moment.
+                            &plan_migration(),
                             bigame_core::profiles::user_dir(),
                             &state,
                         )
@@ -758,4 +816,36 @@ pub fn build() -> gtk4::Widget {
     });
 
     page.widget().clone().upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whole_addresses_and_names_are_pinged() {
+        for host in [
+            "8.8.8.8",
+            "2606:4700:4700::1111",
+            "router",
+            "ping.example.org",
+            "example.org.",
+            "my_nas-2.lan",
+        ] {
+            assert!(is_host(host), "{host}");
+        }
+        for text in [
+            "",
+            "8",
+            "8.8.8",
+            "8.8.8.8.8",
+            "bad host name",
+            "-c1",
+            "a..b",
+            ".",
+            "https://example.org",
+        ] {
+            assert!(!is_host(text), "{text}");
+        }
+    }
 }

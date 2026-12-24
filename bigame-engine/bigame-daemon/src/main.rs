@@ -82,13 +82,12 @@ impl BiGameDaemon {
         self.authorize(&hdr, actions::MANAGE_PROFILES).await?;
         let _write = self.writes.lock().await;
         validate::profile_name(name).map_err(invalid)?;
-        validate::profile_payload(payload).map_err(invalid)?;
-        validate::profile_name_matches(name, payload).map_err(invalid)?;
+        let dir = user_dir();
+        user_profiles::may_save(name, payload, dir).map_err(invalid)?;
         validate::not_a_root_process(name, &validate::root_process_names(Path::new("/proc")))
             .map_err(invalid)?;
 
         user_profiles::settle();
-        let dir = user_dir();
         std::fs::create_dir_all(dir)
             .map_err(|e| failed(&format!("create {}: {e}", dir.display())))?;
 
@@ -140,14 +139,14 @@ impl BiGameDaemon {
     ) -> Result<(), zbus::fdo::Error> {
         self.authorize(&hdr, actions::WRITE_CONFIG).await?;
         let mut write = self.writes.lock().await;
-        validate::config_payload(config_payload).map_err(invalid)?;
-
         let path = Path::new(FALCOND_CONFIG);
+        let before = std::fs::read_to_string(path).unwrap_or_default();
+        validate::config_over(config_payload, &before).map_err(invalid)?;
+
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| failed(&format!("create {}: {e}", parent.display())))?;
         }
-        let before = std::fs::read_to_string(path).unwrap_or_default();
         let restarts = startup_settings(&before) != startup_settings(config_payload);
         if restarts {
             backend::before_new_settings(&self.connection)
@@ -512,6 +511,14 @@ mod tests {
                 "{to}"
             );
         }
+        // Told apart beside an administrator's own key too.
+        assert_ne!(
+            startup_settings(&format!("{base}admin_note = keep\n")),
+            startup_settings(&format!(
+                "{}admin_note = keep\n",
+                base.replace("lavd", "bpfland")
+            ))
+        );
         // Quoting does not count as a change.
         assert_eq!(
             startup_settings(base),

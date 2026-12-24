@@ -1,8 +1,9 @@
 # Continuous integration
 
-Every push and pull request answers one question: **does this commit build,
-pass its tests and produce an installable Arch/BigLinux package?** Nothing in
-the application or the package depends on this page.
+Every pull request, and every push to `main`, `testing-*` or `stable-*`,
+answers one question: **does this commit build, pass its tests and produce an
+installable Arch/BigLinux package?** Nothing in the application or the package
+depends on this page.
 
 ## Workflows
 
@@ -20,7 +21,7 @@ testing-*, stable-* ──► "Build Package" (build-package.yml)
                               → artifact
 ```
 
-One run per push or pull request, with both jobs in parallel.
+One run for each, with both jobs in parallel.
 `backend-tests.yml` runs only when called, or by hand.
 
 ### How the BigLinux builders are triggered
@@ -30,9 +31,8 @@ of the workflow named **Build Package** ends in **success**, with that run's
 branch. No step sends anything, and there is no secret. Hence:
 
 - **build-package.yml** ("Build Package") runs only for branches the builders
-  can build: pushes to plain branch names (`main`, `testing-*`, `stable-*`;
-  `'*'` does not match `/`) and manual runs. A manual run of a branch with `/`
-  fails at once.
+  can build: pushes to `main`, `testing-*` and `stable-*`, and manual runs. A
+  manual run of a branch with `/` fails at once.
 - **package-check.yml** ("Package check") runs the same jobs for pull requests
   and manual runs of any branch, through `workflow_call`. Under that name a
   success is not handed over.

@@ -456,10 +456,6 @@ msgstr "%s — hovedskjerm"
 msgid "%s → %s"
 msgstr "%s → %s"
 
-#: bigame-engine/bigame-core/src/turbo.rs:784
-msgid "%s → %s: the handheld profiles run games in power-saving mode, and this machine is not a handheld"
-msgstr "%s → %s: håndholdt-profilene kjører spill i strømsparingsmodus, og denne maskinen er ikke en håndholdt"
-
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:188
 msgid "%s% of one CPU"
 msgstr "%s % av én CPU"
@@ -1291,6 +1287,10 @@ msgstr "Big Game Mode ber det avslutte, slik det å lukke vinduet ville gjort (S
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode kan ikke starte dette spillet, og spillstarteren tar ingen oppstartsinnstillinger fra Big Game Mode: den får Wine FSR fra Justering fra øktmiljøet, og ingen vkBasalt, som bare når spillene Steam eller Big Game Mode starter."
 
+#: bigame-ui/src/views/logs.rs
+msgid "Big Game Mode failed while reading it"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/mod.rs:267
 #: bigame-engine/bigame-core/src/graphics/transaction.rs:798
 msgid "Big Game Mode has installed nothing in %s"
@@ -1349,6 +1349,10 @@ msgstr "Big Game Mode velger for dette spillet og dette grafikkortet: spillets e
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode velger færrest mulig komponenter som gir best resultat for dette spillet på denne GPU-en. Hvis spillets egen oppskalerer allerede er best, installeres ingenting. OptiScaler brukes der den tilfører noe spillet mangler — FSR 4 på RDNA 4-grafikkort — eller der Big Game Modes spilliste registrerer den som raskere for det spillet, målt på testmaskinene. DLSS tilbys bare på NVIDIA RTX-kort. Bildegenerering slås aldri på av seg selv: den øker den viste bildefrekvensen, ikke den rendrede, og legger til forsinkelse. Spill med antijuks får ingen injeksjon i det hele tatt."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:175
 msgid "Big Game Mode set %s; the previous settings are kept"
@@ -1575,10 +1579,6 @@ msgstr "Velg oppskalerer og bildegenerering selv."
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:172
 msgid "Choose what games should favour: one of the three presets under the power button, in the same card."
 msgstr "Velg hva spill skal prioritere: en av de tre forhåndsinnstillingene under av/på-knappen, i samme kort."
-
-#: bigame-engine/bigame-ui/src/views/home.rs:761
-msgid "Choosing falcond's profile set"
-msgstr "Velger falconds profilsett"
 
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:384
 msgid "Chosen for this game, but not installed."
@@ -1898,6 +1898,10 @@ msgstr "Kunne ikke installere de manglende pakkene"
 #: bigame-engine/bigame-ui/src/views/settings.rs:139
 msgid "Could not read falcond's service"
 msgstr "Kunne ikke lese falconds tjeneste"
+
+#: bigame-engine/bigame-ui/src/views/logs.rs:427
+msgid "Could not read the journal"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:143
 msgid "Could not read the network settings"
@@ -2336,6 +2340,10 @@ msgstr "Grafikken i alle spill kan gjenopprettes på én gang, og et spill som h
 #: bigame-engine/bigame-ui/src/views/settings.rs:535
 msgid "Every game's graphics were restored"
 msgstr "Grafikken i alle spill er gjenopprettet"
+
+#: bigame-engine/bigame-ui/src/window.rs:394
+msgid "Every setting shown in Tuning goes back to its default. The files that change are copied first to %s."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:830
 msgid "Everything a supporter needs about this machine. Your username, home directory, hostname and public network addresses are removed as the report is built."
@@ -3261,6 +3269,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:920
 msgid "In Heroic's Flatpak, vkBasalt reads its own file inside Heroic's folder, not the look chosen in Tuning: without one it uses its own sharpening (CAS)."
 msgstr "I Heroics Flatpak leser vkBasalt sin egen fil i Heroics mappe, ikke stilen som er valgt i Justering: uten en slik fil bruker den sin egen skarpgjøring (CAS)."
+
+#: bigame-engine/bigame-core/src/health.rs:970
+msgid "In Optimization, open Tuning (shown in advanced mode) and choose Desktop as the profile set"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:393
 msgid "In advanced mode, Tuning holds the general configuration and Details shows what a running game really got."
@@ -4219,6 +4231,10 @@ msgstr "Ingen: ingen DLSS, FSR eller XeSS"
 msgid "Not a Steam game: the variable goes into Big Game Mode's own launch"
 msgstr "Ikke et Steam-spill: variabelen legges i Big Game Modes egen oppstart"
 
+#: bigame-engine/bigame-ui/src/views/settings.rs:313
+msgid "Not an IP address or a host name"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:877
 msgid "Not applied yet — Restore Game Graphics puts the game's own files back"
 msgstr "Ikke brukt ennå — Gjenopprett spillgrafikk legger spillets egne filer tilbake"
@@ -4453,6 +4469,10 @@ msgstr "Ingenting ble lagt til i spillet: feilen ligger i selve spillet, i drive
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2441
 msgid "Nothing was changed"
 msgstr "Ingenting ble endret"
+
+#: bigame-engine/bigame-ui/src/views/logs.rs:438
+msgid "Nothing was logged in the last 12 hours"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:547
 msgid "Nothing worth installing, or it would be worse than what the game already has. The reason is on the page."
@@ -5587,10 +5607,6 @@ msgstr "Nødvendige pakker ble ikke funnet i systemet"
 msgid "Rescan game library"
 msgstr "Søk gjennom spillbiblioteket på nytt"
 
-#: bigame-engine/bigame-ui/src/window.rs:405
-msgid "Reset all Tuning and Gamescope settings to recommended defaults. This cannot be undone."
-msgstr "Tilbakestill alle Justering- og Gamescope-innstillinger til anbefalte standarder. Dette kan ikke angres."
-
 #: bigame-engine/bigame-core/src/health.rs:1141
 #: bigame-engine/bigame-core/src/health.rs:1151
 msgid "Resizable BAR"
@@ -6367,6 +6383,10 @@ msgstr "Big Game Mode-hjelperen kjører ikke"
 msgid "The CPU scheduler (the traffic controller of the processor) decides which programs run on which CPU cores and for how long. The default Linux scheduler divides time fairly among all apps. However, for Gaming, we don't want fairness—we want absolute priority for the game! With sched-ext (SCX), we can dynamically swap the default scheduler for a specialized one without rebooting."
 msgstr "CPU-planleggeren (prosessorens trafikkdirigent) bestemmer hvilke programmer som kjører på hvilke CPU-kjerner, og hvor lenge. Standardplanleggeren i Linux fordeler tiden rettferdig mellom alle apper. Men når vi spiller, vil vi ikke ha rettferdighet – vi vil ha absolutt prioritet for spillet! Med sched-ext (SCX) kan vi bytte ut standardplanleggeren med en spesialisert en mens systemet kjører, uten omstart."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "DNS-serverne til nettverkstilkoblingen som bærer trafikken din, slik NetworkManager har dem. «Bruk» på en målt resolver gjør den til den første, og serverne ruteren deler ut, brukes ikke lenger. Før den første endringen lagres tilkoblingens DNS-innstillinger i ~/.local/state/bigame-mode/network; «Gjenopprett forrige» setter dem tilbake og fjerner kopien. Et raskere oppslag senker ikke forsinkelsen i et spill når det først har koblet til."
@@ -7028,9 +7048,9 @@ msgstr "Turbo slått av"
 msgid "Turbo turns falcond's service on and off. The first time it did, it recorded whether falcond was enabled and running. Handing back restores exactly that and leaves falcond alone. Taking control back records falcond's state as it is then — so a later hand-back restores that — and makes it follow Turbo again: kept running and enabled if it runs, kept stopped and disabled if it does not. Switching Turbo on or off also takes control back."
 msgstr "Turbo slår falconds tjeneste på og av. Første gang den gjorde det, registrerte den om falcond var aktivert og kjørte. Å gi tilbake gjenoppretter nøyaktig dette og lar falcond være i fred. Å ta tilbake kontrollen registrerer falconds tilstand slik den er da — så en senere tilbakegivelse gjenoppretter den — og får den til å følge Turbo igjen: holdt i gang og aktivert hvis den kjører, holdt stoppet og deaktivert hvis ikke. Å slå Turbo på eller av tar også tilbake kontrollen."
 
-#: bigame-engine/bigame-ui/src/window.rs:446
-msgid "Turbo turns off, the choice goes back to Performance, and every setting goes back to how it started. Your games are not touched."
-msgstr "Turbo slås av, valget går tilbake til Ytelse, og alle innstillinger går tilbake til slik de var fra start. Spillene dine blir ikke rørt."
+#: bigame-engine/bigame-ui/src/window.rs:434
+msgid "Turbo turns off, the choice goes back to Performance, and every setting shown in Tuning goes back to its default. The files that change are copied first to %s. Your games are not touched."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:230
 msgid "Turbo's state cannot be read"
@@ -7074,10 +7094,6 @@ msgstr "Slå Turbo på eller av fra Hjem: hva den bruker, hva den overlater til 
 #: bigame-engine/bigame-ui/src/widgets/booster_button.rs:62
 msgid "Turn Turbo on to use your games' profiles."
 msgstr "Slå på Turbo for å bruke profilene til spillene dine."
-
-#: bigame-engine/bigame-core/src/health.rs:867
-msgid "Turn Turbo on — or off and on again if it is already on — to switch falcond to its desktop profiles"
-msgstr "Slå på Turbo — eller av og på igjen hvis den allerede er på — for å bytte falcond til skrivebordsprofilene"
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2028
 msgid "Turn Wine FSR off for this game"
@@ -7127,6 +7143,10 @@ msgstr "Ikke tilgjengelig her — valgfritt, ingenting er galt"
 #: bigame-engine/bigame-core/src/optimization.rs:85
 msgid "Unchanged"
 msgstr "Uendret"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Undo the DNS change made since?"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/game_crash.rs:384
 msgid "Unity wrote a crash report"
@@ -8232,10 +8252,6 @@ msgstr "falcond setter det for hvert spill ut fra spillets profil; når spillet 
 msgid "falcond ships ready-made profiles for well-known games, in three sets. The set decides which of them falcond uses; the profiles you make here apply in every set. falcond reloads its profiles after a change."
 msgstr "falcond leveres med ferdige profiler for kjente spill, i tre sett. Settet avgjør hvilke av dem falcond bruker; profilene du lager her, gjelder i alle sett. falcond laster profilene sine på nytt etter en endring."
 
-#: bigame-engine/bigame-ui/src/views/report.rs:91
-msgid "falcond ships separate profile sets for desktops, handhelds and home-theatre PCs. The handheld set runs games in power-saving mode, which is the wrong set for a desktop."
-msgstr "falcond leveres med egne profilsett for stasjonære maskiner, håndholdte og hjemmekino-PC-er. Håndholdt-settet kjører spill i strømsparingsmodus, som er feil sett for en stasjonær maskin."
-
 #: bigame-engine/bigame-core/src/turbo.rs:1017
 msgid "falcond stopped on an instruction this processor rejected: a CPU instruction-set incompatibility, or a damaged falcond binary."
 msgstr "falcond stoppet på en instruksjon denne prosessoren avviste: en inkompatibilitet i CPU-ens instruksjonssett, eller en skadet falcond-fil."
@@ -8261,6 +8277,10 @@ msgstr "falcond skriver statusen sin til /var/lib/falcond/status (eller /tmp/fal
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:180
 msgid "falcond's built-in profile %s is applied"
 msgstr "falconds innebygde profil %s er brukt"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs:320
+msgid "falcond's configuration could not be read"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:494
 msgid "falcond's files"
@@ -9091,10 +9111,6 @@ msgstr "den hurtigbufrede kopien av %s er ikke det som ble installert"
 msgid "the component runs its kernels through AMD's Windows HIP runtime (amdhip64_7.dll), which comes with the Adrenalin driver; Proton ships none, and this prefix has none"
 msgstr "komponenten kjører kjernene sine via AMDs Windows HIP-kjøretid (amdhip64_7.dll), som følger med Adrenalin-driveren; Proton har ingen, og dette prefikset har ingen"
 
-#: bigame-engine/bigame-core/src/turbo.rs:795
-msgid "the configuration was written but reads back unchanged"
-msgstr "konfigurasjonen ble skrevet, men leses tilbake uendret"
-
 #: bigame-engine/bigame-core/src/graphics/plan.rs:619
 msgid "the executable has code for %s, but the DLL it runs from is not in the game's folder, so the game cannot offer it"
 msgstr "den kjørbare filen har kode for %s, men DLL-en den kjører fra, er ikke i spillets mappe, så spillet kan ikke tilby den"
@@ -9313,6 +9329,10 @@ msgstr "den eneste GPU-en"
 msgid "the overlay showed normally with OptiScaler loaded"
 msgstr "overlegget ble vist normalt med OptiScaler lastet"
 
+#: bigame-core/src/booster/mod.rs
+msgid "the power profile in force could not be read, so whether it is still Turbo's is not known"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/booster/plan.rs:368
 msgid "the power profile sets the CPU's energy preference; forcing the performance governor would override it, and measured no faster"
 msgstr "strømprofilen setter CPU-ens energipreferanse; å tvinge governoren performance ville overstyrt den, og ble ikke målt raskere"
@@ -9324,6 +9344,10 @@ msgstr "strømprofilen setter CPU-ens frekvenspolicy, og falcond bytter den til 
 #: bigame-engine/bigame-core/src/recommend.rs:132
 msgid "the process falcond sees for this game; the profile applies whenever it runs"
 msgstr "prosessen falcond ser for dette spillet; profilen gjelder hver gang den kjører"
+
+#: bigame-core/src/turbo.rs
+msgid "the record of what was in force before Turbo is damaged, so whether it is back is not known; the record is kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:337
 msgid "the record of what was installed cannot be read: %s"
@@ -9582,6 +9606,10 @@ msgstr "vkBasalts standard"
 #: bigame-engine/bigame-ui/src/widgets/launch.rs:255
 msgid "vkBasalt's looks"
 msgstr "vkBasalts stiler"
+
+#: bigame-core/src/booster/mod.rs
+msgid "what Turbo changed earlier could not all be put back, so nothing new was changed"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:329
 msgid "while that folder is there, Big Game Mode changes nothing in either: move the game back, or remove the old copy"

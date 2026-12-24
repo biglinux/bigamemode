@@ -16,10 +16,8 @@ name: Build Package
 
 on:
   push:
-    # '*' does not match '/': main, testing-*, stable-* and other plain
-    # branch names. Topic branches (fix/…, feat/…) go through their pull
-    # request, in package-check.yml.
-    branches: ['*']
+    # Every other branch goes through its pull request, in package-check.yml.
+    branches: [main, 'testing-*', 'stable-*']
   workflow_dispatch:
   workflow_call:
 

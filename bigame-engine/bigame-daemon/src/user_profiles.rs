@@ -13,7 +13,7 @@ use tracing::{info, warn};
 
 use crate::validate;
 
-/// The most a profile file may hold to be moved; the helper writes less.
+/// The most a profile file may hold to be read; the helper writes less.
 const MAX_PROFILE_BYTES: u64 = 64 * 1024;
 
 /// Create the directory the installed falcond reads, which it watches only
@@ -48,20 +48,36 @@ pub fn settle() -> bool {
     moved
 }
 
-/// The name and content of `file`, if it is one `SaveProfile` would have
-/// written: a profile that runs scripts as root was not, and what becomes of
-/// it is the administrator's decision.
+/// The content of a profile's `file`, through no link.
+fn read(file: &Path) -> Result<String, String> {
+    let meta = std::fs::symlink_metadata(file).map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() > MAX_PROFILE_BYTES {
+        return Err("it is not a profile file".into());
+    }
+    std::fs::read_to_string(file).map_err(|e| e.to_string())
+}
+
+/// Validate `payload` to be saved as `name`'s profile in `dir`. The file it
+/// replaces there, when it can be read, may lend it settings
+/// ([`validate::profile_over`]).
+///
+/// # Errors
+/// Returns an error saying what in `payload` is refused.
+pub fn may_save(name: &str, payload: &str, dir: &Path) -> Result<(), String> {
+    let replaced = read(&dir.join(format!("{name}.conf"))).unwrap_or_default();
+    validate::profile_over(name, payload, &replaced)
+}
+
+/// The name and content of `file`, if nothing but Big Game Mode's own settings
+/// is in it: what becomes of a profile that runs scripts as root is the
+/// administrator's decision.
 fn read_saved(file: &Path) -> Result<(&str, String), String> {
     let name = file
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or("its name is not text")?;
     validate::profile_name(name)?;
-    let meta = std::fs::symlink_metadata(file).map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.len() > MAX_PROFILE_BYTES {
-        return Err("it is not a profile file".into());
-    }
-    let content = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let content = read(file)?;
     validate::profile_payload(&content)?;
     validate::profile_name_matches(name, &content)?;
     Ok((name, content))
@@ -108,6 +124,27 @@ pub fn delete(name: &str, read: &Path, dirs: &[&Path]) -> std::io::Result<bool> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_repeats_a_script_only_over_a_file_that_has_it() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let hooked = |name: &str| format!("name = \"{name}\"\nstart_script = \"/opt/x\"\n");
+        std::fs::write(dir.join("Game.exe.conf"), hooked("Game.exe")).unwrap();
+        assert_eq!(may_save("Game.exe", &hooked("Game.exe"), dir), Ok(()));
+        assert!(may_save("Game.exe", &hooked("Else.exe"), dir).is_err());
+
+        std::fs::write(dir.join("elsewhere"), hooked("Link.exe")).unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("Link.exe.conf")).unwrap();
+        let mut large = hooked("Large.exe");
+        large.push_str(&"#".repeat(64 * 1024));
+        std::fs::write(dir.join("Large.exe.conf"), large).unwrap();
+        for name in ["New.exe", "Link.exe", "Large.exe"] {
+            assert!(may_save(name, &hooked(name), dir).is_err(), "{name}");
+            let plain = format!("name = \"{name}\"\n");
+            assert_eq!(may_save(name, &plain, dir), Ok(()));
+        }
+    }
 
     #[test]
     fn a_profile_moves_only_as_it_could_be_saved() {

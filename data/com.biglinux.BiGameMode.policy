@@ -91,8 +91,8 @@
 
   <!--
     Per-game profiles are consumed by root falcond. The helper additionally
-    refuses start_script/stop_script keys outright, since falcond spawns them
-    through /bin/sh as root.
+    refuses a start_script or stop_script the replaced file does not already
+    have, since falcond spawns them through /bin/sh.
   -->
   <action id="com.biglinux.bigamemode.manage-profiles">
     <description>Create or delete game profiles</description>

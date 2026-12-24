@@ -281,10 +281,8 @@ fn names_one_of<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -> boo
 /// from its command line. Lowercase.
 ///
 /// Best effort, on top of [`SYSTEM_PROCESSES`]: a process started after the
-/// call is not seen, and under the unit's `ProtectProc=invisible` the helper
-/// (uid 0 with no `CAP_SYS_PTRACE`) sees only root processes whose ids are
-/// all 0 and that have not made themselves non-dumpable — which is most
-/// root services, and every kernel thread. Unreadable entries are skipped:
+/// call is not seen. The unit's `ProtectProc=invisible` hides none from the
+/// helper, whose group is root. Unreadable entries are skipped:
 /// the deny-list above is the guarantee, this only widens it.
 #[must_use]
 pub fn root_process_names(proc: &std::path::Path) -> std::collections::HashSet<String> {
@@ -376,7 +374,7 @@ pub fn not_a_root_process(
 }
 
 /// One `key = value` assignment of falcond's configuration format, read
-/// strictly: the key, then the value with its quotes removed.
+/// strictly: the key, then the value as written.
 ///
 /// falcond's parser (`otter_conf`) does not need a line break after a value:
 /// it reads the next identifier on the same line. A reader that looks only
@@ -387,13 +385,15 @@ pub fn not_a_root_process(
 /// which nothing may follow. With `lists`, a value may also be a one-line
 /// list of such strings (`system_processes`).
 fn assignment(line: &str, lists: bool) -> Result<Option<(&str, &str)>, String> {
-    let line = line.trim();
+    // No other white space: falcond's parser stops at a no-break space.
+    let blank = [' ', '\t'];
+    let line = line.trim_matches(blank);
     if line.is_empty() || line.starts_with('#') {
         return Ok(None);
     }
     let bad = || format!("not one plain `key = value` assignment: {line:?}");
     let (key, rest) = line.split_once('=').ok_or_else(bad)?;
-    let key = key.trim_end();
+    let key = key.trim_end_matches(blank);
     let first = key.chars().next().ok_or_else(bad)?;
     if !(first.is_ascii_lowercase() || first == '_')
         || !key
@@ -402,15 +402,15 @@ fn assignment(line: &str, lists: bool) -> Result<Option<(&str, &str)>, String> {
     {
         return Err(bad());
     }
-    let value = rest.trim_start();
+    let value = rest.trim_start_matches(blank);
     let plain = |s: &str| !s.contains(['"', '\\', '#']);
     let ok = if let Some(inner) = value.strip_prefix('"') {
         inner.strip_suffix('"').is_some_and(plain)
     } else if let Some(items) = value.strip_prefix('[').filter(|_| lists) {
         items.strip_suffix(']').is_some_and(|items| {
-            items.trim().is_empty()
+            items.trim_matches(blank).is_empty()
                 || items.split(',').all(|item| {
-                    item.trim()
+                    item.trim_matches(blank)
                         .strip_prefix('"')
                         .and_then(|s| s.strip_suffix('"'))
                         .is_some_and(plain)
@@ -425,7 +425,7 @@ fn assignment(line: &str, lists: bool) -> Result<Option<(&str, &str)>, String> {
     if !ok {
         return Err(bad());
     }
-    Ok(Some((key, value.trim_matches('"'))))
+    Ok(Some((key, value)))
 }
 
 /// Settings falcond reads as a boolean.
@@ -463,12 +463,8 @@ fn value_fits(key: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Every assignment of a payload, each key once and from `allowed`.
-fn assignments<'a>(
-    content: &'a str,
-    allowed: &[&str],
-    lists: bool,
-) -> Result<Vec<(&'a str, &'a str)>, String> {
+/// Every assignment of `content`, each key once, its value as written.
+fn assignments(content: &str, lists: bool) -> Result<Vec<(&str, &str)>, String> {
     payload(content)?;
     if content
         .chars()
@@ -482,39 +478,59 @@ fn assignments<'a>(
         let Some((key, value)) = assignment(line, lists)? else {
             continue;
         };
-        if SCRIPT_KEYS.contains(&key) {
-            return Err(format!("{key} is not accepted here: falcond executes it"));
-        }
-        if !allowed.contains(&key) {
-            return Err(format!("{key} is not a setting accepted here"));
-        }
         if !seen.insert(key) {
             return Err(format!("{key} is given more than once"));
         }
-        value_fits(key, value)?;
+        value_fits(key, value.trim_matches('"'))?;
         out.push((key, value));
     }
     Ok(out)
 }
 
-/// Validate falcond's global configuration payload: the generic [`payload`]
-/// checks, one plain assignment per line, and only the keys falcond's
-/// configuration has.
-///
-/// # Errors
-/// Returns an error for anything [`assignments`] refuses.
-pub fn config_payload(content: &str) -> Result<(), String> {
-    assignments(content, CONFIG_KEYS, true).map(|_| ())
+/// The settings of a payload, their values without quotes: each one of
+/// `allowed`, or one of `kept` with the very value it has there.
+fn accepted<'a>(
+    content: &'a str,
+    allowed: &[&str],
+    kept: &[(&str, &str)],
+    lists: bool,
+) -> Result<Vec<(&'a str, &'a str)>, String> {
+    assignments(content, lists)?
+        .into_iter()
+        .map(|(key, written)| {
+            if !allowed.contains(&key) && !kept.contains(&(key, written)) {
+                return Err(if SCRIPT_KEYS.contains(&key) {
+                    format!("{key} is not accepted here: falcond executes it")
+                } else {
+                    format!("{key} is not a setting accepted here")
+                });
+            }
+            Ok((key, written.trim_matches('"')))
+        })
+        .collect()
 }
 
-/// The settings of a configuration payload that passed [`config_payload`],
-/// read the same strict way.
+/// Validate falcond's global configuration payload, to be written over a
+/// file that holds `replaced`: the generic [`payload`] checks, one plain
+/// assignment per line, and only the keys falcond's configuration has, or
+/// one an administrator wrote in `replaced`, with the very value it has
+/// there.
+///
+/// # Errors
+/// Returns an error for anything [`accepted`] refuses.
+pub fn config_over(content: &str, replaced: &str) -> Result<(), String> {
+    let kept = assignments(replaced, true).unwrap_or_default();
+    accepted(content, CONFIG_KEYS, &kept, true).map(|_| ())
+}
+
+/// The settings of a configuration that [`config_over`] accepts, read the
+/// same strict way.
 #[must_use]
 pub fn config_settings(content: &str) -> Vec<(String, String)> {
-    assignments(content, CONFIG_KEYS, true)
+    assignments(content, true)
         .unwrap_or_default()
         .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .map(|(k, v)| (k.to_owned(), v.trim_matches('"').to_owned()))
         .collect()
 }
 
@@ -528,9 +544,10 @@ pub fn config_settings(content: &str) -> Vec<(String, String)> {
 /// the next time the matching process starts — turning a "manage my game
 /// settings" permission into a full root escalation with a delayed trigger.
 ///
-/// Script hooks are therefore not writable through this interface at all. An
-/// administrator can still place them directly in
-/// `/usr/share/falcond/profiles/`, which correctly requires root to begin with.
+/// Script hooks are therefore not writable through this interface. An
+/// administrator can place them in a profile's file, which correctly requires
+/// root to begin with, and a save over that file may repeat them
+/// ([`profile_over`]).
 ///
 /// falcond has its own parser, so anything the two could read differently is
 /// refused outright ([`assignment`]): more than one assignment on a line,
@@ -543,7 +560,7 @@ pub fn config_settings(content: &str) -> Vec<(String, String)> {
 /// lines that are not one plain assignment, repeated or unknown keys, or
 /// script hooks.
 pub fn profile_payload(content: &str) -> Result<(), String> {
-    assignments(content, PROFILE_KEYS, false).map(|_| ())
+    accepted(content, PROFILE_KEYS, &[], false).map(|_| ())
 }
 
 /// Validate a CPU governor or Energy Performance Preference value.
@@ -620,8 +637,28 @@ pub fn vcache_mode(mode: &str) -> Result<(), String> {
 /// # Errors
 /// Returns an error when the field is missing or differs from `name`.
 pub fn profile_name_matches(name: &str, payload: &str) -> Result<(), String> {
-    // Read as [`profile_payload`] reads it, so there is exactly one `name`.
-    let field = assignments(payload, PROFILE_KEYS, false)?
+    profile_over(name, payload, "")
+}
+
+/// Validate a profile to be saved as `name` over a file that holds
+/// `replaced`: as [`profile_payload`] and [`profile_name_matches`] do, except
+/// that it may repeat the script hooks and unknown keys of `replaced`, which
+/// an administrator wrote there, with the very values they have.
+///
+/// `replaced` is read as strictly. One that falcond could read otherwise, or
+/// match another process by, lends nothing: a script it runs for another
+/// game, or not at all, would run for `name` after the save.
+///
+/// # Errors
+/// Returns an error for anything those two refuse and `replaced` does not hold.
+pub fn profile_over(name: &str, payload: &str, replaced: &str) -> Result<(), String> {
+    let quoted = format!("\"{name}\"");
+    let kept = assignments(replaced, false)
+        .ok()
+        .filter(|settings| settings.contains(&("name", &quoted)))
+        .unwrap_or_default();
+    // Each key is given once, so there is at most one `name`.
+    let field = accepted(payload, PROFILE_KEYS, &kept, false)?
         .into_iter()
         .find_map(|(k, v)| (k == "name").then(|| v.to_owned()));
     if names_one_of(name, SYSTEM_PROCESSES.iter().copied()) {
@@ -644,7 +681,11 @@ mod tests {
     #[test]
     fn booleans_and_the_scan_interval_take_only_their_values() {
         assert!(
-            config_payload("poll_interval_ms = 9000\nenable_performance_mode = true\n").is_ok()
+            config_over(
+                "poll_interval_ms = 9000\nenable_performance_mode = true\n",
+                ""
+            )
+            .is_ok()
         );
         for bad in [
             "poll_interval_ms = 0\n",
@@ -652,7 +693,7 @@ mod tests {
             "poll_interval_ms = fast\n",
             "enable_performance_mode = yes\n",
         ] {
-            assert!(config_payload(bad).is_err(), "{bad}");
+            assert!(config_over(bad, "").is_err(), "{bad}");
         }
         let profile = "name = \"game.exe\"\nperformance_mode = 1\n";
         assert!(profile_payload(profile).is_err());
@@ -796,7 +837,8 @@ mod tests {
 
     #[test]
     fn the_global_configuration_is_read_as_strictly() {
-        use super::{config_payload, config_settings};
+        use super::{config_over, config_settings};
+        let config_payload = |content: &str| config_over(content, "");
         // This machine's file, and the list Big Game Mode writes.
         let conf = "enable_performance_mode = true\nscx_sched = lavd\nscx_sched_props = gaming\nvcache_mode = none\nprofile_mode = none\npoll_interval_ms = 9000\nsystem_processes = [\"steam\", \"Xwayland\"]\n";
         assert!(config_payload(conf).is_ok());
@@ -806,6 +848,23 @@ mod tests {
         assert!(config_payload("system_processes = [\"a\" ] scx_sched = lavd\n").is_err());
         assert!(config_payload("start_script = \"x\"\n").is_err());
         assert!(config_payload("scx_sched = lavd\nscx_sched = bpfland\n").is_err());
+    }
+
+    #[test]
+    fn a_configuration_repeats_only_the_files_own_keys() {
+        use super::config_over;
+        let file = "scx_sched = lavd\nadmin_note = keep\n";
+        assert!(config_over("scx_sched = none\nadmin_note = keep\n", file).is_ok());
+        assert!(config_over("admin_note = other\n", file).is_err());
+        assert!(config_over("another = keep\n", file).is_err());
+        assert!(config_over("admin_note = keep\n", "").is_err());
+        // A file two parsers could read differently lends nothing.
+        for doubtful in [
+            "admin_note = keep x = 1\n",
+            "admin_note = 1\nadmin_note = keep\n",
+        ] {
+            assert!(config_over("admin_note = keep\n", doubtful).is_err());
+        }
     }
 
     #[test]
@@ -921,6 +980,57 @@ mod tests {
                 normalized.display()
             );
             assert_eq!(normalized.parent(), Some(base));
+        }
+    }
+
+    #[test]
+    fn a_save_repeats_only_what_the_replaced_file_gives_falcond() {
+        use super::profile_over;
+        let save = |line: &str, replaced: &str| {
+            profile_over("g.exe", &format!("name = \"g.exe\"\n{line}\n"), replaced)
+        };
+        let script = "start_script = \"/opt/a b\"";
+        let own = "name=\"g.exe\"\n\tstart_script=\"/opt/a b\"\nnew_key = 5\n";
+        for line in ["", script, "new_key = 5"] {
+            assert_eq!(save(line, own), Ok(()), "{line}");
+        }
+        for line in [
+            "start_script = \"/opt/a\"",
+            "stop_script = \"/opt/a b\"",
+            "new_key = 6",
+            "new_key = \"5\"",
+            "new_key = 5\nnew_key = 5",
+            "new_key = 5 start_script = \"id\"",
+        ] {
+            assert!(save(line, own).is_err(), "{line}");
+        }
+        // Another process's script, or one falcond does not run.
+        for rest in [
+            "",
+            "name = \"other.exe\"",
+            "name = \"g.exe\"\nname = \"other.exe\"",
+            "name = \"g.exe\"\nidle_inhibit = true start_script = \"/opt/b\"",
+            "name = \"g.exe\"\nstart_script = \"/opt/b\" # b",
+            "name = \"g.exe\"\nstart_script = \"/opt/\\\"b\\\"\"",
+            "name = \"g.exe\"\n\u{a0}idle_inhibit = true",
+            "name = \"g.exe\"\r",
+            "name = g.exe",
+            "name = \"g.exe\"\nidle_inhibit = yes",
+        ] {
+            let replaced = format!("{script}\n{rest}\n");
+            assert!(save(script, &replaced).is_err(), "{rest}");
+        }
+    }
+
+    #[test]
+    fn a_no_break_space_is_no_white_space() {
+        use super::profile_payload;
+        for line in [
+            "\u{a0}name = \"g\"",
+            "name\u{a0}= \"g\"",
+            "name =\u{a0}\"g\"",
+        ] {
+            assert!(profile_payload(line).is_err(), "{line}");
         }
     }
 

@@ -10,10 +10,12 @@
 use std::path::PathBuf;
 
 use crate::booster::BoosterEngine;
+use crate::booster::knob::Knob;
+use crate::proc_stat::Stat;
 use crate::running::GameIdentity;
 use crate::status::FalcondStatus;
 use crate::systemd::{Failure, UnitState};
-use crate::text::Text;
+use crate::text::{N_, Text};
 use crate::turbo::{BeforeTurbo, WithoutFalcond};
 
 /// How long a game may run before a profile falcond does not report counts
@@ -190,18 +192,27 @@ impl Standing {
 }
 
 /// What Turbo changed and has not put back, read from what is in force and
-/// the records of what was there before.
+/// the records of what was there before. What a record that cannot be read
+/// would name is taken as left.
 fn left_changed() -> Vec<Text> {
-    let mut left: Vec<Text> = BoosterEngine::in_force()
-        .iter()
-        .map(crate::booster::knob::Knob::title_text)
-        .collect();
+    let mut left: Vec<Text> = match BoosterEngine::in_force() {
+        Ok(knobs) => knobs.iter().map(Knob::title_text).collect(),
+        Err(e) => {
+            tracing::warn!(target: "booster", "what is in force is not known: {e:#}");
+            vec![Text::plain(N_("Booster"))]
+        }
+    };
+    let falconds = match BeforeTurbo::load() {
+        Ok(before) => before.map_or_else(Vec::new, |before| before.still_left()),
+        Err(e) => {
+            tracing::warn!(target: "turbo", "the record of what ran before Turbo is unread: {e}");
+            vec![Knob::PowerProfile.title_text()]
+        }
+    };
     // The power profile can be in both.
-    if let Some(before) = BeforeTurbo::load() {
-        for text in before.still_left() {
-            if !left.contains(&text) {
-                left.push(text);
-            }
+    for text in falconds {
+        if !left.contains(&text) {
+            left.push(text);
         }
     }
     left
@@ -304,8 +315,8 @@ fn profile_not_applied(
     if matches!(applied, AppliedProfile::Own { name, .. } if *name == matched.name) {
         return None;
     }
-    let comm = std::fs::read_to_string(format!("/proc/{}/comm", game.pid)).unwrap_or_default();
-    let renamed_to = renamed_main_thread(&comm, &game.process_name);
+    let renamed_to =
+        Stat::of(game.pid).and_then(|stat| renamed_main_thread(&stat.comm, &game.process_name));
     let falcond_misses_renamed = renamed_to.is_some()
         && crate::health::package_version(
             std::path::Path::new(crate::health::PACMAN_DB),
