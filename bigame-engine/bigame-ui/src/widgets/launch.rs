@@ -257,7 +257,7 @@ pub fn vkbasalt_looks_button() -> gtk4::Button {
     info::dialog_button(&i18n("About vkBasalt's looks"), || {
         (
             i18n("vkBasalt's looks"),
-            i18n("vkBasalt draws its effects over the finished image of every Vulkan game (and Proton games, through DXVK and VKD3D). It reads the file below."),
+            i18n("vkBasalt draws its effects over the finished image of a Vulkan game (and of a Proton game, through DXVK and VKD3D). Its look comes from one file for every game: ~/.config/vkBasalt/vkBasalt.conf."),
             vec![
                 Entry {
                     title: i18n("My own file"),
