@@ -38,6 +38,10 @@ struct Watch {
     current: RefCell<Option<GameIdentity>>,
     listeners: RefCell<Vec<Listener>>,
     checking: std::cell::Cell<bool>,
+    /// Asked again while a check was under way.
+    stale: std::cell::Cell<bool>,
+    /// The next look, counted from the end of the last.
+    next: RefCell<Option<glib::SourceId>>,
     started: std::cell::Cell<bool>,
     /// The pid whose exit is watched, and the source that watches it. The
     /// source owns the pidfd: removing it closes the descriptor.
@@ -60,40 +64,50 @@ pub fn start() {
                 check();
             }
         });
-        schedule();
         glib::idle_add_local_once(check);
     });
 }
 
 /// Look again after [`POLL`], or [`POLL_PLAYING`] while a game is known.
-fn schedule() {
-    let wait = if current().is_some() {
+fn schedule(watch: &Watch) {
+    let wait = if watch.current.borrow().is_some() {
         POLL_PLAYING
     } else {
         POLL
     };
-    glib::timeout_add_local_once(wait, || {
+    let source = glib::timeout_add_local_once(wait, || {
+        WATCH.with(|w| w.next.borrow_mut().take());
         check();
-        schedule();
     });
+    if let Some(earlier) = watch.next.replace(Some(source)) {
+        earlier.remove();
+    }
 }
 
 /// Look now.
 pub fn check() {
     WATCH.with(|watch| {
         if watch.checking.replace(true) {
+            watch.stale.set(true);
             return;
         }
         let watch = Rc::clone(watch);
         glib::spawn_future_local(async move {
-            let found = gio::spawn_blocking(bigame_core::running::detect)
-                .await
-                .ok()
-                .flatten();
+            let found = loop {
+                watch.stale.set(false);
+                let found = gio::spawn_blocking(bigame_core::running::detect)
+                    .await
+                    .ok()
+                    .flatten();
+                if !watch.stale.get() {
+                    break found;
+                }
+            };
             watch.checking.set(false);
             let previous = watch.current.borrow().clone();
             let (found, changed) = merge(previous.as_ref(), found);
             if !changed {
+                schedule(&watch);
                 return;
             }
             match (&found, &previous) {
@@ -107,6 +121,7 @@ pub fn check() {
             }
             watch_exit(&watch, found.as_ref().map(|g| g.pid));
             *watch.current.borrow_mut() = found;
+            schedule(&watch);
             let current = watch.current.borrow();
             watch
                 .listeners
