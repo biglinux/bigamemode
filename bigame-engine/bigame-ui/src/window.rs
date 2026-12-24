@@ -74,6 +74,22 @@ pub fn help_key(page: &str, tab: &str) -> String {
     }
 }
 
+/// Keep the size of `window`, and whether it is maximized, for the next start.
+pub fn save_geometry(window: &adw::ApplicationWindow) {
+    let mut s = settings::load();
+    s.maximized = window.is_maximized();
+    if !window.is_maximized() {
+        let (width, height) = (window.width(), window.height());
+        if width > 0 {
+            s.window_width = width;
+        }
+        if height > 0 {
+            s.window_height = height;
+        }
+    }
+    settings::save(&s);
+}
+
 /// Build the main application window.
 ///
 /// Layout: `AdwNavigationSplitView` with a persistent sidebar (navigation list)
@@ -246,11 +262,17 @@ pub fn build(
     // the front, the focus is never left on one of them: the keys a player
     // was pressing in a game the moment the window took the focus would
     // otherwise press it (seen on the reference desktop: Heroic "reopened"
-    // three times by keys meant for The Callisto Protocol). They stay a
-    // click, or a Tab, away.
+    // three times by keys meant for The Callisto Protocol). Nor on Play or
+    // Turbo, which would start the game again or put its changes back. They
+    // stay a click, or a Tab, away.
     window.connect_is_active_notify(move |w| {
         if w.is_active()
-            && gtk4::prelude::GtkWindowExt::focus(w).is_some_and(|f| f.is_ancestor(&notices))
+            && gtk4::prelude::GtkWindowExt::focus(w).is_some_and(|f| {
+                f.is_ancestor(&notices)
+                    || w.visible_dialog().is_none()
+                        && (f.has_css_class("suggested-action")
+                            || f.has_css_class("booster-button"))
+            })
         {
             gtk4::prelude::GtkWindowExt::set_focus(w, None::<&gtk4::Widget>);
         }
@@ -368,25 +390,10 @@ pub fn build(
     window.add_action(&go_action);
 
     // ── Persist window geometry on close ──────────────────────────────
-    {
-        let win = window.clone();
-        window.connect_close_request(move |_| {
-            let mut s = settings::load();
-            s.maximized = win.is_maximized();
-            if !win.is_maximized() {
-                let w = win.width();
-                let h = win.height();
-                if w > 0 {
-                    s.window_width = w;
-                }
-                if h > 0 {
-                    s.window_height = h;
-                }
-            }
-            settings::save(&s);
-            glib::Propagation::Proceed
-        });
-    }
+    window.connect_close_request(|window| {
+        save_geometry(window);
+        glib::Propagation::Proceed
+    });
 
     if saved.maximized {
         window.maximize();
