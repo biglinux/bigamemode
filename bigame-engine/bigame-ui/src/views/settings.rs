@@ -179,6 +179,7 @@ fn falcond_row() -> adw::ActionRow {
     {
         let refresh = refresh.clone();
         release.connect_clicked(move |b| {
+            let Some(busy) = busy_alone(b) else { return };
             let b = b.clone();
             let refresh = refresh.clone();
             glib::spawn_future_local(async move {
@@ -197,6 +198,7 @@ fn falcond_row() -> adw::ActionRow {
                     anyhow::Ok((released, tidied))
                 })
                 .await;
+                drop(busy);
                 let text = match result {
                     Ok(Ok((true, Ok(())))) => {
                         i18n("falcond is back as it was before Big Game Mode")
@@ -219,11 +221,13 @@ fn falcond_row() -> adw::ActionRow {
         });
     }
     take.connect_clicked(move |b| {
+        let Some(busy) = busy_alone(b) else { return };
         let b = b.clone();
         let refresh = refresh.clone();
         glib::spawn_future_local(async move {
             b.set_sensitive(false);
             let result = gio::spawn_blocking(bigame_core::turbo::take_back_blocking).await;
+            drop(busy);
             let text = match result {
                 Ok(Ok(_)) => i18n("Big Game Mode manages falcond again"),
                 Ok(Err(e)) => {
@@ -236,6 +240,19 @@ fn falcond_row() -> adw::ActionRow {
         });
     });
     row
+}
+
+/// [`crate::app::Busy`] for a change to falcond's service, which waits for
+/// other work: Turbo or a measurement under way would go on after it.
+fn busy_alone(button: &gtk4::Button) -> Option<crate::app::Busy> {
+    if crate::app::Busy::is_held() {
+        crate::widgets::toast::show(
+            button,
+            &i18n("Another change or a measurement is under way. Try again once it ends."),
+        );
+        return None;
+    }
+    Some(crate::app::Busy::hold())
 }
 
 /// The ping target: one of the resolvers the DNS comparison in Details
@@ -765,11 +782,22 @@ pub fn build() -> gtk4::Widget {
                     _ => None,
                 })
                 .collect();
+            let unmatched: Vec<&str> = plan
+                .iter()
+                .filter_map(|a| match a {
+                    bigame_core::migration::Action::Unresolved { name, .. } => Some(name.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let unmatched = (!unmatched.is_empty()).then(|| {
+                i18n("No installed game matches: %s").replace("%s", &unmatched.join(", "))
+            });
+            let left: Vec<String> = by_hand.into_iter().chain(unmatched.clone()).collect();
             if fixable == 0 {
-                migrate.set_subtitle(&if by_hand.is_empty() {
+                migrate.set_subtitle(&if left.is_empty() {
                     i18n("None need fixing")
                 } else {
-                    by_hand.join("\n")
+                    left.join("\n")
                 });
                 return;
             }
@@ -778,11 +806,12 @@ pub fn build() -> gtk4::Widget {
                 "%n can never match their game as they are",
                 fixable,
             );
-            migrate.set_subtitle(&[vec![found], by_hand].concat().join("\n"));
+            migrate.set_subtitle(&[vec![found], left].concat().join("\n"));
             button.set_visible(true);
             let migrate = migrate.clone();
             button.connect_clicked(move |b| {
                 let migrate = migrate.clone();
+                let unmatched = unmatched.clone();
                 let b = b.clone();
                 glib::spawn_future_local(async move {
                     b.set_sensitive(false);
@@ -802,7 +831,8 @@ pub fn build() -> gtk4::Widget {
                     .await;
                     match result {
                         Ok(Ok(done)) => {
-                            let said: Vec<String> = done.said.iter().map(tr).collect();
+                            let said: Vec<String> =
+                                done.said.iter().map(tr).chain(unmatched).collect();
                             migrate.set_subtitle(&said.join("\n"));
                             b.set_sensitive(true);
                             b.set_visible(done.failed);
