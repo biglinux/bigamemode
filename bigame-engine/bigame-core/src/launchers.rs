@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
 use crate::games::{DetectedGame, LauncherRef, Source};
@@ -48,7 +49,7 @@ const HEROIC_RUNNERS: &[&str] = &["legendary", "gog", "nile", "sideload"];
 const ELECTRON_AS_NODE: &str = "ELECTRON_RUN_AS_NODE";
 
 /// A game launcher, as it is installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Launcher {
     /// The Steam client.
     Steam,

@@ -40,6 +40,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{Begun, For, LauncherChange, OwnFile, Turn};
 use crate::text::N_;
 
 /// A game's `MangoHud` setting.
@@ -156,6 +158,8 @@ enum SteamRecord {
     Game(String),
 }
 
+type SteamRecords = std::collections::BTreeMap<String, SteamRecord>;
+
 /// The word added for `process` in `account`'s options for `app`. With no
 /// record (an older version wrote the options), the word for the mode it
 /// saved (`saved`): it added that word whether or not the user had typed it.
@@ -197,37 +201,6 @@ pub(crate) fn write_record<T: Serialize>(path: &std::path::Path, record: &T) -> 
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     }
     replace_file(path, toml::to_string(record)?.as_bytes())
-}
-
-/// Record `entry` for `process` in the file `path`, whose content is
-/// `records`, then make the `change` it stands for. A change that fails takes
-/// the record back to what it was, so that neither is left without the other.
-///
-/// # Errors
-/// Returns an error when the record cannot be written, in which case `change`
-/// was not made, or when `change` fails.
-pub(crate) fn recorded<T: Serialize + PartialEq>(
-    path: &std::path::Path,
-    mut records: std::collections::BTreeMap<String, T>,
-    process: &str,
-    entry: T,
-    change: impl FnOnce() -> Result<()>,
-) -> Result<()> {
-    if records.get(process) == Some(&entry) {
-        return change();
-    }
-    let before = records.insert(process.to_owned(), entry);
-    write_record(path, &records)?;
-    change().inspect_err(|_| {
-        match before {
-            Some(before) => records.insert(process.to_owned(), before),
-            None => records.remove(process),
-        };
-        if let Err(e) = write_record(path, &records) {
-            tracing::warn!(target: "launch", process, error = %format!("{e:#}"),
-                "the record of a change that failed could not be put back");
-        }
-    })
 }
 
 /// Every account's new options for `mode` in the game's apps, worked out
@@ -342,19 +315,19 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
             [command]
         ));
     }
-    let settings = crate::game_settings::load(process)?;
-    let chosen = crate::game_settings::GameSettings {
-        mangohud: mode,
-        ..settings.clone()
-    };
     if apps.is_empty() {
-        crate::game_settings::save(process, &chosen)?;
+        let mut settings = crate::game_settings::load(process)?;
+        settings.mangohud = mode;
+        crate::game_settings::save(process, &settings)?;
         return Ok(Applied::LaunchPlan);
     }
-    let record = added_path();
-    let records: std::collections::BTreeMap<String, SteamRecord> = read_record(&record)?;
+    let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
+        return Ok(Applied::SteamRunning);
+    };
+    let settings = crate::game_settings::load(process)?;
+    let records: SteamRecords = read_record(&added_path())?;
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
-    let (changes, added, last) = steam_plan(
+    let (steam, added, last) = steam_plan(
         &accounts,
         &apps,
         &|config, app| crate::steam::launch_options(config, app),
@@ -362,17 +335,19 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
         settings.mangohud,
         mode,
     );
-    recorded(
-        &record,
-        records,
-        process,
-        SteamRecord::Accounts(added),
-        || {
-            crate::game_settings::save_for(process, &settings, &chosen, || {
-                crate::steam::set_all(&changes)
-            })
-        },
-    )?;
+    turn.make(LauncherChange {
+        own: vec![
+            OwnFile::changed(added_path(), |records: &mut SteamRecords| {
+                records.insert(process.to_owned(), SteamRecord::Accounts(added));
+            })?,
+            OwnFile::changed(
+                crate::game_settings::path(process)?,
+                |settings: &mut GameSettings| settings.mangohud = mode,
+            )?,
+        ],
+        steam,
+        ..LauncherChange::default()
+    })?;
     Ok(Applied::SteamLaunchOptions(last))
 }
 

@@ -97,8 +97,7 @@ pub fn path_in(folder: &Path, name: &str) -> Result<PathBuf> {
 ///
 /// # Errors
 /// Returns an error if `name` could name a path outside the folder.
-#[cfg(test)]
-pub fn path(name: &str) -> Result<PathBuf> {
+pub(crate) fn path(name: &str) -> Result<PathBuf> {
     path_in(&dir(), name)
 }
 
@@ -177,30 +176,6 @@ pub fn save_to(folder: &Path, name: &str, settings: &GameSettings) -> Result<()>
     std::fs::write(&tmp, toml::to_string_pretty(settings)?)?;
     std::fs::rename(&tmp, &p).with_context(|| format!("replace {}", p.display()))?;
     Ok(())
-}
-
-/// Save `after` for `name`, then make the `change` it records. `before` is
-/// saved again when that fails: a choice that is not in effect is not kept.
-///
-/// # Errors
-/// Returns an error when `after` cannot be saved, in which case `change` was
-/// not made, or when `change` fails.
-pub(crate) fn save_for(
-    name: &str,
-    before: &GameSettings,
-    after: &GameSettings,
-    change: impl FnOnce() -> Result<()>,
-) -> Result<()> {
-    if after == before {
-        return change();
-    }
-    save(name, after)?;
-    change().inspect_err(|_| {
-        if let Err(e) = save(name, before) {
-            tracing::warn!(target: "launch", game = name, error = %format!("{e:#}"),
-                "the settings of a change that failed could not be put back");
-        }
-    })
 }
 
 #[cfg(test)]
