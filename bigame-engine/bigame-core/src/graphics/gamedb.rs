@@ -134,6 +134,28 @@ fn parse(text: &str, origin: Origin) -> Result<Vec<Entry>, toml::de::Error> {
         .collect())
 }
 
+/// The entries of the user's list `text`, each read on its own.
+fn parse_each(text: &str) -> Vec<Entry> {
+    let mut parts = vec![String::new()];
+    for line in text.lines() {
+        if line.trim_start().starts_with("[[") {
+            parts.push(String::new());
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push_str(line);
+            part.push('\n');
+        }
+    }
+    let read = |part: &String| {
+        parse(part, Origin::User).unwrap_or_else(|e| {
+            tracing::warn!(target: "graphics", error = %e,
+                "an entry of the user's graphics game list does not parse; ignored");
+            Vec::new()
+        })
+    };
+    parts.iter().flat_map(read).collect()
+}
+
 /// `$XDG_CONFIG_HOME/bigame-mode/graphics-games.toml`.
 #[must_use]
 pub fn user_path() -> PathBuf {
@@ -141,20 +163,14 @@ pub fn user_path() -> PathBuf {
 }
 
 impl GameDb {
-    /// The carried list and `user` (the text of the user's list, if any). A
-    /// user list that does not parse is ignored with a warning — a typo in
-    /// it must not take the carried entries or a plan away.
+    /// The carried list and `user` (the text of the user's list, if any). An
+    /// entry of the user's that does not parse is left out with a warning: a
+    /// typo in it must not take another entry, a block among them, or a plan
+    /// away.
     #[must_use]
     pub fn from_texts(user: Option<&str>) -> Self {
-        let mut entries = user
-            .and_then(|t| match parse(t, Origin::User) {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    tracing::warn!(target: "graphics", error = %e, "the user's graphics game list does not parse; ignored");
-                    None
-                }
-            })
-            .unwrap_or_default();
+        let user = user.unwrap_or_default();
+        let mut entries = parse(user, Origin::User).unwrap_or_else(|_| parse_each(user));
         entries.extend(parse(CARRIED, Origin::Carried).unwrap_or_default());
         Self { entries }
     }
@@ -162,7 +178,15 @@ impl GameDb {
     /// Both lists as they are on this machine.
     #[must_use]
     pub fn load() -> Self {
-        Self::from_texts(std::fs::read_to_string(user_path()).ok().as_deref())
+        let user = std::fs::read_to_string(user_path())
+            .inspect_err(|e| {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(target: "graphics", error = %e,
+                        "the user's graphics game list cannot be read; ignored");
+                }
+            })
+            .ok();
+        Self::from_texts(user.as_deref())
     }
 
     /// The entry for a game — the user's, when both lists have one.
@@ -240,6 +264,11 @@ block = "crashes with any proxy DLL"
                 "{bad}"
             );
             assert!(db.lookup(Some("750920"), "SOTTR.exe").is_some());
+            // Nor does it unblock the game after it.
+            let next = "\n[[game]]\nsteam_app_id = \"8\"\nblock = \"it crashes\"\n";
+            let db = GameDb::from_texts(Some(&format!("{bad}{next}")));
+            let blocked = db.lookup(Some("8"), "x.exe").unwrap();
+            assert_eq!(blocked.block.as_deref(), Some("it crashes"), "{bad}");
         }
         // An entry that names no game is dropped.
         let db = GameDb::from_texts(Some("[[game]]\nprefer = \"nothing\"\n"));

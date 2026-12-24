@@ -1,9 +1,9 @@
 //! Results written by games' own built-in benchmarks.
 //!
-//! Three of the installed titles record every frame of their benchmark to
-//! disk, which is better evidence than anything an overlay can capture: the
-//! timing is taken by the engine, the pass covers exactly the benchmark and
-//! nothing else, and no layer is injected into the game to get it.
+//! Some games record every frame of their benchmark to disk, which is better
+//! evidence than anything an overlay can capture: the timing is taken by the
+//! engine, the pass covers exactly the benchmark and nothing else, and no
+//! layer is injected into the game to get it.
 //!
 //! Two formats cover them:
 //!
@@ -59,8 +59,6 @@ pub struct NativeRun {
     /// The files this was read from.
     pub files: Vec<PathBuf>,
 }
-
-impl NativeRun {}
 
 // ── Crystal Dynamics / Eidos ─────────────────────────────────────────────────
 
@@ -126,35 +124,36 @@ pub fn parse_crystal_summary(content: &str) -> (BTreeMap<String, String>, Option
 /// both games name the pair.
 ///
 /// # Errors
-/// Returns an error when the frametimes file cannot be read or parsed.
+/// Returns an error when the frametimes file cannot be read or parsed, or the
+/// summary cannot be read: the settings and the frame generation state are
+/// then unknown, as for [`read_cyberpunk`].
 pub fn read_crystal(frametimes: &Path) -> Result<NativeRun> {
     let content = std::fs::read_to_string(frametimes)
         .with_context(|| format!("read {}", frametimes.display()))?;
     let (capture, transitions) = parse_crystal_frametimes(&content)?;
-    let mut run = NativeRun {
-        capture,
-        transitions,
-        files: vec![frametimes.to_path_buf()],
-        ..NativeRun::default()
-    };
     let name = frametimes.file_name().unwrap_or_default().to_string_lossy();
     let summary = frametimes.with_file_name(name.replace("_frametimes", ""));
-    if let Ok(text) = std::fs::read_to_string(&summary) {
-        (run.settings, run.reported_avg_fps) = parse_crystal_summary(&text);
-        run.frame_generation = [
-            "DLSSFrameGeneration",
-            "FSRFrameGeneration",
-            "FrameGeneration",
-        ]
-        .iter()
-        .any(|k| {
-            run.settings
-                .get(*k)
-                .is_some_and(|v| v != "0" && v != "false")
-        });
-        run.files.push(summary);
-    }
-    Ok(run)
+    let text =
+        std::fs::read_to_string(&summary).with_context(|| format!("read {}", summary.display()))?;
+    let (settings, reported_avg_fps) = parse_crystal_summary(&text);
+    let frame_generation = [
+        "DLSSFrameGeneration",
+        "FSRFrameGeneration",
+        "FrameGeneration",
+    ]
+    .iter()
+    .any(|k| {
+        let value = settings.get(*k);
+        value.is_some_and(|v| v != "0" && v != "false")
+    });
+    Ok(NativeRun {
+        capture,
+        transitions,
+        settings,
+        reported_avg_fps,
+        frame_generation,
+        files: vec![frametimes.to_path_buf(), summary],
+    })
 }
 
 // ── REDengine 4 ──────────────────────────────────────────────────────────────
@@ -342,6 +341,17 @@ mod tests {
         let (capture, transitions) = parse_crystal_frametimes(rottr).unwrap();
         assert_eq!(capture.frametimes_ms, vec![3.281]);
         assert_eq!(transitions, 0);
+    }
+
+    #[test]
+    fn a_crystal_run_without_its_summary_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let frametimes = dir.path().join("SOTTR_frametimes_1.txt");
+        std::fs::write(&frametimes, SOTTR).unwrap();
+        assert!(read_crystal(&frametimes).is_err());
+        let summary = "Settings:\nFSRFrameGeneration=1\n";
+        std::fs::write(dir.path().join("SOTTR_1.txt"), summary).unwrap();
+        assert!(read_crystal(&frametimes).unwrap().frame_generation);
     }
 
     #[test]

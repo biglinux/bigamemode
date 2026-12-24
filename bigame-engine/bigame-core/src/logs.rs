@@ -672,7 +672,10 @@ struct LogFile {
 /// the `OptiScaler.log` of every game AI Graphics installed `OptiScaler` in —
 /// in the game's folder, or the copy AI Graphics kept when it removed it.
 fn log_files() -> Vec<LogFile> {
-    let home = crate::paths::home_dir();
+    log_files_in(&crate::paths::home_dir(), &crate::graphics::state_dir())
+}
+
+fn log_files_in(home: &Path, state: &Path) -> Vec<LogFile> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for root in [
@@ -691,13 +694,12 @@ fn log_files() -> Vec<LogFile> {
             });
         }
     }
-    let state = crate::graphics::state_dir();
-    let Ok(dirs) = std::fs::read_dir(&state) else {
+    let Ok(dirs) = std::fs::read_dir(state) else {
         return out;
     };
     for dir in dirs.flatten() {
         let key = dir.file_name().to_string_lossy().into_owned();
-        let Ok(Some(m)) = crate::graphics::manifest::Manifest::load(&state, &key) else {
+        let Ok(Some(m)) = crate::graphics::manifest::Manifest::load(state, &key) else {
             continue;
         };
         let title = m.title.clone().or(m.process.clone()).unwrap_or(key.clone());
@@ -1321,6 +1323,8 @@ mod tests {
         assert_eq!(tracing_level("ERROR x: y").unwrap().0, Level::Error);
         assert!(tracing_level("info(daemon): activating profile 'supertuxkart'").is_none());
         assert!(tracing_level("Failed to set text from markup").is_none());
+        // Not a timestamp, so not the level after it.
+        assert!(tracing_level("2026-09-24 WARN x").is_none());
     }
 
     #[test]
@@ -1547,6 +1551,7 @@ mod tests {
 {"__CURSOR":"s=3","__REALTIME_TIMESTAMP":"3","SYSLOG_IDENTIFIER":"power-profiles-daemon","_COMM":"power-profiles-","_SYSTEMD_UNIT":"power-profiles-daemon-biglinux-start.service","PRIORITY":"6","MESSAGE":"Switching to profile performance"}
 {"__CURSOR":"s=4","__REALTIME_TIMESTAMP":"4","SYSLOG_IDENTIFIER":"systemd","_SYSTEMD_UNIT":"init.scope","UNIT":"falcond.service","PRIORITY":"3","MESSAGE":"falcond.service: Main process exited, code=dumped, status=11/SEGV"}
 {"__CURSOR":"s=5","__REALTIME_TIMESTAMP":"5","SYSLOG_IDENTIFIER":"systemd-coredump","COREDUMP_COMM":"bigame-ui","PRIORITY":"2","MESSAGE":"Process 1234 (bigame-ui) of user 1000 dumped core."}
+{"__CURSOR":"s=5b","__REALTIME_TIMESTAMP":"5","SYSLOG_IDENTIFIER":"systemd-coredump","COREDUMP_COMM":"firefox","UNIT":"falcond.service","PRIORITY":"2","MESSAGE":"Process 1235 (firefox) of user 1000 dumped core."}
 {"__CURSOR":"s=6","__REALTIME_TIMESTAMP":"6","SYSLOG_IDENTIFIER":"pkexec","PRIORITY":"5","MESSAGE":"ruscher: Executing command [USER=root] [COMMAND=/usr/bin/pacman -S --needed --noconfirm vkbasalt]"}
 {"__CURSOR":"s=7","__REALTIME_TIMESTAMP":"7","SYSLOG_IDENTIFIER":"pkexec","PRIORITY":"5","MESSAGE":"ruscher: Executing command [USER=root] [COMMAND=/usr/bin/something-else]"}
 {"__CURSOR":"s=8","__REALTIME_TIMESTAMP":"8","SYSLOG_IDENTIFIER":"bigame-ui","PRIORITY":"6","MESSAGE":"[gamescope] [Info]  vblank: Using timerfd."}
@@ -1560,6 +1565,7 @@ mod tests {
                 (Source::PowerProfiles, Level::Info),
                 (Source::Falcond, Level::Error),
                 (Source::BiGame, Level::Error),
+                (Source::Other, Level::Error),
                 (Source::Polkit, Level::Info),
                 (Source::Gamescope, Level::Info),
             ],
@@ -1713,6 +1719,9 @@ mod tests {
             u64::try_from(first).unwrap() * 1_000_000 + 281_895
         );
         assert_eq!(entries[6].time_us % 1_000_000, 500_000);
+        // Nanoseconds are cut to microseconds.
+        let (_, micros, ..) = optiscaler_line("[15:59:15.281895999] [W] x").unwrap();
+        assert_eq!(micros, 281_895);
         // Written before midnight, last changed after it.
         let after_midnight = local_epoch((2026, 9, 28), (0, 10, 0)).unwrap();
         let late = parse_optiscaler("[23:50:00.000000] [E] x\n", "g", after_midnight);
@@ -1752,6 +1761,37 @@ mod tests {
         let second = "[11:00:00.000001] [I] second run\n[11:00:01.000001] [E] it failed\n";
         std::fs::write(&path, second).unwrap();
         assert_eq!(read_new(&path, Some(&place)).unwrap().0, second);
+    }
+
+    #[test]
+    fn only_a_games_own_logs_are_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, game) = (dir.path().join("state"), dir.path().join("game"));
+        std::fs::create_dir_all(state.join("steam-1")).unwrap();
+        std::fs::create_dir(&game).unwrap();
+        for file in ["private.log", "game/OptiScaler.log", "game/save.dat"] {
+            std::fs::write(dir.path().join(file), "x\n").unwrap();
+        }
+        std::os::unix::fs::symlink(dir.path(), game.join("out")).unwrap();
+        std::os::unix::fs::symlink("../private.log", game.join("link.log")).unwrap();
+        let private = dir.path().join("private.log");
+        let listed = |generated: &Path| {
+            let manifest = serde_json::json!({
+                "schema": 1, "game_key": "steam-1", "install_root": game,
+                "source": {"component": "optiscaler", "version": "1", "url": null, "archive_sha256": null},
+                "started_at": 0, "state": "installed", "entries": [], "generated": [generated],
+            });
+            let file = state.join("steam-1/manifest.json");
+            std::fs::write(file, manifest.to_string()).unwrap();
+            let files = log_files_in(dir.path(), &state).into_iter();
+            files.map(|f| f.path).collect::<Vec<_>>()
+        };
+        let own = game.join("OptiScaler.log");
+        assert_eq!(listed(Path::new("OptiScaler.log")), [own]);
+        for refused in ["../private.log", "out/private.log", "link.log", "save.dat"] {
+            assert!(listed(Path::new(refused)).is_empty(), "{refused}");
+        }
+        assert!(listed(&private).is_empty(), "an absolute path");
     }
 
     #[test]
