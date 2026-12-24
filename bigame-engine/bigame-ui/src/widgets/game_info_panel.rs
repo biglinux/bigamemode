@@ -240,7 +240,10 @@ impl Panel {
             .iter()
             .filter(|(t, _)| now.saturating_sub(*t) <= 24 * 3600)
             .map(|(_, c)| {
-                #[allow(clippy::cast_precision_loss)]
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "a player count is far below 2^53"
+                )]
                 let v = *c as f64;
                 v
             })

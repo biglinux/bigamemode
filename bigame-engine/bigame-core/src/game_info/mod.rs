@@ -109,9 +109,10 @@ impl GameRef {
 }
 
 /// Which sources may be asked.
-// Independent switches; grouping them to please the lint would only add
-// indirection.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches; grouping them to please the lint would only add indirection"
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Wants {
     /// `ProtonDB`.
@@ -601,7 +602,10 @@ impl Net {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one refresh: each source in turn, with its own cache rule"
+)]
 fn refresh_in(
     dir: &Path,
     games: &[GameRef],

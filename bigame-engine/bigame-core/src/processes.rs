@@ -488,7 +488,10 @@ impl Guard {
     /// Ancestors matter as much as descendants: the terminal or launcher a
     /// game was started from takes the game with it when it closes, and the
     /// Steam client is the parent of every Steam game's reaper.
-    #[allow(clippy::similar_names)] // pid and ppid are what /proc calls them
+    #[expect(
+        clippy::similar_names,
+        reason = "pid and ppid are what /proc calls them"
+    )]
     #[must_use]
     pub fn from_table<S: std::hash::BuildHasher>(
         uid: u32,
@@ -654,7 +657,7 @@ pub fn busy_processes(window: Duration, game: Option<&GameIdentity>) -> Vec<Busy
                 return None;
             }
             let delta = after.ticks.saturating_sub(before.ticks);
-            #[allow(clippy::cast_precision_loss)]
+            #[expect(clippy::cast_precision_loss, reason = "clock ticks are far below 2^53")]
             let percent = (delta as f64 / ticks_per_second) / elapsed * 100.0;
             (percent >= BUSY_THRESHOLD_PERCENT).then(|| BusyProcess {
                 pid,
@@ -759,7 +762,10 @@ fn read_sample(proc_dir: &Path) -> Option<Sample> {
 const PF_KTHREAD: u64 = 0x0020_0000;
 
 /// Everything [`protection`] needs about `pid`, or `None` if it is gone.
-#[allow(clippy::similar_names)] // pid and ppid are what /proc calls them
+#[expect(
+    clippy::similar_names,
+    reason = "pid and ppid are what /proc calls them"
+)]
 #[must_use]
 pub fn read_facts(pid: u32) -> Option<Facts> {
     let dir = PathBuf::from(format!("/proc/{pid}"));
@@ -803,7 +809,10 @@ pub fn read_facts(pid: u32) -> Option<Facts> {
 /// `pid → ppid` for every process on the machine, whoever owns it: a
 /// lineage runs through other users' processes (a display manager, the
 /// user manager's root parent).
-#[allow(clippy::similar_names)] // pid and ppid are what /proc calls them
+#[expect(
+    clippy::similar_names,
+    reason = "pid and ppid are what /proc calls them"
+)]
 fn parent_table() -> HashMap<u32, u32> {
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return HashMap::new();
@@ -823,7 +832,10 @@ fn clock_ticks() -> f64 {
     // SAFETY: sysconf only reads a static configuration value.
     let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     if ticks > 0 {
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the clock rate is a few hundred"
+        )]
         let t = ticks as f64;
         t
     } else {

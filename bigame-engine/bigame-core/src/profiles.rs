@@ -87,11 +87,10 @@ fn unread_in(dirs: &[&Path], read: &Path) -> Vec<PathBuf> {
 }
 
 /// A falcond game profile.
-///
-/// Mirrors falcond's own on-disk shape, which is a flat list of independent
-/// switches. Restructuring it here would only make the round trip harder to
-/// verify against the file falcond actually reads.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the flat list of switches falcond reads from the file"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameProfile {
     /// Executable/process name to match.

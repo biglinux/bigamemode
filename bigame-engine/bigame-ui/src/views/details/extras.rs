@@ -617,10 +617,10 @@ fn write_launch_options(
 
 // ── Network ─────────────────────────────────────────────────────────────────
 
-/// Building a widget tree is inherently linear — splitting it yields helpers
-/// with a single caller and no independent meaning — so the length lint is
-/// allowed here rather than worked around.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one group of rows, built top to bottom"
+)]
 pub fn network_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     group.set_title(&i18n("Network"));
@@ -644,55 +644,51 @@ pub fn network_group() -> adw::PreferencesGroup {
 
     // Populated once, off the main thread; nothing here changes while the page
     // is open, so there is no reason to poll it.
-    {
-        let link_row = link_row.clone();
-        let qdisc_row = qdisc_row.clone();
-        glib::spawn_future_local(async move {
-            let link = gio::spawn_blocking(network::primary_link)
-                .await
-                .ok()
-                .flatten();
-            if let Some(link) = link {
-                link_row.set_title(&link.name);
-                link_row.set_subtitle(&format!(
-                    "{} · {} · MTU {}",
-                    match link.medium {
-                        network::Medium::Ethernet => i18n("Wired"),
-                        network::Medium::WiFi => i18n("Wi-Fi"),
-                        network::Medium::Virtual => i18n("Virtual"),
-                        network::Medium::Unknown => i18n("Unknown"),
-                    },
-                    link.speed_mbps
-                        .map_or_else(|| i18n("unknown speed"), |s| format!("{s} Mb/s")),
-                    link.mtu.map_or_else(|| "?".to_owned(), |m| m.to_string())
-                ));
+    glib::spawn_future_local(async move {
+        let link = gio::spawn_blocking(network::primary_link)
+            .await
+            .ok()
+            .flatten();
+        if let Some(link) = link {
+            link_row.set_title(&link.name);
+            link_row.set_subtitle(&format!(
+                "{} · {} · MTU {}",
+                match link.medium {
+                    network::Medium::Ethernet => i18n("Wired"),
+                    network::Medium::WiFi => i18n("Wi-Fi"),
+                    network::Medium::Virtual => i18n("Virtual"),
+                    network::Medium::Unknown => i18n("Unknown"),
+                },
+                link.speed_mbps
+                    .map_or_else(|| i18n("unknown speed"), |s| format!("{s} Mb/s")),
+                link.mtu.map_or_else(|| "?".to_owned(), |m| m.to_string())
+            ));
 
-                if let Some(qdisc) = link.qdisc.as_deref() {
-                    let modern = link.has_modern_qdisc();
-                    qdisc_row.set_subtitle(&format!(
-                        "{qdisc} — {}",
-                        if modern {
-                            // Saying "already good" matters: offering to
-                            // enable something that is on would be a no-op
-                            // reported as an improvement.
-                            i18n("already manages latency under load; nothing to change")
-                        } else {
-                            i18n("does not actively manage latency under load")
-                        }
-                    ));
-                    qdisc_row.add_prefix(&status_icon(modern));
-                } else {
-                    // No verdict on what could not be read.
-                    qdisc_row.set_subtitle(&i18n(
-                        "Unknown: tc (iproute2) could not read the interface's queue discipline",
-                    ));
-                }
+            if let Some(qdisc) = link.qdisc.as_deref() {
+                let modern = link.has_modern_qdisc();
+                qdisc_row.set_subtitle(&format!(
+                    "{qdisc} — {}",
+                    if modern {
+                        // Saying "already good" matters: offering to
+                        // enable something that is on would be a no-op
+                        // reported as an improvement.
+                        i18n("already manages latency under load; nothing to change")
+                    } else {
+                        i18n("does not actively manage latency under load")
+                    }
+                ));
+                qdisc_row.add_prefix(&status_icon(modern));
             } else {
-                link_row.set_subtitle(&i18n("No default route — this machine is offline"));
-                qdisc_row.set_visible(false);
+                // No verdict on what could not be read.
+                qdisc_row.set_subtitle(&i18n(
+                    "Unknown: tc (iproute2) could not read the interface's queue discipline",
+                ));
             }
-        });
-    }
+        } else {
+            link_row.set_subtitle(&i18n("No default route — this machine is offline"));
+            qdisc_row.set_visible(false);
+        }
+    });
 
     // ── DNS benchmark ───────────────────────────────────────────────────
     let dns_group = adw::ExpanderRow::builder()
@@ -717,9 +713,7 @@ pub fn network_group() -> adw::PreferencesGroup {
 
     let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
     {
-        let dns_group = dns_group.clone();
         let rows = Rc::clone(&rows);
-        let run_button = run_button.clone();
         run_button.clone().connect_clicked(move |_| {
             for row in rows.borrow_mut().drain(..) {
                 dns_group.remove(&row);
@@ -823,7 +817,6 @@ pub fn status_icon(good: bool) -> gtk4::Image {
 
 // ── Support report ──────────────────────────────────────────────────────────
 
-#[allow(clippy::too_many_lines)]
 pub fn report_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     group.set_title(&i18n("Support report"));
@@ -895,16 +888,12 @@ pub fn report_group() -> adw::PreferencesGroup {
     // never shows it.
     {
         let generate = generate.clone();
-        let column = column.clone();
         glib::spawn_future_local(async move {
             crate::views::details::mapped(&column).await;
             generate();
         });
     }
-    {
-        let generate = generate.clone();
-        refresh.connect_clicked(move |_| generate());
-    }
+    refresh.connect_clicked(move |_| generate());
 
     {
         let buffer = buffer.clone();
@@ -919,31 +908,28 @@ pub fn report_group() -> adw::PreferencesGroup {
         });
     }
 
-    {
-        let buffer = buffer.clone();
-        save.connect_clicked(move |button| {
-            let dialog = gtk4::FileDialog::builder()
-                .title(i18n("Save diagnostics"))
-                .initial_name("bigame-mode-diagnostics.txt")
-                .build();
-            let text = buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                .to_string();
-            let button = button.clone();
-            let window = button.root().and_downcast::<gtk4::Window>();
-            dialog.save(window.as_ref(), gio::Cancellable::NONE, move |result| {
-                let Ok(file) = result else { return };
-                let Some(path) = file.path() else { return };
-                match std::fs::write(&path, text.as_bytes()) {
-                    Ok(()) => toast::show(&button, &i18n("Report saved")),
-                    Err(e) => toast::show(
-                        &button,
-                        &i18n("Could not save: %s").replace("%s", &e.to_string()),
-                    ),
-                }
-            });
+    save.connect_clicked(move |button| {
+        let dialog = gtk4::FileDialog::builder()
+            .title(i18n("Save diagnostics"))
+            .initial_name("bigame-mode-diagnostics.txt")
+            .build();
+        let text = buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .to_string();
+        let button = button.clone();
+        let window = button.root().and_downcast::<gtk4::Window>();
+        dialog.save(window.as_ref(), gio::Cancellable::NONE, move |result| {
+            let Ok(file) = result else { return };
+            let Some(path) = file.path() else { return };
+            match std::fs::write(&path, text.as_bytes()) {
+                Ok(()) => toast::show(&button, &i18n("Report saved")),
+                Err(e) => toast::show(
+                    &button,
+                    &i18n("Could not save: %s").replace("%s", &e.to_string()),
+                ),
+            }
         });
-    }
+    });
 
     group
 }

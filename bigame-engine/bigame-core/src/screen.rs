@@ -123,7 +123,11 @@ pub fn primary_size() -> Option<(u32, u32)> {
 }
 
 /// A refresh rate in whole hertz.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "checked to be between 1 and 10,000"
+)]
 fn whole_hz(rate: f64) -> Option<u32> {
     (1.0..10_000.0).contains(&rate).then(|| rate.round() as u32)
 }

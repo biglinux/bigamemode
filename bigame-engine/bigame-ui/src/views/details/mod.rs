@@ -148,7 +148,7 @@ fn reading(pages: &Pages) -> bool {
     showing(pages.overview.widget()) || showing(pages.details.widget())
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "fills every page from one reading")]
 fn fill(pages: &Pages, root: &gtk4::Widget, hw: &Rc<bigame_core::hardware::Hardware>) {
     let overview = overview::Overview::new(hw);
     pages.overview.add(overview.group());
@@ -172,12 +172,7 @@ fn fill(pages: &Pages, root: &gtk4::Widget, hw: &Rc<bigame_core::hardware::Hardw
     // ── The snapshot, and everything it feeds ───────────────────────────
     let busy = Rc::new(Cell::new(false));
     let refresh: Rc<dyn Fn()> = {
-        let (overview, performance, pipeline, problems) = (
-            overview.clone(),
-            performance.clone(),
-            pipeline.clone(),
-            problems.clone(),
-        );
+        let (pipeline, problems) = (pipeline.clone(), problems.clone());
         let busy = Rc::clone(&busy);
         Rc::new(move || {
             // One reading at a time: a slow one is not stacked on by the
@@ -207,13 +202,10 @@ fn fill(pages: &Pages, root: &gtk4::Widget, hw: &Rc<bigame_core::hardware::Hardw
     };
 
     // The slow readings: on every visit, then every half minute.
-    let slow: Rc<dyn Fn()> = {
-        let (problems, pipeline) = (problems.clone(), pipeline.clone());
-        Rc::new(move || {
-            problems.refresh_health();
-            pipeline.refresh_installs();
-        })
-    };
+    let slow: Rc<dyn Fn()> = Rc::new(move || {
+        problems.refresh_health();
+        pipeline.refresh_installs();
+    });
 
     {
         let refresh = Rc::clone(&refresh);

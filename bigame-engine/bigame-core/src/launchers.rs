@@ -408,7 +408,10 @@ struct Proc {
 }
 
 /// The current user's processes.
-#[allow(clippy::similar_names)] // pid and ppid are what /proc calls them
+#[expect(
+    clippy::similar_names,
+    reason = "pid and ppid are what /proc calls them"
+)]
 fn snapshot() -> Vec<Proc> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: getuid cannot fail and has no side effects.
@@ -861,7 +864,10 @@ fn start(launcher: Launcher, exe: Option<&Path>) -> Result<()> {
 mod tests {
     use super::*;
 
-    #[allow(clippy::similar_names)] // pid and ppid are what /proc calls them
+    #[expect(
+        clippy::similar_names,
+        reason = "pid and ppid are what /proc calls them"
+    )]
     fn proc(pid: u32, ppid: u32, comm: &str, args: &str, cgroup: &str) -> Proc {
         Proc {
             pid,
@@ -1153,7 +1159,7 @@ mod tests {
         ]);
         assert!(behind(Launcher::Steam, Some(&before), &session, false));
         // Opened after: the same, whatever else it has.
-        let mut after = before.clone();
+        let mut after = before;
         after.extend(env(&[
             (
                 "DXVK_CONFIG",
@@ -1186,7 +1192,7 @@ mod tests {
         assert!(behind(Launcher::Steam, Some(&steam), &session, false));
         // A Steam opened when Big Game Mode 3.0.0 or older held the switch
         // off in the session: its `0` keeps the layer out of its games.
-        let mut old = steam.clone();
+        let mut old = steam;
         old.insert("ENABLE_VKBASALT".into(), "0".into());
         assert!(behind(Launcher::Steam, Some(&old), &session, true));
         // And one that held it on gives vkBasalt to every program it starts.

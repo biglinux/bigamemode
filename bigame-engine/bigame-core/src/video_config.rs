@@ -550,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn test_video_config_defaults_stable() {
+    fn video_config_defaults_stable() {
         let cfg = VideoConfig::default();
         assert!(!cfg.upscaling.gamescope_enabled);
         assert!(!cfg.frame_gen.enabled);
@@ -576,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn test_video_config_save_load_round_trip() {
+    fn video_config_save_load_round_trip() {
         let path = temp_config("roundtrip");
 
         let mut cfg = VideoConfig::default();

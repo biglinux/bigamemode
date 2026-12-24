@@ -435,7 +435,7 @@ fn chart(comparisons: &[Comparison]) -> String {
     let pad = (hi - lo) * 0.15;
     let (lo, hi) = (lo - pad, hi + pad);
 
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss, reason = "a handful of rows on a chart")]
     let height = ROW * arms.len() as f64 + 34.0;
     let x = |v: f64| LEFT + (v - lo) / (hi - lo) * (WIDTH - LEFT - 20.0);
 
@@ -444,7 +444,7 @@ fn chart(comparisons: &[Comparison]) -> String {
          role=\"img\" aria-label=\"every measured run, by configuration\">\n"
     );
     for (i, arm) in arms.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss, reason = "a handful of rows on a chart")]
         let y = ROW * i as f64 + 24.0;
         let _ = writeln!(
             svg,

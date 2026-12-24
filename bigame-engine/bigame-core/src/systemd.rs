@@ -9,6 +9,9 @@ use std::time::{Duration, SystemTime};
 
 use zbus::zvariant::OwnedObjectPath;
 
+/// What changed on disk: the kind of change, the file and its target.
+type UnitFileChanges = Vec<(String, String, String)>;
+
 #[zbus::proxy(
     interface = "org.freedesktop.systemd1.Manager",
     default_service = "org.freedesktop.systemd1",
@@ -25,19 +28,14 @@ pub trait Manager {
     #[zbus(name = "TryRestartUnit")]
     fn try_restart_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
     #[zbus(name = "EnableUnitFiles")]
-    #[allow(clippy::type_complexity)]
     fn enable_unit_files(
         &self,
         files: &[&str],
         runtime: bool,
         force: bool,
-    ) -> zbus::Result<(bool, Vec<(String, String, String)>)>;
+    ) -> zbus::Result<(bool, UnitFileChanges)>;
     #[zbus(name = "DisableUnitFiles")]
-    fn disable_unit_files(
-        &self,
-        files: &[&str],
-        runtime: bool,
-    ) -> zbus::Result<Vec<(String, String, String)>>;
+    fn disable_unit_files(&self, files: &[&str], runtime: bool) -> zbus::Result<UnitFileChanges>;
     #[zbus(name = "Reload")]
     fn reload(&self) -> zbus::Result<()>;
     #[zbus(name = "GetUnitFileState")]
@@ -528,7 +526,7 @@ pub async fn run_job(
                 return Ok(if args.result == "done" {
                     JobEnd::Done
                 } else {
-                    JobEnd::Not(args.result.clone())
+                    JobEnd::Not(args.result)
                 });
             }
         }
@@ -564,7 +562,7 @@ mod tests {
     /// its result ("hangs" never ends).
     struct Manager;
 
-    #[allow(clippy::unused_self, reason = "zbus calls every method on the object")]
+    #[expect(clippy::unused_self, reason = "zbus calls every method on the object")]
     #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
     impl Manager {
         async fn start_unit(

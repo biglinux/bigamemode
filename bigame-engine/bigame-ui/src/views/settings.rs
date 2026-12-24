@@ -102,7 +102,7 @@ fn local_time(t: u64) -> String {
 ///
 /// Read again whenever the row is shown, because switching Turbo on the Home
 /// page takes charge too.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one row and what its controls do")]
 fn falcond_row() -> adw::ActionRow {
     use bigame_core::turbo::Control;
 
@@ -161,18 +161,15 @@ fn falcond_row() -> adw::ActionRow {
             take.set_sensitive(true);
         }
     };
-    let refresh = {
+    let refresh = move || {
         let show = show.clone();
-        move || {
-            let show = show.clone();
-            glib::spawn_future_local(async move {
-                let control = gio::spawn_blocking(bigame_core::turbo::control_blocking)
-                    .await
-                    .ok()
-                    .and_then(Result::ok);
-                show(control);
-            });
-        }
+        glib::spawn_future_local(async move {
+            let control = gio::spawn_blocking(bigame_core::turbo::control_blocking)
+                .await
+                .ok()
+                .and_then(Result::ok);
+            show(control);
+        });
     };
     {
         let refresh = refresh.clone();
@@ -331,7 +328,10 @@ type ShowSwitch = (String, String, bool, fn(&mut settings::Settings, bool));
 /// What Big Game Mode asks the world about the library's games, and what
 /// the cards show of it: every switch takes effect at once, and off means
 /// not asked, not hidden behind a switch.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one group of rows, built top to bottom"
+)]
 fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
     let group = layout::group(&i18n("Game Information"), "bigame-shield-symbolic");
     let online = switch(
@@ -394,49 +394,46 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         r.set_use_markup(false);
         group.add(r);
     }
-    let show_sources = {
-        let sources = sources.clone();
-        move |snap: &bigame_core::game_info::Snapshot| {
-            use bigame_core::game_info::Source;
-            let now = bigame_core::unix_now();
-            let st = &snap.store;
-            let last = [
-                st.protondb.values().map(|c| c.at).max(),
-                st.anticheat_checked,
-                st.current
-                    .values()
-                    .map(|c| c.at)
-                    .chain(st.charts.as_ref().map(|c| c.at))
-                    .max(),
-                st.steam_by_title.values().map(|c| c.at).max(),
-            ];
-            for ((row, source), at) in sources
-                .iter()
-                .zip([
-                    Source::Protondb,
-                    Source::Anticheat,
-                    Source::Steam,
-                    Source::SteamSearch,
-                ])
-                .zip(last)
-            {
-                let text = match (st.trouble.get(&source), at) {
-                    (Some(t), _) if t.until > now => crate::i18n::labelled(
-                        &i18n("Not reachable now"),
-                        &format!(
-                            "{} · {}",
-                            t.message,
-                            i18n("asked again %s").replace("%s", &local_time(t.until))
-                        ),
+    let show_sources = move |snap: &bigame_core::game_info::Snapshot| {
+        use bigame_core::game_info::Source;
+        let now = bigame_core::unix_now();
+        let st = &snap.store;
+        let last = [
+            st.protondb.values().map(|c| c.at).max(),
+            st.anticheat_checked,
+            st.current
+                .values()
+                .map(|c| c.at)
+                .chain(st.charts.as_ref().map(|c| c.at))
+                .max(),
+            st.steam_by_title.values().map(|c| c.at).max(),
+        ];
+        for ((row, source), at) in sources
+            .iter()
+            .zip([
+                Source::Protondb,
+                Source::Anticheat,
+                Source::Steam,
+                Source::SteamSearch,
+            ])
+            .zip(last)
+        {
+            let text = match (st.trouble.get(&source), at) {
+                (Some(t), _) if t.until > now => crate::i18n::labelled(
+                    &i18n("Not reachable now"),
+                    &format!(
+                        "{} · {}",
+                        t.message,
+                        i18n("asked again %s").replace("%s", &local_time(t.until))
                     ),
-                    (_, Some(at)) => crate::i18n::labelled(
-                        &i18n("Last Updated"),
-                        &crate::widgets::game_info_tags::ago(at, now),
-                    ),
-                    (_, None) => i18n("Not asked yet"),
-                };
-                row.set_subtitle(&text);
-            }
+                ),
+                (_, Some(at)) => crate::i18n::labelled(
+                    &i18n("Last Updated"),
+                    &crate::widgets::game_info_tags::ago(at, now),
+                ),
+                (_, None) => i18n("Not asked yet"),
+            };
+            row.set_subtitle(&text);
         }
     };
     show_sources(&crate::game_info::snapshot());
@@ -561,7 +558,7 @@ fn save_ping_target(target: String) {
 
 /// Build the Settings page.
 #[must_use]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 pub fn build() -> gtk4::Widget {
     let page = layout::Page::new();
     let (left, right) = page.columns();

@@ -92,8 +92,10 @@ impl Masks {
 
 /// What goes into the report, as `(file name, contents)` — separated from
 /// writing the zip so the redaction can be tested.
-// One file after another; splitting it would hide what the report holds.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one file after another; splitting it would hide what the report holds"
+)]
 fn contents(target: &Target, a: &Analysis, masks: &Masks) -> Result<Vec<(String, String)>> {
     let mut files = Vec::new();
     let mut readme = String::new();

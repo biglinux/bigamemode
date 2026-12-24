@@ -24,7 +24,7 @@ const SETTLE_MS: u64 = 600;
 /// as soon as typing rests (or on Enter), even in a profile's editor — never
 /// a half-typed path, which lsfg-vk would read at once in a running game.
 #[must_use]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one row and what its controls do")]
 pub fn dll_row(on_changed: impl Fn(bool) + 'static) -> adw::EntryRow {
     let row = adw::EntryRow::builder()
         .title(i18n("Path to Lossless.dll"))

@@ -234,7 +234,11 @@ impl LaunchPlan {
         )
     }
 
-    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_lines,
+        clippy::too_many_arguments,
+        reason = "one launch command, built in the order its wrappers nest"
+    )]
     fn build_on_with_mode(
         host: &Host,
         executable: &str,
@@ -1268,7 +1272,7 @@ mod tests {
     }
 
     #[test]
-    fn test_launch_plan_no_gamescope_returns_exe() {
+    fn launch_plan_no_gamescope_returns_exe() {
         let video = VideoConfig::default(); // gamescope_enabled = false
         let plan = build("myapp", &video, None);
         assert_eq!(plan.program, "myapp");
@@ -1277,7 +1281,7 @@ mod tests {
     }
 
     #[test]
-    fn test_launch_plan_gamescope_enabled_wraps() {
+    fn launch_plan_gamescope_enabled_wraps() {
         let mut video = VideoConfig::default();
         video.upscaling.gamescope_enabled = true;
         video.upscaling.gamescope_filter = GamescopeFilter::Fsr;
@@ -1365,7 +1369,7 @@ mod tests {
     }
 
     #[test]
-    fn test_launch_plan_nis_filter() {
+    fn launch_plan_nis_filter() {
         let mut video = VideoConfig::default();
         video.upscaling.gamescope_enabled = true;
         video.upscaling.gamescope_filter = GamescopeFilter::Nis;
@@ -1377,7 +1381,7 @@ mod tests {
     }
 
     #[test]
-    fn test_launch_plan_integer_scaling() {
+    fn launch_plan_integer_scaling() {
         let mut video = VideoConfig::default();
         video.upscaling.gamescope_enabled = true;
         video.upscaling.gamescope_filter = GamescopeFilter::Integer;
@@ -1404,7 +1408,7 @@ mod tests {
     }
 
     #[test]
-    fn test_launch_plan_wine_fsr_env() {
+    fn launch_plan_wine_fsr_env() {
         let mut video = VideoConfig::default();
         video.upscaling.wine_fsr_enabled = true;
         video.upscaling.wine_fsr_mode = WineFsrMode::Ultra;
@@ -1707,7 +1711,7 @@ mod tests {
     }
 
     #[test]
-    fn test_launch_plan_vkbasalt_env() {
+    fn launch_plan_vkbasalt_env() {
         // Create a real temp file so VKBASALT_CONFIG_FILE is included.
         let tmp = std::env::temp_dir().join("bigame_test_vkBasalt.conf");
         std::fs::write(&tmp, "").expect("write tmp vkbasalt config");
@@ -1768,14 +1772,14 @@ mod tests {
             "the caller's settings are untouched"
         );
         // Nothing to disable: nothing changes.
-        let mut v2 = global.clone();
+        let mut v2 = global;
         let same = LaunchPlan::apply_graphics_disables("x", &[], &mut v2, Some(&gs)).unwrap();
         assert!(v2.upscaling.wine_fsr_enabled);
         assert_eq!((v2.upscaling.base_width, same.render_width), (1720, 1720));
     }
 
     #[test]
-    fn test_launch_plan_resolution_from_upscaling() {
+    fn launch_plan_resolution_from_upscaling() {
         let mut video = VideoConfig::default();
         video.upscaling.gamescope_enabled = true;
         video.upscaling.base_width = 1280;
@@ -1793,7 +1797,7 @@ mod tests {
     }
 
     #[test]
-    fn test_launch_plan_steam_applaunch_skips_gamescope_wrapper() {
+    fn launch_plan_steam_applaunch_skips_gamescope_wrapper() {
         let mut video = VideoConfig::default();
         video.upscaling.gamescope_enabled = true;
         video.upscaling.gamescope_filter = GamescopeFilter::Fsr;
@@ -1859,8 +1863,9 @@ mod tests {
         // SAFETY: reading the child's process group id.
         let group = unsafe { libc::getpgid(child_pid) };
         assert_eq!(group, child_pid, "child should lead its own process group");
-        // And therefore not share ours.
-        assert_ne!(group, unsafe { libc::getpgid(0) });
+        // SAFETY: reading our own process group id.
+        let ours = unsafe { libc::getpgid(0) };
+        assert_ne!(group, ours, "the child must not share our group");
 
         terminate(&mut child).expect("terminate");
     }
@@ -2079,12 +2084,12 @@ mod tests {
         // Pretty in force sets FSR 4 itself; only the cap it does not set
         // is taken away.
         let plan = preset_plan(&stale, "game.exe", &none, None, Preset::Pretty);
-        let mut unset = plan.unset.clone();
+        let mut unset = plan.unset;
         unset.sort();
         assert_eq!(unset, ["DXVK_CONFIG", "VKD3D_FRAME_RATE"]);
         // Quiet in force sets the cap itself; FSR 4 it does not set goes.
         let plan = preset_plan(&stale, "game.exe", &none, None, Preset::Quiet);
-        let mut unset = plan.unset.clone();
+        let mut unset = plan.unset;
         unset.sort();
         assert_eq!(unset, ["FSR4_UPGRADE", "PROTON_FSR4_UPGRADE"]);
     }

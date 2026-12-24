@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(
             status(&r, running, &mapped, &active),
             Status::Active {
-                found: found.clone(),
+                found,
                 build: Some("2026-09-25".into())
             }
         );

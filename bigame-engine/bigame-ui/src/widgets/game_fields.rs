@@ -236,10 +236,7 @@ impl PerformanceFields {
         let general_on = m.general.enable_performance_mode;
         blocked.set_visible(g.profile.performance_mode && !general_on);
         group.add(blocked.widget());
-        {
-            let blocked = blocked.clone();
-            perf.connect_active_notify(move |r| blocked.set_visible(r.is_active() && !general_on));
-        }
+        perf.connect_active_notify(move |r| blocked.set_visible(r.is_active() && !general_on));
         let idle = adw::SwitchRow::builder()
             .title(i18n("Keep the screen awake"))
             .subtitle(i18n("No screen saver or screen sleep while this game runs"))
@@ -447,7 +444,10 @@ pub struct GamescopeFields {
 }
 
 impl GamescopeFields {
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one group of rows, built top to bottom"
+    )]
     fn build(
         m: &Machine,
         game: &Game,
@@ -648,7 +648,7 @@ impl GamescopeFields {
                 filter.clone(),
                 sharpness.clone(),
             );
-            let (render, output, frame) = (Rc::clone(&render), Rc::clone(&output), frame.clone());
+            let (render, output) = (Rc::clone(&render), Rc::clone(&output));
             live.on_resync(move || {
                 let Some(live) = l.upgrade() else { return };
                 let (own, m) = live.snapshot();
@@ -674,10 +674,9 @@ impl GamescopeFields {
             Rc::new(RefCell::new(None));
         let refresh: Rc<dyn Fn()> = {
             let l = Rc::downgrade(live);
-            let (mode_row, filter_row, sharpness_row) =
-                (mode.row.clone(), filter.row.clone(), sharpness.row.clone());
+            let (mode_row, filter_row, sharpness_row) = (mode.row, filter.row, sharpness.row);
             let (render_row, output_row) = (render.row.clone(), output.row.clone());
-            let (explain, collide, caps) = (explain.clone(), collide.clone(), Rc::clone(&caps));
+            let caps = Rc::clone(&caps);
             let game = game.clone();
             Rc::new(move || {
                 let Some(live) = l.upgrade() else { return };
@@ -830,7 +829,10 @@ pub struct ImageQualityFields {
 }
 
 impl ImageQualityFields {
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one group of rows, built top to bottom"
+    )]
     fn build(
         m: &Machine,
         game: &Game,
@@ -1012,7 +1014,7 @@ impl ImageQualityFields {
                 // Once resolved, the notice says what is on now instead of
                 // vanishing.
                 let (conflicted, resolved) = (Cell::new(false), Cell::new(false));
-                let (wine_row, quality_row) = (wine.row.clone(), quality.row.clone());
+                let (wine_row, quality_row) = (wine.row, quality.row);
                 let vkbasalt_row = vkbasalt.as_ref().map(|v| v.row.clone());
                 let what = i18n(
                     "Wine's own upscaling for Proton games in exclusive fullscreen (WINE_FULLSCREEN_FSR=1)",
@@ -1167,7 +1169,10 @@ struct FrameGenRows {
 impl FrameGenFields {
     /// Build from `g`. `on_use_lsfg` runs when the user picks lsfg-vk over
     /// `OptiScaler`'s frame generation in this game.
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one group of rows, built top to bottom"
+    )]
     #[must_use]
     pub fn build(
         g: &GameOptimization,
@@ -1264,7 +1269,7 @@ impl FrameGenFields {
         // Both on — as an older version could leave a game — is named with
         // the two ways out; a game its launcher starts would run both.
         let explain: Rc<dyn Fn(bool)> = {
-            let (note, details, on) = (note.clone(), details.clone(), on.clone());
+            let on = on.clone();
             let (asking, use_lsfg, dll) =
                 (Rc::clone(&asking), Rc::clone(&on_use_lsfg), Rc::clone(&dll));
             Rc::new(move |active: bool| {
@@ -1369,7 +1374,11 @@ impl FrameGenFields {
         let Some(r) = &self.rows else {
             return;
         };
-        #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+        #[expect(
+            clippy::cast_sign_loss,
+            clippy::cast_possible_truncation,
+            reason = "the rows are limited to small whole numbers"
+        )]
         {
             g.frame_generation = opt::FrameGeneration {
                 multiplier: if r.on.is_active() {
@@ -1510,7 +1519,7 @@ impl GameFields {
     /// Build every block from `g`. `titled` puts them in Tuning's sections,
     /// with their titles and what reaches the game (the editor); the wizard
     /// shows each block as a step of its own instead.
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
     #[must_use]
     pub fn build(g: &GameOptimization, m: &Machine, game: &Game, titled: bool) -> Self {
         let section = |title: &str, description: String| {

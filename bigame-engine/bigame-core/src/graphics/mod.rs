@@ -358,8 +358,10 @@ pub enum ChoiceState {
 }
 
 /// The facts [`choice_state`] reads, so the rule can be tested alone.
-// Independent facts about one analysis, read in one place.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one analysis, read in one place"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ChoiceFacts {
     blocked: bool,
@@ -1275,7 +1277,7 @@ fn update_in(
     let carry = user_ini_edits(staged.as_deref(), &removed);
     match apply_release(state, target, o, &new_cached, &exe_dir, &carry) {
         Ok(mut m) => {
-            m.previous = Some(old.source.clone());
+            m.previous = Some(old.source);
             m.save(state)?;
             tracing::info!(target: "graphics", game = %target.process, version = %to.version,
                 "OptiScaler updated; the previous version is kept to go back to");
@@ -1479,7 +1481,7 @@ pub fn installed_with_anti_cheat() -> Vec<(String, String)> {
         }
         let scanned = scan::scan(&m.install_root, m.process.as_deref());
         if let Some(ac) = scanned.anti_cheat.first() {
-            let title = m.title.clone().or(m.process.clone()).unwrap_or(key);
+            let title = m.title.or(m.process).unwrap_or(key);
             found.push((title, ac.name.clone()));
         }
     }
@@ -1511,14 +1513,14 @@ pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
         if m.state != manifest::State::Installed {
             continue;
         }
-        let Some(process) = m.process.clone() else {
+        let Some(process) = m.process else {
             continue;
         };
         let target = Target {
-            name: m.title.clone().unwrap_or_else(|| process.clone()),
+            name: m.title.unwrap_or_else(|| process.clone()),
             process,
             app_id: key.strip_prefix("steam-").map(str::to_owned),
-            install_root: m.install_root.clone(),
+            install_root: m.install_root,
         };
         if target.key() != key {
             out.push((

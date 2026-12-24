@@ -174,9 +174,10 @@ impl GamescopeCaps {
 }
 
 /// sched-ext availability on this kernel.
-///
-/// Independent yes/no facts about the machine, not a state machine.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, not one state"
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SchedExtCaps {
     /// `/sys/kernel/sched_ext` exists — the kernel was built with sched-ext.
@@ -231,11 +232,10 @@ impl SchedExtCaps {
 }
 
 /// Everything the Booster planner needs to know about installed software.
-///
-/// The many booleans are deliberate: this is a flat roster of independent
-/// "is this present?" answers, not a state machine. Grouping them into
-/// sub-structs would add indirection without removing a single question.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, not one state"
+)]
 #[derive(Debug, Clone)]
 pub struct Capabilities {
     /// Gamescope, when installed.

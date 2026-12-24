@@ -75,13 +75,13 @@ fn check(title: &'static str, status: Status, detail: impl Into<Text>, fix: Opti
 }
 
 /// A command to copy. (An `Option`, as every check's fix is.)
-#[allow(clippy::unnecessary_wraps)]
+#[expect(clippy::unnecessary_wraps, reason = "every check's fix is an Option")]
 fn cmd(command: impl Into<String>) -> Option<Fix> {
     Some(Fix::Command(command.into()))
 }
 
 /// Advice, translatable. (An `Option`, as every check's fix is.)
-#[allow(clippy::unnecessary_wraps)]
+#[expect(clippy::unnecessary_wraps, reason = "every check's fix is an Option")]
 fn advice(template: &'static str) -> Option<Fix> {
     Some(Fix::Advice(Text::plain(template)))
 }
@@ -862,7 +862,10 @@ pub fn cpu_throttle_check(cpu_dir: &Path) -> Option<Check> {
 ///
 /// One flat list, top to bottom, so each check reads on its own.
 #[must_use]
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the list of checks, in the order Diagnostics shows them"
+)]
 pub fn collect() -> Vec<Check> {
     let hw = Hardware::detect();
     let caps = Capabilities::detect();

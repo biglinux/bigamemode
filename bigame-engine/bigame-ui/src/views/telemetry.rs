@@ -51,8 +51,6 @@ const GPU_CHART_HEIGHT: i32 = 44;
 /// first time the page is on screen, once the hardware has been read off the
 /// main thread.
 #[must_use]
-// The page's layout in one place, top to bottom.
-#[allow(clippy::too_many_lines)]
 pub fn build() -> gtk4::Widget {
     let page = layout::Page::new();
     page.intro(&i18n(
@@ -400,7 +398,10 @@ impl GpuCard {
                 format!("{c} MHz")
             }
         }));
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "video memory in MiB is far below 2^53"
+        )]
         let vram = match (s.vram_used_mib, s.vram_total_mib) {
             (Some(u), Some(t)) if t > 0 => Some((
                 format!("{:.1} / {}", u as f64 / 1024.0, gb_total(t)),
@@ -459,7 +460,6 @@ fn chart_color(class: &str) -> Option<(f64, f64, f64)> {
 }
 
 /// A rate in bytes per second, e.g. `12.3 MB/s`.
-#[allow(clippy::cast_precision_loss)]
 fn rate_text(bytes_per_s: f64) -> String {
     let kb = bytes_per_s / 1024.0;
     if kb >= 1024.0 {
@@ -470,14 +470,20 @@ fn rate_text(bytes_per_s: f64) -> String {
 }
 
 /// Gigabytes from MiB, e.g. `9.4 GB`.
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "memory in MiB is far below 2^53"
+)]
 fn gb(mib: u64) -> String {
     format!("{:.1} GB", mib as f64 / 1024.0)
 }
 
 /// A card's whole video memory: `16 GB`, or `0.5 GB` for the share an
 /// integrated GPU is given.
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "memory in MiB is far below 2^53"
+)]
 fn gb_total(mib: u64) -> String {
     let gb = mib as f64 / 1024.0;
     if gb < 10.0 {
@@ -600,7 +606,10 @@ fn show_cpu(p: &Panel, now: &Reading, prev: Option<&Reading>) {
         p.value.set_label(&format!("{l:.0}%"));
         p.chart.push(l);
     }
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a clock rate in kHz is far below 2^53"
+    )]
     let clocks = now.clocks.map(|c| {
         i18n("Fastest core %f · average %a")
             .replace("%f", &format!("{:.2} GHz", c.fastest_khz as f64 / 1e6))
@@ -627,7 +636,10 @@ fn show_memory(p: &Panel, memory: Option<Memory>) {
         p.value.set_label(&i18n("N/A"));
         return;
     };
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "memory in MiB is far below 2^53"
+    )]
     let pct = m.used_mib as f64 / m.total_mib as f64 * 100.0;
     p.value.set_label(&gb(m.used_mib));
     p.first.set_label(
@@ -646,7 +658,10 @@ fn show_memory(p: &Panel, memory: Option<Memory>) {
 }
 
 /// The rates of two counter pairs `secs` apart, per second.
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "bytes moved between two readings are far below 2^53"
+)]
 fn rates(now: Option<(u64, u64)>, prev: Option<(u64, u64)>, secs: f64) -> Option<(f64, f64)> {
     let (n, p) = (now?, prev?);
     if secs <= 0.0 {

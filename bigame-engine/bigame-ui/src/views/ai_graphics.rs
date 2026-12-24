@@ -367,8 +367,7 @@ fn clear(b: &gtk4::Box) {
 /// standing, and one sentence. When there is nothing to apply, why — every
 /// reason the plan gives — and what the player can use instead, right under
 /// it: a status word alone does not say what to do.
-// Linear widget building, as `open`.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 fn render_verdict(page: &Rc<Page>, a: &Analysis) {
     clear(&page.verdict);
     let r = &a.report;
@@ -1182,8 +1181,10 @@ fn neural_words(s: &external::Status) -> (String, &'static str, String) {
 
 /// Neural rendering: the external backend's state, what is missing, and
 /// the page to get it from. Nothing here downloads or places a file.
-// Linear widget building, as `open`.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one group of rows, built top to bottom"
+)]
 fn neural_group(page: &Rc<Page>, a: &Analysis) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     group.set_title(&i18n("Neural rendering (optional)"));
@@ -1369,8 +1370,7 @@ fn diagnose_group(a: &Analysis) -> (adw::PreferencesGroup, adw::ExpanderRow) {
 }
 
 /// "Technical details": the evidence behind the plan, for whoever wants it.
-// Linear widget building, as `open`.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one row and what its controls do")]
 fn found_expander(r: &Report) -> adw::ExpanderRow {
     let details = adw::ExpanderRow::builder()
         .title(i18n("Technical details"))
@@ -1714,8 +1714,7 @@ fn version_about() -> gtk4::Button {
 
 /// The choice rows, built once. Their handlers are wired by
 /// [`wire_choice`] once the page exists.
-// Linear widget building, as `open`.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 fn build_choice(cfg: &AiGraphicsConfig) -> Choice {
     let group = adw::PreferencesGroup::new();
     group.set_title(&i18n("Your choice"));
@@ -1852,7 +1851,7 @@ fn build_choice(cfg: &AiGraphicsConfig) -> Choice {
 
 /// What the choice rows do. A change updates the choice and analyses
 /// again; only what depends on the choice is redrawn, below the rows.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "connects every control of one form")]
 fn wire_choice(page: &Rc<Page>) {
     let c = &page.choice;
     {
@@ -2537,9 +2536,7 @@ pub fn open_to_change(
     open_with(parent, target, change);
 }
 
-/// Building a widget tree and wiring its actions is linear; splitting it
-/// yields helpers with a single caller, so the length lint is allowed.
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 fn open_with(
     parent: &impl IsA<gtk4::Widget>,
     target: Target,
@@ -2899,7 +2896,6 @@ fn open_with(
     }
     {
         let page = page.clone();
-        let overlay = overlay.clone();
         remove.connect_clicked(move |_| {
             let installed = page
                 .analysis

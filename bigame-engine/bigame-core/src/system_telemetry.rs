@@ -32,7 +32,7 @@ impl CpuTimes {
             return None;
         }
         let busy = self.busy.saturating_sub(earlier.busy);
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(clippy::cast_precision_loss, reason = "clock ticks are far below 2^53")]
         Some((busy as f64 / total as f64 * 100.0).clamp(0.0, 100.0))
     }
 }
@@ -149,7 +149,10 @@ fn sensor_input(dir: &Path) -> Option<PathBuf> {
 
 fn read_millidegrees(input: &Path) -> Option<f64> {
     let milli: i64 = std::fs::read_to_string(input).ok()?.trim().parse().ok()?;
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a temperature in thousandths of a degree"
+    )]
     Some(milli as f64 / 1000.0)
 }
 

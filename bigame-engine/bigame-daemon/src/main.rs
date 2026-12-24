@@ -284,7 +284,7 @@ impl BiGameDaemon {
 
     /// Liveness probe.
     #[zbus(name = "Ping")]
-    #[allow(clippy::unused_self)]
+    #[expect(clippy::unused_self, reason = "zbus interface methods take &self")]
     fn ping(&self) -> String {
         "pong".into()
     }

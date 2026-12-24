@@ -130,8 +130,10 @@ pub enum NativeAction {
 }
 
 /// What else is configured for the game, from video settings and the profile.
-// Independent facts about the launch, not a state machine in disguise.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the launch, not a state machine in disguise"
+)]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Context {
     /// The game's Steam launch options already carry `FSR4_UPGRADE=1`.
@@ -228,7 +230,10 @@ pub fn plan(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
     p
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one decision, in the order the reasons are shown"
+)]
 fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
     if cfg.mode == Mode::Off {
         return nothing(

@@ -2,14 +2,17 @@ use std::path::Path;
 use std::process::Command;
 
 fn main() {
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("set by Cargo");
     let root = Path::new(&manifest_dir)
         .parent()
         .and_then(Path::parent)
         .expect("repository root");
 
     let gresource_xml = root.join("data/resources.gresource.xml");
-    let output = format!("{}/resources.gresource", std::env::var("OUT_DIR").unwrap());
+    let output = format!(
+        "{}/resources.gresource",
+        std::env::var("OUT_DIR").expect("set by Cargo")
+    );
 
     // The bundle lists style.css and icons/hicolor/…; each is found in one of
     // these directories.

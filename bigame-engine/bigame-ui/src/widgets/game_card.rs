@@ -55,9 +55,10 @@ pub enum Launch {
 }
 
 /// What a card shows.
-// Independent facts about one game; grouping them to please the lint would
-// only add indirection.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one game; grouping them to please the lint would only add indirection"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// Title as the launcher names it.
@@ -201,7 +202,7 @@ pub type Play = Rc<dyn Fn(&Entry)>;
 /// the game (simple mode, where starting a game is what a card is for).
 /// `on_menu` fires for the overflow button.
 #[must_use]
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 pub fn build<A, M>(
     entry: &Entry,
     play: Option<Play>,
@@ -304,16 +305,13 @@ where
         gtk4::accessible::Property::Description(&format!("{} · {}", entry.source, entry.status())),
     ]);
 
-    let reveal = {
-        let actions = actions.clone();
-        move |shown: bool| {
-            if shown {
-                actions.add_css_class("revealed");
-            } else {
-                actions.remove_css_class("revealed");
-            }
-            actions.set_can_target(shown);
+    let reveal = move |shown: bool| {
+        if shown {
+            actions.add_css_class("revealed");
+        } else {
+            actions.remove_css_class("revealed");
         }
+        actions.set_can_target(shown);
     };
     {
         // The pointer reveals the actions over the cover itself, not over
@@ -539,7 +537,10 @@ pub(crate) fn decode_cover(path: &Path, width: i32, height: i32) -> Option<gdk::
         f64::from(width) / f64::from(source_w),
         f64::from(height) / f64::from(source_h),
     );
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a cover is a few hundred pixels wide"
+    )]
     let scaled = |n: i32| (f64::from(n) * scale).ceil() as i32;
     let pixbuf = Pixbuf::from_file_at_scale(
         path,

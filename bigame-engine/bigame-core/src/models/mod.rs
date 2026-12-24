@@ -95,7 +95,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_upscaling_settings_defaults_stable() {
+    fn upscaling_settings_defaults_stable() {
         let cfg = UpscalingSettings::default();
         assert!(!cfg.gamescope_enabled);
         assert_eq!(cfg.gamescope_filter, GamescopeFilter::Fsr);
@@ -111,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn test_framegen_settings_defaults_stable() {
+    fn framegen_settings_defaults_stable() {
         let cfg = FrameGenSettings::default();
         assert!(!cfg.enabled);
         assert_eq!(cfg.backend, FrameGenBackend::None);
@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn test_upscaling_sharpness_clamped_at_20() {
+    fn upscaling_sharpness_clamped_at_20() {
         let cfg = UpscalingSettings {
             gamescope_sharpness: 42,
             ..UpscalingSettings::default()
@@ -145,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn test_models_json_round_trip() {
+    fn models_json_round_trip() {
         let up = UpscalingSettings {
             gamescope_enabled: true,
             gamescope_filter: GamescopeFilter::Nis,

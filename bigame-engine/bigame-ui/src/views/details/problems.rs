@@ -222,9 +222,10 @@ impl Problems {
 
     /// Show the runtime findings of a reading: configured but not seen,
     /// asked for but missing.
-    // One finding per item, in the page's order; a table would hide the
-    // wording each one needs.
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one finding per item, in the page's order; a table would hide the wording each one needs"
+    )]
     pub fn show_runtime(&self, snap: &Snapshot) {
         for w in self.runtime_rows.borrow_mut().drain(..) {
             self.group.remove(&w);

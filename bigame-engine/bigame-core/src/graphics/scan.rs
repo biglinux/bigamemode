@@ -929,8 +929,10 @@ pub fn scan(root: &Path, exe_hint: Option<&str>) -> GameScan {
     scan_limited(root, exe_hint, MAX_ENTRIES)
 }
 
-// One pass over the walked names, in the order the scan reads them.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass over the walked names, in the order the scan reads them"
+)]
 fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> GameScan {
     let (files, truncated) = walk(root, max_entries);
     let (mut executable, mut launcher_stub) = executable_of(root, &files, exe_hint);
@@ -997,7 +999,7 @@ fn scan_limited(root: &Path, exe_hint: Option<&str>, max_entries: usize) -> Game
                     .map_or(ProxyOwner::Unknown, |b| identify_owner(&b)),
             };
             proxies.push(Proxy {
-                slot: name.clone(),
+                slot: name,
                 path: rel.clone(),
                 owner,
                 version: block.as_deref().and_then(pe::file_version),

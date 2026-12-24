@@ -534,8 +534,10 @@ pub fn apply(
 /// drive is not mounted: every file would read as missing, and nothing
 /// would be undone), or a file cannot be restored or removed; the manifest
 /// is then kept so the attempt can be repeated.
-// One entry after another, then what they leave; the order is the safety.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one entry after another, then what they leave; the order is the safety"
+)]
 pub fn rollback(state_dir: &Path, m: &Manifest) -> Result<Vec<FileOutcome>> {
     if !m.install_root.is_dir() {
         bail!(UserError::with(

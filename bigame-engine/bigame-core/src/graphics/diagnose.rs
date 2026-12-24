@@ -54,7 +54,10 @@ fn f(level: Level, check: &'static str, found: Text, action: Option<Text>) -> Fi
 
 /// The findings for `a`, worst first.
 #[must_use]
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one check after another, each adding its finding"
+)]
 pub fn diagnose(a: &Analysis) -> Vec<Finding> {
     let r = &a.report;
     let mut out = Vec::new();
