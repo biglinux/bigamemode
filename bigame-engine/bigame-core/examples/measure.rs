@@ -2,6 +2,9 @@
 //! Turbo is switched off and on between the runs, and left as it was.
 //!
 //! Usage: `measure <log-dir> <seconds> <runs-per-arm> <start-delay> <process> -- <command> [args…]`
+use std::sync::atomic::AtomicBool;
+
+use anyhow::Context as _;
 use bigame_core::benchmark::measure::{self, MeasurementPlan};
 
 #[tokio::main(flavor = "current_thread")]
@@ -29,7 +32,11 @@ async fn main() -> anyhow::Result<()> {
         runs_per_arm: runs.parse()?,
         start_delay_s: delay.parse()?,
     };
-    let measured = measure::run(&plan, log_dir.as_ref(), |stage| println!("{stage:?}")).await?;
+    let measured = measure::run(&plan, log_dir.as_ref(), &AtomicBool::new(false), |stage| {
+        println!("{stage:?}");
+    })
+    .await?
+    .context("stopped")?;
 
     for (arm, runs) in [("off", &measured.off), ("on", &measured.on)] {
         for run in runs {

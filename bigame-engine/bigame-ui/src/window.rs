@@ -14,7 +14,6 @@
 use adw::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use bigame_core::tuning_defaults::{self, Restored};
@@ -23,6 +22,7 @@ use crate::i18n::{error_text, i18n};
 use crate::settings;
 use crate::views;
 use crate::widgets;
+use crate::widgets::booster_button::State;
 
 /// The pages, by stack name. A saved page name from an older version
 /// maps to where its content went ([`migrate_tab`]).
@@ -112,7 +112,8 @@ pub fn build(
     // top of the window, whichever page is shown.
     let launcher_notice = widgets::launcher_notice::LauncherNotice::new(app);
 
-    let home = views::home::build(app, Rc::clone(&show_report), Rc::clone(&launcher_notice));
+    let (home, turn_off) =
+        views::home::build(app, Rc::clone(&show_report), Rc::clone(&launcher_notice));
     view_stack.add_named(&home, Some("home"));
 
     let games = views::profiles::build();
@@ -169,6 +170,10 @@ pub fn build(
     let sidebar_list = gtk4::ListBox::new();
     sidebar_list.set_selection_mode(gtk4::SelectionMode::Single);
     sidebar_list.add_css_class("navigation-sidebar");
+    // Tab leaves the list instead of opening every page on its way.
+    if sidebar_list.has_property("tab-behavior", None) {
+        sidebar_list.set_property("tab-behavior", gtk4::ListTabBehavior::Item); // GTK 4.18
+    }
 
     for (id, label, icon) in &nav_items {
         let row = adw::ActionRow::new();
@@ -223,8 +228,18 @@ pub fn build(
         .title(crate::app::NAME)
         .default_width(saved.window_width)
         .default_height(saved.window_height)
+        .width_request(440) // the narrowest every page fits
         .content(&nav_split)
         .build();
+    // Too narrow for both, one pane at a time: the page, then the list.
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        700.0,
+        adw::LengthUnit::Sp,
+    ));
+    narrow.add_setter(&nav_split, "collapsed", Some(&true.to_value()));
+    window.add_breakpoint(narrow);
+    nav_split.set_show_content(true);
 
     // A notice's buttons act at once on another program (reopen Steam or
     // Heroic, rewrite a game's launch options). When the window comes to
@@ -245,7 +260,6 @@ pub fn build(
     {
         let stack = view_stack.clone();
         let title = page_title.clone();
-        let split = nav_split.clone();
         sidebar_list.connect_row_selected(move |_, row| {
             let Some(row) = row else { return };
             let id = row.widget_name().to_string();
@@ -253,11 +267,10 @@ pub fn build(
             if let Some(ar) = row.downcast_ref::<adw::ActionRow>() {
                 title.set_title(&ar.title());
             }
-            // On narrow (collapsed) mode navigate to content pane
-            if split.is_collapsed() {
-                split.set_show_content(true);
-            }
         });
+        // Also for the page already chosen, reached with the Back button.
+        let split = nav_split.clone();
+        sidebar_list.connect_row_activated(move |_, _| split.set_show_content(true));
     }
 
     // ── Places: a page, or a page and one of its tabs ─────────────────
@@ -348,9 +361,7 @@ pub fn build(
         go_action.connect_activate(move |_, place| {
             if let Some(place) = place.and_then(glib::Variant::get::<String>) {
                 go(&place);
-                if nav_split.is_collapsed() {
-                    nav_split.set_show_content(true);
-                }
+                nav_split.set_show_content(true);
             }
         });
     }
@@ -410,13 +421,15 @@ pub fn build(
                 if response != "restore" {
                     return;
                 }
-                restore_and_rebuild(
-                    &stack2,
-                    &overlay2,
-                    &opt2,
-                    Some(Rc::clone(&go2)),
-                    i18n("Default settings restored"),
-                );
+                let (stack, overlay) = (stack2.clone(), overlay2.clone());
+                let (optimization, go) = (Rc::clone(&opt2), Rc::clone(&go2));
+                glib::spawn_future_local(async move {
+                    let _busy = crate::app::Busy::hold();
+                    if restore_and_rebuild(&stack, &overlay, &optimization).await {
+                        widgets::toast::show(&stack, &i18n("Default settings restored"));
+                    }
+                    go("optimization/tuning");
+                });
             });
             dialog.present(Some(&win));
         });
@@ -444,29 +457,42 @@ pub fn build(
             dialog.set_response_appearance("normal", adw::ResponseAppearance::Suggested);
             dialog.set_default_response(Some("cancel"));
             dialog.set_close_response("cancel");
-            let (stack, overlay, opt, app) = (
+            let (stack, overlay, opt, app, turn_off) = (
                 view_stack.clone(),
                 toast_overlay.clone(),
                 Rc::clone(&opt),
                 app.clone(),
+                Rc::clone(&turn_off),
             );
             dialog.connect_response(None, move |_, response| {
                 if response != "normal" {
                     return;
                 }
-                turbo_off_and_fastest(&app);
-                restore_and_rebuild(
-                    &stack,
-                    &overlay,
-                    &opt,
-                    None,
-                    i18n("Everything is back to normal"),
+                let (stack, overlay, optimization, app) = (
+                    stack.clone(),
+                    overlay.clone(),
+                    Rc::clone(&opt),
+                    app.clone(),
                 );
+                let turn_off = Rc::clone(&turn_off);
+                glib::spawn_future_local(async move {
+                    let _busy = crate::app::Busy::hold();
+                    let off = turbo_off_and_fastest(&app, &turn_off).await;
+                    if let Err(why) = &off {
+                        widgets::toast::error(&stack, &i18n("Turbo is not back to normal"), why);
+                    }
+                    let restored = restore_and_rebuild(&stack, &overlay, &optimization).await;
+                    if off.is_ok() && restored {
+                        widgets::toast::show(&stack, &i18n("Everything is back to normal"));
+                    }
+                });
             });
             dialog.present(Some(&win));
         });
     }
     window.add_action(&normal_action);
+    // Not while a measurement switches Turbo.
+    crate::standing::connect_held(move |held| normal_action.set_enabled(!held));
 
     // ── Simple and advanced mode ──────────────────────────────────────
     // Tuning, Details and Logs only in advanced mode; a tab hidden while it
@@ -476,6 +502,9 @@ pub fn build(
         settings::follow_advanced(move |advanced| {
             optimization.set_advanced(advanced);
             records.set_advanced(advanced);
+            // It resets Tuning, which simple mode does not show; Back to
+            // normal does the same there.
+            restore_action.set_enabled(advanced);
         });
     }
 
@@ -505,10 +534,12 @@ pub fn build(
     let menu = adw::gio::Menu::new();
     let tools = adw::gio::Menu::new();
     tools.append(Some(&i18n("Back to normal")), Some("win.back-to-normal"));
-    tools.append(
+    let restore = gio::MenuItem::new(
         Some(&i18n("Restore Defaults")),
         Some("win.restore-defaults"),
     );
+    restore.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+    tools.append_item(&restore);
     menu.append_section(None, &tools);
     let app_items = adw::gio::Menu::new();
     app_items.append(Some(&i18n("Welcome")), Some("win.welcome"));
@@ -603,71 +634,60 @@ fn layout_without_icon(layout: &str) -> (String, bool) {
     }
 }
 
-/// Write the defaults off the main thread, say how it went (`done_text`
-/// when every part was written), and rebuild Tuning so it reads back what
-/// is in force; with `go`, Tuning is shown afterwards.
-fn restore_and_rebuild(
+/// Write the defaults off the main thread, say what could not be written, and
+/// rebuild Tuning so it reads back what is in force. Whether every part was
+/// written.
+async fn restore_and_rebuild(
     stack: &adw::ViewStack,
     overlay: &adw::ToastOverlay,
-    optimization: &Rc<views::optimization::Optimization>,
-    go: Option<Go>,
-    done_text: String,
-) {
-    let (stack, overlay, optimization) = (stack.clone(), overlay.clone(), Rc::clone(optimization));
+    optimization: &views::optimization::Optimization,
+) -> bool {
     // Off the main thread: falcond's goes through the helper, which may
     // wait on a password prompt, and the launch settings through the
     // session bus.
-    glib::spawn_future_local(async move {
-        let done = gio::spawn_blocking(tuning_defaults::restore).await;
-        report_restore(&overlay, done.ok(), &done_text);
-        // Rebuilt only once both are written, so the page reads back what
-        // is now in force.
-        optimization.rebuild_tuning();
-        if let Some(go) = go {
-            go("optimization/tuning");
-        }
-        views::tuning::launch_settings_changed(stack.upcast_ref());
-    });
+    let done = gio::spawn_blocking(tuning_defaults::restore).await;
+    let ok = report_restore(overlay, done.ok());
+    // Rebuilt only once both are written, so the page reads back what
+    // is now in force.
+    optimization.rebuild_tuning();
+    views::tuning::launch_settings_changed(stack.upcast_ref());
+    ok
 }
 
-/// Turn Turbo off, through `app.turbo` as the tray does, and bring the
-/// choice back to Fastest once the picker takes a choice again.
-fn turbo_off_and_fastest(app: &adw::Application) {
-    let fastest = bigame_core::turbo_preset::Preset::Fastest.id().to_variant();
-    let on = app
-        .action_state("turbo")
-        .and_then(|v| v.get::<bool>())
-        .unwrap_or(false);
-    if !on {
-        app.change_action_state("turbo-preset", &fastest);
-        return;
+/// Turn Turbo off as Home's button does, and bring the choice back to
+/// Performance.
+///
+/// # Errors
+/// Returns why Turbo, or something it changed, stays.
+async fn turbo_off_and_fastest(
+    app: &adw::Application,
+    turn_off: &views::home::TurnOff,
+) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    turn_off(Box::new(move |state| {
+        let _ = tx.send(state.clone());
+    }));
+    match rx.await {
+        Ok(State::Off) => {}
+        Ok(state) => return Err(state.subtitle()),
+        Err(_) => return Err(i18n("the worker thread stopped")),
     }
-    let pending: Rc<RefCell<Option<glib::SignalHandlerId>>> = Rc::default();
-    let handler = {
-        let pending = Rc::clone(&pending);
-        app.connect_action_enabled_changed(Some("turbo-preset"), move |app, _, enabled| {
-            let off = app.action_state("turbo").and_then(|v| v.get::<bool>()) == Some(false);
-            if enabled && off {
-                app.change_action_state("turbo-preset", &fastest);
-                if let Some(id) = pending.borrow_mut().take() {
-                    app.disconnect(id);
-                }
-            }
-        })
-    };
-    *pending.borrow_mut() = Some(handler);
-    app.change_action_state("turbo", &false.to_variant());
+    app.change_action_state(
+        "turbo-preset",
+        &bigame_core::turbo_preset::Preset::Fastest.id().to_variant(),
+    );
+    Ok(())
 }
 
-/// Say what Restore Defaults did: success only when every part was written.
-fn report_restore(overlay: &adw::ToastOverlay, done: Option<Restored>, done_text: &str) {
+/// Say which parts of Restore Defaults failed; whether none did.
+fn report_restore(overlay: &adw::ToastOverlay, done: Option<Restored>) -> bool {
     let Some(done) = done else {
         widgets::toast::error(
             overlay,
             &i18n("Could not restore falcond's settings"),
             &i18n("the worker thread stopped"),
         );
-        return;
+        return false;
     };
     let mut ok = true;
     if let Err(e) = &done.falcond {
@@ -705,9 +725,7 @@ fn report_restore(overlay: &adw::ToastOverlay, done: Option<Restored>, done_text
             &error_text(e),
         );
     }
-    if ok {
-        overlay.add_toast(adw::Toast::new(done_text));
-    }
+    ok
 }
 
 #[cfg(test)]

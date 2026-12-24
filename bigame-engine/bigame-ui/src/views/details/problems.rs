@@ -300,11 +300,18 @@ impl Problems {
         add(
             snap.power_state(),
             &i18n("Power profile"),
-            i18n(
-                "A game runs under Turbo, but the power profile is not performance. Check the game's profile has performance mode on.",
+            match snap.power_state() {
+                State::Missing => i18n(
+                    "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used.",
+                ),
+                _ => i18n(
+                    "A game runs under Turbo, but the power profile is not performance. Check the game's profile has performance mode on.",
+                ),
+            },
+            (snap.power_state() == State::Missing).then_some(
+                "sudo pacman -S power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon",
             ),
-            None,
-            Some(Go::Games),
+            (snap.power_state() != State::Missing).then_some(Go::Games),
         );
         let sched = snap.scheduler.state(game);
         add(
