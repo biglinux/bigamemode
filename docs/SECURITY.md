@@ -68,9 +68,11 @@ an administrator's password.
 
 - Writes are atomic: a new temporary file in the same directory, created
   exclusively and never through a symlink (`O_EXCL | O_NOFOLLOW`), then renamed
-  over the target. Only two are also synced to the disk: the record of what ran
-  before Turbo, needed after a power cut, and a profile moved between
-  directories, before the original is removed.
+  over the target. Only three are also synced to the disk, with their
+  directory: the record of falcond's state before Big Game Mode first changed
+  it, and a profile moved between directories, before anything else is changed
+  or removed; and the record of what ran before Turbo, which Turbo does not
+  wait for.
 - Every writing method takes one lock, so concurrent calls cannot interleave
   two writes of a file or two backend switches.
 - cpufreq values go to every online CPU; partial success is reported as
