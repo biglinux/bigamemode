@@ -370,6 +370,12 @@ async fn start_and_watch(connection: &zbus::Connection) -> anyhow::Result<UnitSt
         JobEnd::Done => {}
         end => warn!(?end, "falcond's start job did not complete"),
     }
+    watch_start(connection).await
+}
+
+/// See that a falcond just started stays up, and let systemd settle one that
+/// does not. Returns the state it was left in.
+async fn watch_start(connection: &zbus::Connection) -> anyhow::Result<UnitState> {
     let Some(went) = stays_active(connection).await? else {
         return Ok(state(connection).await?);
     };
@@ -751,8 +757,9 @@ fn after_a_look(invocation: &str, unit: &UnitState, game: Game, unknown: &mut u3
 }
 
 /// Restart falcond in one systemd job, which does nothing to one stopped
-/// meanwhile. A scheduler its settings no longer name goes first, or falcond
-/// would take it as the one to put back after every game.
+/// meanwhile, and see that it stays up: its new settings may be ones it does
+/// not start with. A scheduler its settings no longer name goes first, or
+/// falcond would take it as the one to put back after every game.
 async fn restart(connection: &zbus::Connection, unit: &UnitState) {
     before_turbo::before_restart(connection, has_crashed(unit)).await;
     let restarted = run_job(
@@ -763,6 +770,17 @@ async fn restart(connection: &zbus::Connection, unit: &UnitState) {
     match restarted {
         Ok(JobEnd::Done) => {}
         other => warn!(?other, "falcond could not be restarted"),
+    }
+    match watch_start(connection).await {
+        Ok(now) if now.is_active() => {}
+        // Stopped by somebody else before the job, it was not started again.
+        Ok(now) if now.invocation.is_empty() || now.invocation == unit.invocation => {}
+        Ok(_) => {
+            before_turbo::put_back(connection, true).await;
+        }
+        Err(e) => {
+            warn!(error = %format!("{e:#}"), "whether falcond runs after its restart is not known");
+        }
     }
 }
 

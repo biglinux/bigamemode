@@ -70,14 +70,16 @@ pub fn build() -> gtk4::Widget {
 fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     let falcond = Saver::new(
         m.general.clone(),
-        |was, now| bigame_core::config::change_blocking(was, now).map(|()| None),
+        bigame_core::config::change_blocking,
         N_("Could not save falcond's configuration"),
+        falcond_not_running,
         None,
     );
     let video = Saver::new(
         m.video.clone(),
         video_config::change,
         N_("Could not save the launch settings"),
+        session_not_updated,
         Some(launch_settings_changed),
     );
     let (left, right) = page.columns();
@@ -135,6 +137,11 @@ pub fn session_not_updated() -> String {
     i18n(
         "Saved, but the session environment could not be updated: games started now do not get the change until you log in again",
     )
+}
+
+/// falcond's file was written, but falcond does not run with it.
+pub fn falcond_not_running() -> String {
+    i18n("Saved, but falcond does not run with these settings")
 }
 
 /// One configuration's writes: at most one in flight, and whatever was
@@ -207,6 +214,8 @@ struct Saver<T> {
     anchor: RefCell<Option<gtk4::Widget>>,
     write: Write<T>,
     failed: &'static str,
+    /// What to say of a write that is in the file and not in force.
+    partly: fn() -> String,
     /// Run after every successful write.
     written: Option<fn(&gtk4::Widget)>,
 }
@@ -216,6 +225,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
         value: T,
         write: Write<T>,
         failed: &'static str,
+        partly: fn() -> String,
         written: Option<fn(&gtk4::Widget)>,
     ) -> Rc<Self> {
         Rc::new(Self {
@@ -229,6 +239,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
             anchor: RefCell::default(),
             write,
             failed,
+            partly,
             written,
         })
     }
@@ -311,11 +322,7 @@ impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
                     }
                     if let Some(anchor) = &anchor {
                         if let Some(e) = partly {
-                            crate::widgets::toast::error(
-                                anchor,
-                                &session_not_updated(),
-                                &error_text(&e),
-                            );
+                            crate::widgets::toast::error(anchor, &(me.partly)(), &error_text(&e));
                         }
                         if let Some(written) = me.written {
                             written(anchor);

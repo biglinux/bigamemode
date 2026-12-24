@@ -844,14 +844,22 @@ fn native_games_from(
             && !GENERIC_NATIVE_NAMES.contains(&name.to_ascii_lowercase().as_str())
     };
     for game in library {
-        let names: Vec<&String> = match game.source {
-            Source::Native | Source::Flatpak => game.executables.iter().take(1).collect(),
+        let names: Vec<&str> = match game.source {
+            // A script is no profile key, but the program it starts often has
+            // its name.
+            Source::Native | Source::Flatpak => game
+                .executables
+                .first()
+                .map(String::as_str)
+                .or_else(|| game.launch_file.as_deref()?.file_name()?.to_str())
+                .into_iter()
+                .collect(),
             Source::Lutris | Source::Heroic | Source::Faugus if game.launch_command.is_some() => {
-                game.executables.iter().filter(|e| usable(e)).collect()
+                game.executables.iter().map(String::as_str).collect()
             }
             _ => Vec::new(),
         };
-        for name in names {
+        for name in names.into_iter().filter(|name| usable(name)) {
             games.insert(name.to_ascii_lowercase(), game.name.clone());
         }
     }
@@ -2946,6 +2954,32 @@ mod tests {
         assert_eq!(falcond_name(&helper.argv0), "heroic");
         assert!(is_chromium_helper(helper));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_menu_game_is_known_by_its_script_but_not_a_generic_name() {
+        let menu = |program: &str, path: &Path| {
+            crate::games::DetectedGame::from(crate::games::MenuGame {
+                name: "Arcade".into(),
+                program: program.into(),
+                argv: vec![program.into()],
+                icon: None,
+                flatpak: None,
+                program_path: Some(path.to_owned()),
+            })
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let known = |program: &str| {
+            let path = dir.path().join(program);
+            std::fs::write(&path, "#!/bin/sh\nexec /usr/lib/mame/mame\n").unwrap();
+            let game = menu(program, &path);
+            assert!(!game.has_real_executable());
+            native_games_from(&[], &[game])
+        };
+        assert_eq!(known("mame")["mame"], "Arcade");
+        assert!(known("run").is_empty());
+        let binary = menu("love", Path::new("/usr/bin/true"));
+        assert!(native_games_from(&[], &[binary]).is_empty());
     }
 
     #[test]

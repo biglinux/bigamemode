@@ -410,6 +410,10 @@ msgstr "%s az OptiScaler révén (a játék saját megoldása: %s)"
 msgid "%s upscaling is selected"
 msgstr "%s felskálázás kiválasztva"
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "%s was already stopped, and not by Big Game Mode, so it is left as it is."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:300
 msgid "%s was asked for, but no scheduler is loaded"
 msgstr "Kérve: %s, de nincs betöltött ütemező"
@@ -508,6 +512,10 @@ msgstr "%s, a játék összeomlás-jelentője, megnyílt, amikor a játék bezá
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:197
 msgid "%s. %s"
 msgstr "%s. %s"
+
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "%s. Copies were kept: %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/error.rs:96
 msgid "%s: %s"
@@ -1298,6 +1306,14 @@ msgstr "Az Alap egy sor a képernyő tetején, mint a Steam Deck 2. szintje: ké
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "Mielőtt az Alkalmazás bármit módosítana, minden fájlról, amelyet lecserélne, biztonsági mentés készül, és minden másolatot SHA-256 alapján ellenőriz. Egy jegyzék rögzít minden elhelyezett fájlt, és mindegyiket újra ellenőrzi a kiírás után; ami nem felel meg, azt azonnal visszavonja. Az OptiScaler letöltését a kiadásában közzétett SHA-256 alapján ellenőrzi. A Játékgrafika visszaállítása csak azokat a fájlokat veszi ki, amelyek még pontosan olyanok, amilyennek elhelyezte őket, és minden biztonsági mentést visszatesz; egy azóta más program által módosított fájlt érintetlenül hagy. Amíg a játék fut, semmi sem változik."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "A legutóbbi frissítés előtt: %s"
@@ -1385,6 +1401,10 @@ msgstr "A Big Game Mode ehhez a játékhoz és ehhez a videokártyához választ
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "A Big Game Mode a lehető legkevesebb komponenst választja, amely a legjobb eredményt adja ehhez a játékhoz ezen a GPU-n. Ha a játék saját felskálázója már a legjobb, semmi sem kerül telepítésre. Az OptiScaler ott kerül használatra, ahol olyasmit ad hozzá, ami a játékból hiányzik — FSR 4 RDNA 4-es videokártyákon —, vagy ahol a Big Game Mode játéklistája szerint gyorsabb az adott játékhoz, a tesztgépein mérve. A DLSS csak NVIDIA RTX kártyákon érhető el. A képkocka-generálás soha nem kapcsol be magától: a megjelenített képkocka-sebességet növeli, nem a rendereltet, és késleltetést ad hozzá. A csalásgátlóval rendelkező játékokba semmi sem kerül injektálásra."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -4057,6 +4077,10 @@ msgstr "Hálózat"
 msgid "Network and apps"
 msgstr "Hálózat és alkalmazások"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "A NetworkManager nem fogadta el a módosítást"
@@ -5081,6 +5105,10 @@ msgstr "Szünetelteted ezt: %s?"
 msgid "Paused by Big Game Mode — frozen, using no CPU, until you resume it."
 msgstr "A Big Game Mode szüneteltette — lefagyasztva, processzort nem használ, amíg nem folytatod."
 
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "Paused programs are not known"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:214
 msgid "Peak today"
 msgstr "Mai csúcs"
@@ -5923,6 +5951,10 @@ msgstr "Mented a választásodat?"
 msgid "Save, then start the game with Launch (Turbo) or from its own launcher."
 msgstr "Mentsd, majd indítsd el a játékot az Indítás (Turbo) ponttal vagy a saját indítójából."
 
+#: bigame-ui/src/views/tuning.rs
+msgid "Saved, but falcond does not run with these settings"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:107
 msgid "Saved, but the session environment could not be updated: games started now do not get the change until you log in again"
 msgstr "Mentve, de a munkamenet környezetét nem sikerült frissíteni: a most indított játékok csak újbóli bejelentkezés után kapják meg a módosítást"
@@ -6038,6 +6070,10 @@ msgstr "Szolgáltatás"
 #: bigame-engine/bigame-ui/src/widgets/error_indicator.rs:36
 msgid "Service Issues Detected"
 msgstr "Szolgáltatáshibák észlelve"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
@@ -6511,6 +6547,10 @@ msgstr ""
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "Annak a hálózati kapcsolatnak a DNS-kiszolgálói, amely a forgalmadat viszi, ahogy a NetworkManager nyilvántartja őket. Egy mért feloldónál a „Használat” azt teszi az elsővé, és a routered által kiosztott kiszolgálók többé nem használatosak. Az első módosítás előtt a kapcsolat DNS-beállításai a ~/.local/state/bigame-mode/network helyre mentődnek; az „Előző visszaállítása” visszateszi őket, és törli a másolatot. A gyorsabb lekérdezés nem csökkenti egy játék késleltetését, miután az már csatlakozott."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
 msgstr "Az Alapértelmezett vagy a Gamer téma, világos, sötét vagy az asztali környezeté. Csak a megjelenés változik."
@@ -6731,6 +6771,10 @@ msgstr "A lista nem tartalmazza ezt a játékot: a legtöbb csalásgátló nélk
 msgid "The list has more than one game under this Steam id; this is the newest, and may be another edition."
 msgstr "A listában több játék is szerepel ezzel a Steam-azonosítóval; ez a legújabb, és lehet, hogy másik kiadás."
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "The list of paused programs, %s, cannot be read. One of them may still be frozen, and nothing more is paused until that file is repaired or deleted."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:399
 msgid "The machine at a glance, then the recommendations for its own hardware and packages, with the checks that passed."
 msgstr "A gép egy pillantással, majd a saját hardveréhez és csomagjaihoz tartozó ajánlások, a sikeres ellenőrzésekkel együtt."
@@ -6899,9 +6943,9 @@ msgstr "A szolgáltatás hibát jelzett"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "A szolgáltatás fut, de az állapotfájlja nem olvasható; semmi sem igazolható abból, amit csinál."
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "A beállítás mentve lett, de a NetworkManager most nem tudta alkalmazni"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7612,6 +7656,10 @@ msgstr "Amit csak egy mérés tud megmondani"
 msgid "What only the game's own menu can do."
 msgstr "Amit csak a játék saját menüje tud."
 
+#: bigame-core/src/health.rs
+msgid "What ran before Turbo"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:28
 msgid "What showed each crash, what the game said, and what was in it besides the game itself. The same extras in every crash of a game are worth leaving out of it."
 msgstr "Mi jelezte az egyes összeomlásokat, mit üzent a játék, és mi volt benne magán a játékon kívül. Ha egy játék minden összeomlásánál ugyanazok a kiegészítők szerepelnek, érdemes kihagyni őket abból a játékból."
@@ -7736,6 +7784,10 @@ msgstr "Melyik CCD-t részesítik előnyben a játékok, amíg a Turbo be van ka
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "Melyik CCD-t részesíti előnyben ez a játék"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"
@@ -8260,6 +8312,10 @@ msgstr "A falcond a performance profilt kéri a power-profiles-daemontól, amíg
 msgid "falcond asks scx_loader when the game starts; a failure is in Logs (scx_loader, falcond). Turning Turbo off and on again makes it retry."
 msgstr "A falcond a játék indulásakor az scx_loadert kéri meg; a hibák a Naplókban láthatók (scx_loader, falcond). A Turbo ki- és újra bekapcsolása újrapróbálkozásra készteti."
 
+#: bigame-core/src/config.rs
+msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:440
 msgid "falcond could not protect a game's VRAM: %s"
 msgstr "a falcond nem tudta megvédeni egy játék VRAM-ját: %s"
@@ -8408,6 +8464,10 @@ msgstr "A falcond azonnal észleli egy játék indulását a kernel folyamatesem
 msgid "falcond sets it for each game from the game's profile; when the game exits it puts back the profile that was in use when falcond started, not one chosen later"
 msgstr "a falcond minden játékhoz a játék profilja alapján állítja be; amikor a játék kilép, azt a profilt állítja vissza, amely a falcond indulásakor volt használatban, nem egy később választottat"
 
+#: bigame-core/src/health.rs
+msgid "falcond settings file"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/info.rs:202
 msgid "falcond ships ready-made profiles for well-known games, in three sets. The set decides which of them falcond uses; the profiles you make here apply in every set. falcond reloads its profiles after a change."
 msgstr "A falcond kész profilokat szállít ismert játékokhoz, három készletben. A készlet dönti el, melyiket használja a falcond; az itt létrehozott profilok minden készletben érvényesek. A falcond módosítás után újratölti a profiljait."
@@ -8421,6 +8481,10 @@ msgstr "A falcond olyan utasításnál állt meg, amelyet ez a processzor elutas
 #: bigame-engine/bigame-ui/src/standing.rs:197
 msgid "falcond stopped unexpectedly"
 msgstr "A falcond váratlanul leállt"
+
+#: bigame-core/src/config.rs
+msgid "falcond stopped, and Turbo with it"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:232
 msgid "falcond then gives no game the performance profile. Turn it on in Tuning → Performance."
@@ -8659,6 +8723,10 @@ msgstr "a naplója megnevezi, mi hiányzik; a Big Game Mode nem módosítja a f�
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs
 msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
+msgstr ""
+
+#: bigame-core/src/health.rs
+msgid "its record was damaged, so the power profile and the scheduler may not be the ones from before Turbo; choose the ones you want, then remove the damaged record"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:758
