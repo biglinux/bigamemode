@@ -22,7 +22,7 @@ pub enum Filter {
     /// Bilinear — Gamescope's own default. Emitted as no filter argument.
     #[default]
     Linear,
-    /// Nearest-neighbour.
+    /// Nearest-neighbor.
     Nearest,
     /// AMD `FidelityFX` Super Resolution 1.0.
     Fsr,
@@ -255,7 +255,7 @@ pub struct Unsupported {
     pub effect: &'static str,
 }
 
-/// Arguments plus the list of requests this Gamescope build could not honour.
+/// Arguments plus the list of requests this Gamescope build could not honor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
     /// Arguments to pass before the `--` separator.

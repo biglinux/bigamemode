@@ -134,7 +134,7 @@ impl Wants {
     }
 }
 
-/// A value and when it was learnt (seconds since the epoch).
+/// A value and when it was learned (seconds since the epoch).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cached<T> {
     /// The value.
@@ -151,8 +151,8 @@ impl<T> Cached<T> {
     }
 }
 
-/// Whether what was learnt at `at` is older than `ttl` at `now`, or was
-/// learnt while the clock was ahead of `now`.
+/// Whether what was learned at `at` is older than `ttl` at `now`, or was
+/// learned while the clock was ahead of `now`.
 fn aged(at: u64, ttl: u64, now: u64) -> bool {
     now.checked_sub(at).is_none_or(|age| age >= ttl)
 }
@@ -530,7 +530,7 @@ pub struct Change {
 /// What a pass did.
 #[derive(Debug, Default)]
 pub struct Refreshed {
-    /// Anything was learnt.
+    /// Anything was learned.
     pub changed: bool,
     /// Library games whose anti-cheat status changed in a new list.
     pub changes: Vec<Change>,

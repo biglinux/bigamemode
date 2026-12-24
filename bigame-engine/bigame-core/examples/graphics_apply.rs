@@ -1,5 +1,5 @@
 //! Apply AI Graphics' Recommended plan to an installed game, or undo it, the
-//! way the page's Apply and Restore buttons do: analyse, then install the plan
+//! way the page's Apply and Restore buttons do: analyze, then install the plan
 //! as a transaction, or roll back what the manifest lists.
 //!
 //! Usage:

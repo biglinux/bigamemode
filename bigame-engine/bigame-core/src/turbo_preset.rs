@@ -1,5 +1,5 @@
 //! Turbo presets: one choice for what the games started while Turbo is on
-//! should favour. It is made before Turbo is switched on (for when it is),
+//! should favor. It is made before Turbo is switched on (for when it is),
 //! or while it is on ([`switch`]), from Home or the tray alike.
 //!
 //! A preset is a layer on top of Tuning, never a second copy of it. While
@@ -48,7 +48,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::text::N_;
 
-/// What the games should favour while Turbo is on.
+/// What the games should favor while Turbo is on.
 ///
 /// Three choices a child can tell apart, and none of them costs frames
 /// without its name saying so. Presets from before 2.4.0 load as the one

@@ -572,7 +572,7 @@ pub fn identify_with<S: std::hash::BuildHasher>(
 /// time each has used since the previous look, and whether it submits GPU
 /// work.
 ///
-/// Total CPU time since a process started favours whatever has been open
+/// Total CPU time since a process started favors whatever has been open
 /// longest: Ubisoft Connect's web page, open for an hour, outweighs the game
 /// started a minute ago. And the busiest process is not always the one
 /// drawing: the one that submits GPU work is.

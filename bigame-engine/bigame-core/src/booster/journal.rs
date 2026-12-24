@@ -374,7 +374,7 @@ pub(super) mod tests {
             assert!(j.is_current_boot());
         }
 
-        // A record from a previous boot must be recognised as stale, because
+        // A record from a previous boot must be recognized as stale, because
         // sysfs knobs have already reset themselves by now.
         let stale = Journal {
             boot_id: "00000000-0000-0000-0000-000000000000".into(),

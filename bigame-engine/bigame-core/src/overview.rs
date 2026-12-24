@@ -4,7 +4,7 @@
 //! Every value here is read from the system that holds it (`turbo`,
 //! `status`, `/proc`, sysfs, power-profiles-daemon, the launch settings),
 //! never from what Big Game Mode last did. The page renders a [`Snapshot`];
-//! the judgements it draws from one — *configured but not detected is a
+//! the judgments it draws from one — *configured but not detected is a
 //! problem*, *hardware that is not there is not an error* — are pure
 //! functions with tests, so they cannot drift from the collection.
 //!

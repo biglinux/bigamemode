@@ -588,7 +588,7 @@ impl LaunchPlan {
     /// Spawn the game as described by this plan.
     ///
     /// The child is placed in its own **process group**, so the whole tree can
-    /// be signalled later with [`terminate`]. Games are routinely started
+    /// be signaled later with [`terminate`]. Games are routinely started
     /// through a wrapper — Lutris and many bundles ship a `run_game.sh` that
     /// execs the real binary as a grandchild — and without this, killing the
     /// returned handle kills only the wrapper and leaves the game running.
@@ -950,7 +950,7 @@ impl LaunchPlan {
             // unconditionally, it would make every profile look as if it had
             // requested FSR, and the Auto decision would wrap every game.
             //
-            // It is therefore honoured only when the user has actually turned
+            // It is therefore honored only when the user has actually turned
             // Gamescope upscaling on; otherwise the per-game override decides.
             filter: if upscaling.gamescope_enabled {
                 match upscaling.gamescope_filter {

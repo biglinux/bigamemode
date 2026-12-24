@@ -1795,7 +1795,7 @@ mod tests {
     }
 
     #[test]
-    fn the_game_lists_broken_versions_and_other_slots_are_honoured() {
+    fn the_game_lists_broken_versions_and_other_slots_are_honored() {
         let mut r = report(sottr(), gpu(GpuVendor::Amd, Some(4)));
         r.listed = listed("[[game]]\nsteam_app_id = \"1\"\nbad_optiscaler = [\"0.9.4\"]\n");
         let p = plan(&r, &recommended(), &Context::default());

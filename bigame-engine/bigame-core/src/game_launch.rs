@@ -68,7 +68,7 @@ pub struct GameLaunch {
 }
 
 /// The variables that keep Proton's FSR 4 upgrade out of a game, for either
-/// Proton flavour.
+/// Proton flavor.
 pub const FSR4_OFF: [(&str, &str); 2] = [("FSR4_UPGRADE", "0"), ("PROTON_FSR4_UPGRADE", "0")];
 
 #[expect(

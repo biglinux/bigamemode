@@ -6,7 +6,7 @@
 //! wrong answer:
 //!
 //! * the arms take turns, and take turns at going first (off-on, on-off), so a
-//!   machine that warms up does not favour either;
+//!   machine that warms up does not favor either;
 //! * the first run of each arm is discarded: shader compilation and cold
 //!   caches;
 //! * a difference counts only above the spread of the runs themselves

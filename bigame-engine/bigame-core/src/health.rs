@@ -347,7 +347,7 @@ fn desc_field<'a>(desc: &'a str, key: &str) -> Vec<&'a str> {
 
 pub(crate) const PACMAN_DB: &str = "/var/lib/pacman/local";
 
-/// `NTSync`: the kernel's Windows synchronisation driver, which Wine and
+/// `NTSync`: the kernel's Windows synchronization driver, which Wine and
 /// Proton use instead of fsync/esync when `/dev/ntsync` can be opened.
 ///
 /// Read from the device node, `/sys/module` and the running kernel's module

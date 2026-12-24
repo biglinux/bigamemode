@@ -134,7 +134,7 @@ pub struct Entry {
     pub source: Source,
     /// How much it matters.
     pub level: Level,
-    /// The message, with ANSI colour codes removed.
+    /// The message, with ANSI color codes removed.
     pub message: String,
 }
 
@@ -245,7 +245,7 @@ pub fn journal_args(lines: u32, after_cursor: Option<&str>) -> Vec<String> {
     args
 }
 
-/// Remove ANSI escape sequences (tracing colours its output).
+/// Remove ANSI escape sequences (tracing colors its output).
 #[must_use]
 pub fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -787,7 +787,7 @@ type Clock = (u32, u32, u32);
 
 /// Local calendar time to seconds since the epoch.
 fn local_epoch(date: Date, time: Clock) -> Option<i64> {
-    // SAFETY: an all-zero `tm` is a valid value; mktime reads and normalises
+    // SAFETY: an all-zero `tm` is a valid value; mktime reads and normalizes
     // only the struct it is given.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     tm.tm_year = date.0.checked_sub(1900)?;
@@ -1536,7 +1536,7 @@ mod tests {
         assert_eq!(entries[2].source, Source::BiGame);
         assert!(
             !entries[2].message.contains('\u{1b}'),
-            "ANSI colours are stripped"
+            "ANSI colors are stripped"
         );
     }
 

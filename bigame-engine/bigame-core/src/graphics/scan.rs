@@ -37,7 +37,7 @@ pub(super) const MAX_ENTRIES: usize = 40_000;
 /// How much of a proxy DLL is read to tell who made it.
 const OWNER_READ_LIMIT: u64 = 48 << 20;
 
-/// A graphics runtime or mod file the scan recognises.
+/// A graphics runtime or mod file the scan recognizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ComponentKind {
@@ -77,7 +77,7 @@ pub enum ComponentKind {
     DlssNrOnAmdWeights,
 }
 
-/// A recognised file.
+/// A recognized file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Component {
     /// What it is.
@@ -227,7 +227,7 @@ pub struct GameScan {
     /// What the executable links, when it could be read.
     #[serde(skip)]
     pub executable_pe: Option<pe::PeInfo>,
-    /// Recognised runtimes and mod files, anywhere in the tree.
+    /// Recognized runtimes and mod files, anywhere in the tree.
     pub components: Vec<Component>,
     /// DLLs in proxy slots beside the executable.
     pub proxies: Vec<Proxy>,

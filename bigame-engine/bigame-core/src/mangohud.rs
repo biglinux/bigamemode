@@ -1040,7 +1040,7 @@ mod tests {
     }
 
     #[test]
-    fn a_style_is_recognised_by_its_first_line() {
+    fn a_style_is_recognized_by_its_first_line() {
         assert_eq!(style_state_of(None), StyleState::Defaults);
         assert_eq!(style_state_of(Some("fps\n")), StyleState::Own);
         for style in [Style::Basic, Style::Full] {

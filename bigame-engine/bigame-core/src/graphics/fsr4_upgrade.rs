@@ -53,7 +53,7 @@ pub struct Added {
 }
 
 /// Whether `options` (Steam launch options) switch the upgrade on, for
-/// either Proton flavour.
+/// either Proton flavor.
 #[must_use]
 pub fn enabled_in(options: &str) -> bool {
     option_words(options)

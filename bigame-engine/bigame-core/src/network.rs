@@ -105,7 +105,7 @@ pub fn primary_link_brief() -> Option<Link> {
 /// Parse `/proc/net/route` for the default route's interface and gateway.
 ///
 /// Reading the kernel table directly avoids depending on `ip`/`nmcli` being
-/// installed, and avoids their localised output.
+/// installed, and avoids their localized output.
 fn default_route(table: &str) -> Option<(String, Option<IpAddr>)> {
     for line in table.lines().skip(1) {
         let mut cols = line.split_whitespace();
@@ -534,7 +534,7 @@ mod tests {
 
     #[test]
     fn no_samples_yields_no_statistics() {
-        // Zero measurements must not be summarised as zero latency.
+        // Zero measurements must not be summarized as zero latency.
         assert!(LatencyStats::from_samples(Vec::new(), 5).is_none());
     }
 

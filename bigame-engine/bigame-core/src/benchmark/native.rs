@@ -27,7 +27,7 @@
 //!    makes that checkable instead of a thing to remember.
 //! 3. **Frame generation is recorded.** Generated frames are not rendered
 //!    frames; a run with it on is never comparable to one with it off, and is
-//!    labelled so it cannot be mistaken for a throughput result.
+//!    labeled so it cannot be mistaken for a throughput result.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -245,7 +245,7 @@ pub fn parse_cyberpunk_summary(
 /// Read one `Cyberpunk 2077` run from its `benchmark_*` directory.
 ///
 /// # Errors
-/// Returns an error when `frames.csv` is missing or unparseable. A missing or
+/// Returns an error when `frames.csv` is missing or unparsable. A missing or
 /// malformed `summary.json` is also an error: without it, neither the settings
 /// nor the frame generation state is known, and a run whose conditions are
 /// unknown cannot be compared with anything.

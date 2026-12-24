@@ -41,7 +41,7 @@ use crate::text::N_;
 pub struct Capture {
     /// Per-frame frametimes, in milliseconds, in the order recorded.
     pub frametimes_ms: Vec<f64>,
-    /// GPU utilisation samples, percent.
+    /// GPU utilization samples, percent.
     pub gpu_load: Vec<f64>,
     /// GPU temperature samples, °C.
     pub gpu_temp: Vec<f64>,
@@ -89,7 +89,7 @@ pub const MIN_FRAMES: usize = 100;
 /// simply has fewer. `frametime` is milliseconds and `elapsed` is nanoseconds.
 ///
 /// # Errors
-/// Returns an error if the file is unreadable or has no recognisable frame
+/// Returns an error if the file is unreadable or has no recognizable frame
 /// header.
 pub fn parse_mangohud_csv(content: &str) -> Result<Capture> {
     let mut lines = content.lines();
@@ -121,7 +121,7 @@ pub fn parse_mangohud_csv(content: &str) -> Result<Capture> {
         let Ok(ft) = cols[i_ft].parse::<f64>() else {
             continue;
         };
-        // A non-positive or absurd frametime is a logging artefact, not a frame.
+        // A non-positive or absurd frametime is a logging artifact, not a frame.
         if !(0.0..=10_000.0).contains(&ft) || ft <= 0.0 {
             continue;
         }
@@ -196,7 +196,7 @@ pub fn newest_capture_in(dir: &Path) -> Result<Option<PathBuf>> {
 
 /// Build a `MangoHud` configuration that logs `duration_s` seconds to `folder`.
 ///
-/// Two `MangoHud` 0.8.4 behaviours, neither documented, silently produce **no
+/// Two `MangoHud` 0.8.4 behaviors, neither documented, silently produce **no
 /// log at all** when wrong:
 ///
 /// * The settings must reach `MangoHud` through `MANGOHUD_CONFIGFILE`.
