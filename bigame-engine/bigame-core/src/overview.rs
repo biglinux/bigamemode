@@ -514,27 +514,6 @@ impl Snapshot {
             && self.video.upscaling.base_width > 0;
         gamescope_scales.then_some(UpscalerConflict::GamescopeScaling)
     }
-
-    /// Every state that needs attention, for the overview's count.
-    #[must_use]
-    pub fn attention_count(&self) -> usize {
-        [
-            self.turbo_state(),
-            self.falcond_state(),
-            self.power_state(),
-            self.scheduler.state(self.standing.game.is_some()),
-            self.vcache.state(self.standing.game.is_some()),
-            self.gamescope_state(),
-            self.wine_fsr_state(),
-            self.vkbasalt_state(),
-            self.frame_generation_state(),
-            self.mangohud_state(),
-        ]
-        .iter()
-        .filter(|s| s.needs_attention())
-        .count()
-            + usize::from(self.upscaler_conflict().is_some())
-    }
 }
 
 /// Two upscalers in series in the running game, and where the second came
@@ -794,10 +773,8 @@ mod tests {
             s.upscaler_conflict(),
             Some(UpscalerConflict::WineFsrFromTuning)
         );
-        let with = s.attention_count();
         s.wine_fsr_in_game = Some(false);
         assert_eq!(s.upscaler_conflict(), None);
-        assert_eq!(with - s.attention_count(), 1, "the conflict counts once");
         // No OptiScaler upscaling: Wine FSR alone is not a conflict.
         s.wine_fsr_in_game = Some(true);
         s.ai_graphics = Some(crate::graphics::runtime::Status::Configured);
