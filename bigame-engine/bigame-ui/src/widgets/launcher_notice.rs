@@ -44,6 +44,9 @@ pub struct LauncherNotice {
     dismissed: RefCell<Vec<Launcher>>,
     /// A launcher is being reopened: nothing else is asked meanwhile.
     reopening: Cell<bool>,
+    /// A launcher was closed and could not be opened again: said until it is
+    /// dismissed or a retry works.
+    failed: Cell<bool>,
 }
 
 /// The notice's title for `launcher`, one sentence per launcher so each
@@ -120,6 +123,7 @@ impl LauncherNotice {
             queue: RefCell::new(Vec::new()),
             dismissed: RefCell::new(Vec::new()),
             reopening: Cell::new(false),
+            failed: Cell::new(false),
         });
 
         let action = gio::SimpleAction::new("reopen-launcher", Some(glib::VariantTy::STRING));
@@ -163,7 +167,7 @@ impl LauncherNotice {
     /// first one not dismissed. `announce`: with the window hidden, say it
     /// in a desktop notification too.
     fn read(self: &Rc<Self>, announce: bool) {
-        if self.reopening.get() {
+        if self.reopening.get() || self.failed.get() {
             return;
         }
         let me = Rc::clone(self);
@@ -172,7 +176,7 @@ impl LauncherNotice {
             else {
                 return;
             };
-            if me.reopening.get() {
+            if me.reopening.get() || me.failed.get() {
                 return;
             }
             let queue: Vec<Launcher> = behind
@@ -216,6 +220,10 @@ impl LauncherNotice {
                 me.dismissed.borrow_mut().push(launcher);
                 me.queue.borrow_mut().retain(|l| *l != launcher);
                 me.show_first(false);
+                // What changed while the failure was on screen.
+                if me.failed.replace(false) {
+                    me.read(false);
+                }
             }
         });
         let weak = Rc::downgrade(self);
@@ -252,9 +260,13 @@ impl LauncherNotice {
             &title(launcher),
             &i18n("Closing %s and opening it again…").replace("%s", launcher.name()),
         );
+        self.failed.set(false);
         let me = Rc::clone(self);
+        // Quit would leave the launcher closed.
+        let busy = crate::app::Busy::hold();
         glib::spawn_future_local(async move {
             let done = gio::spawn_blocking(move || bigame_core::launchers::reopen(launcher)).await;
+            drop(busy);
             me.reopening.set(false);
             match done {
                 Ok(Ok(())) => {
@@ -272,6 +284,7 @@ impl LauncherNotice {
                 }
                 Ok(Err(e)) => {
                     // Said where it was asked, with the way to try again.
+                    me.failed.set(true);
                     tracing::warn!(launcher = launcher.name(), error = %format!("{e:#}"), "could not reopen the launcher");
                     let failed =
                         i18n("%s could not be opened again").replace("%s", launcher.name());
