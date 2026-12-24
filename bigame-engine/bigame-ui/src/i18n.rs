@@ -15,7 +15,9 @@ const LOCALE_DIR: &str = "/usr/share/locale";
 /// leaves the interface in English rather than stopping it from starting.
 pub fn init() {
     let locale_dir = std::env::var("BIGAME_LOCALEDIR").unwrap_or_else(|_| LOCALE_DIR.to_owned());
-    gettextrs::setlocale(LocaleCategory::LcAll, "");
+    // SAFETY: `main` calls this before it starts any thread, so nothing reads
+    // the locale or the environment meanwhile.
+    unsafe { gettextrs::setlocale(LocaleCategory::LcAll, "") };
     // UTF-8 whatever the locale's own charset: gettext-rs refuses (panics on)
     // a translation that is not valid UTF-8.
     if let Err(e) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, &locale_dir)
