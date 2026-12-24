@@ -248,6 +248,10 @@ msgstr "cod %s, fără DLL-ul său"
 msgid "%s could not be opened again"
 msgstr "%s nu a putut fi redeschis"
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "%s could not be removed"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/launchers.rs:718
 #: bigame-engine/bigame-core/src/launchers.rs:741
 msgid "%s did not close within half a minute. Close it and try again."
@@ -530,6 +534,10 @@ msgstr "%s: în mediul sesiunii. Steam era deja deschis și își păstrează me
 msgid "%s: no measurable change"
 msgstr "%s: nicio schimbare măsurabilă"
 
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "%s: not applied"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/migration.rs:318
 msgid "%s: removed fields falcond ignores"
 msgstr "%s: au fost eliminate câmpurile pe care falcond le ignoră"
@@ -686,6 +694,10 @@ msgstr "Un micro-compozitor în jurul jocului: scalare, limită de cadre, ecran 
 msgid "A native Linux game is capped only when Big Game Mode starts it (Games → Launch)."
 msgstr "Un joc Linux nativ este limitat doar când Big Game Mode îl pornește (Jocuri → Lansează)."
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "A new file cannot take every line of this profile"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "A new layout: what used to be seven pages is six, each with one purpose, and the game library says how each game runs on Linux."
 msgstr "Un aspect nou: cele șapte pagini de până acum au devenit șase, fiecare cu un singur scop, iar biblioteca de jocuri spune cum rulează fiecare joc pe Linux."
@@ -701,6 +713,10 @@ msgstr "Un profil pentru fiecare joc"
 #: data/com.biglinux.BiGameMode.metainfo.xml:53
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "Un profil apare ca aplicat numai când falcond îl confirmă, iar Acasă, zona de notificare și Detalii sunt mereu de acord"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
@@ -2134,10 +2150,6 @@ msgstr "Șterge"
 msgid "Delete Profile"
 msgstr "Șterge profil"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1358
-msgid "Delete Profile?"
-msgstr "Ștergi profilul?"
-
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1962
 msgid "Delete profile"
 msgstr "Șterge profilul"
@@ -3477,6 +3489,10 @@ msgstr "Journal și fișiere jurnal"
 msgid "Keep %s"
 msgstr "Păstrează %s"
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Keep both"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1705
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1821
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:966
@@ -4637,6 +4653,10 @@ msgstr "O regulă străbate tot proiectul: nu se oferă nimic ce sistemul nu poa
 msgid "One view"
 msgstr "O singură vedere"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:812
 msgid "Only for the FSR filter"
 msgstr "Doar pentru filtrul FSR"
@@ -4696,6 +4716,10 @@ msgstr "Deschide Optimizare după ce pornești un joc ca să vezi ce a primit cu
 msgid "Open Tuning"
 msgstr "Deschide Reglaje"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:221
 msgid "Open its menu (⋮) and choose Create with Wizard, or Edit when it already has a profile."
 msgstr "Deschide meniul său (⋮) și alege Creează cu asistentul sau Editează când are deja un profil."
@@ -4703,6 +4727,10 @@ msgstr "Deschide meniul său (⋮) și alege Creează cu asistentul sau Editeaz�
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1255
 msgid "Open official page"
 msgstr "Deschide pagina oficială"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open the existing one"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:115
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:127
@@ -5230,10 +5258,6 @@ msgstr "Profil pentru %s"
 msgid "Profile imported"
 msgstr "Profil importat"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:729
-msgid "Profile imported via drag-and-drop"
-msgstr "Profil importat prin drag-and-drop"
-
 #: bigame-engine/bigame-core/src/profiles.rs:241
 #: bigame-engine/bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
@@ -5542,10 +5566,6 @@ msgstr "Regenerează"
 msgid "Reinstall falcond. If it keeps happening, report it and include the Support report."
 msgstr "Reinstalați falcond. Dacă se repetă, raportați problema și includeți Raportul de asistență."
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1359
-msgid "Remove \"%s\" permanently?"
-msgstr "Elimini definitiv „%s”?"
-
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1081
 msgid "Remove the launch option"
 msgstr "Elimină opțiunea de lansare"
@@ -5553,6 +5573,14 @@ msgstr "Elimină opțiunea de lansare"
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2912
 msgid "Removing the launch option…"
 msgstr "Se elimină opțiunea de lansare…"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename this profile?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:341
 #: bigame-engine/bigame-ui/src/views/tuning.rs:728
@@ -5593,6 +5621,10 @@ msgstr "Repară pune la loc fișierele lipsă; un binar modificat aparține celu
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr "Repară nu mai pune la loc nimic în acest joc acum; Restabilește grafica jocului elimină ce a plasat Big Game Mode"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Replace it"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
 msgid "Report copied"
@@ -5824,6 +5856,14 @@ msgstr "Salvezi mai întâi profilul?"
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:860
 msgid "Save to file…"
 msgstr "Salvează în fișier…"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save without them"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save your changes?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2962
 msgid "Save your choice?"
@@ -6666,6 +6706,10 @@ msgstr "Cea mai nouă versiune stabilă de pe pagina GitHub a OptiScaler, niciod
 msgid "The notice names what was in the game besides the game itself, read from the game while it ran, with the game's reason"
 msgstr "Notificarea numește ce mai era în joc pe lângă jocul însuși, citit din joc cât timp rula, împreună cu motivul dat de joc"
 
+#: bigame-engine/bigame-ui/src/profile_offer.rs
+msgid "The old profile is still there: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/app.rs:543
 msgid "The per-game optimization service failed, so games are not being optimized."
 msgstr "Serviciul de optimizare per joc a eșuat, deci jocurile nu sunt optimizate."
@@ -6723,6 +6767,10 @@ msgstr "Profilul cere un planificator sched-ext, dar acesta nu poate fi comutat 
 #: bigame-engine/bigame-ui/src/views/profiles.rs:2067
 msgid "The profile for %s will be removed. This cannot be undone."
 msgstr "Profilul pentru %s va fi eliminat. Acțiunea nu poate fi anulată."
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "The profile has changes that are not saved."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:357
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:410
@@ -6894,6 +6942,14 @@ msgstr "Setarea acestui joc este păstrată și se aplică atunci când lsfg-vk 
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1255
 msgid "This game's settings"
 msgstr "Setările acestui joc"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "This game's settings file is damaged, so its settings start over. The damaged file is kept as %s"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This is the profile for %a. Rename it, and it is for %b only; keep both, and %a keeps the profile it has."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:305
 msgid "This kernel has no sched-ext"
@@ -7830,6 +7886,10 @@ msgstr "Da, prin Reglaje"
 msgid "Yes, by the game's profile (Always)"
 msgstr "Da, prin profilul jocului (Întotdeauna)"
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "You already have a profile for %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1721
 msgid "Your choice"
 msgstr "Alegerea ta"
@@ -8316,6 +8376,10 @@ msgstr "Profilul general Proton al falcond"
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:183
 msgid "falcond's general Proton profile is applied: this game has no profile of its own"
 msgstr "Profilul general Proton al falcond este aplicat: acest joc nu are profil propriu"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "falcond's own profile for this game applies in its place."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:317
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
@@ -9416,10 +9480,6 @@ msgstr "variabilele PROTON_FSR4_UPGRADE=1 (GE-Proton, care descarcă și furnizo
 #: bigame-engine/bigame-core/src/vkbasalt.rs:280
 msgid "the vkBasalt shaders are not all in place"
 msgstr "shaderele vkBasalt nu sunt toate la locul lor"
-
-#: bigame-engine/bigame-ui/src/profile_offer.rs:333
-msgid "the worker thread failed"
-msgstr "firul de lucru a eșuat"
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:326
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:612

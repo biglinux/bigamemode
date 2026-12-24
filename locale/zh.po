@@ -214,6 +214,10 @@ msgstr "%s 代码，但没有其 DLL"
 msgid "%s could not be opened again"
 msgstr "无法重新打开 %s"
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "%s could not be removed"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/launchers.rs:718
 #: bigame-engine/bigame-core/src/launchers.rs:741
 msgid "%s did not close within half a minute. Close it and try again."
@@ -496,6 +500,10 @@ msgstr "%s：已写入会话环境。Steam 此前已经打开，会保留其启�
 msgid "%s: no measurable change"
 msgstr "%s：无可测量的变化"
 
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "%s: not applied"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/migration.rs:318
 msgid "%s: removed fields falcond ignores"
 msgstr "%s：已移除 falcond 会忽略的字段"
@@ -652,6 +660,10 @@ msgstr "包裹游戏的微型合成器：缩放、帧率限制、稳定的全屏
 msgid "A native Linux game is capped only when Big Game Mode starts it (Games → Launch)."
 msgstr "原生 Linux 游戏只有在由 Big Game Mode 启动时才会被限制帧率（游戏 → 启动）。"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "A new file cannot take every line of this profile"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "A new layout: what used to be seven pages is six, each with one purpose, and the game library says how each game runs on Linux."
 msgstr "全新布局：原先的七个页面变为六个，每个只有一个用途，游戏库会显示每个游戏在 Linux 上的运行情况。"
@@ -667,6 +679,10 @@ msgstr "每个游戏一个配置文件"
 #: data/com.biglinux.BiGameMode.metainfo.xml:53
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "只有在 falcond 确认后，配置文件才会显示为已应用；主页、托盘和详情显示的状态始终一致"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
@@ -2098,10 +2114,6 @@ msgstr "删除"
 msgid "Delete Profile"
 msgstr "删除配置文件"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1358
-msgid "Delete Profile?"
-msgstr "删除配置文件？"
-
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1962
 msgid "Delete profile"
 msgstr "删除配置文件"
@@ -3441,6 +3453,10 @@ msgstr "Journal 和日志文件"
 msgid "Keep %s"
 msgstr "保留 %s"
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Keep both"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1705
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1821
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:966
@@ -4601,6 +4617,10 @@ msgstr "整个项目贯穿一条规则：不提供机器做不到的功能，没
 msgid "One view"
 msgstr "一目了然"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/tuning.rs:812
 msgid "Only for the FSR filter"
 msgstr "仅用于 FSR 滤镜"
@@ -4660,6 +4680,10 @@ msgstr "启动游戏后打开“优化”，查看它实际获得了什么"
 msgid "Open Tuning"
 msgstr "打开“调优”"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:221
 msgid "Open its menu (⋮) and choose Create with Wizard, or Edit when it already has a profile."
 msgstr "打开其菜单（⋮）并选择“使用向导创建”，如果已有配置文件则选择“编辑”。"
@@ -4667,6 +4691,10 @@ msgstr "打开其菜单（⋮）并选择“使用向导创建”，如果已有
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1255
 msgid "Open official page"
 msgstr "打开官方页面"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open the existing one"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:115
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:127
@@ -5194,10 +5222,6 @@ msgstr "%s 的配置文件"
 msgid "Profile imported"
 msgstr "配置文件已导入"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:729
-msgid "Profile imported via drag-and-drop"
-msgstr "通过拖放导入的配置文件"
-
 #: bigame-engine/bigame-core/src/profiles.rs:241
 #: bigame-engine/bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
@@ -5506,10 +5530,6 @@ msgstr "重新生成"
 msgid "Reinstall falcond. If it keeps happening, report it and include the Support report."
 msgstr "请重新安装 falcond。如果仍然发生，请报告问题并附上“支持报告”。"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1359
-msgid "Remove \"%s\" permanently?"
-msgstr "永久删除 \"%s\"？"
-
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1081
 msgid "Remove the launch option"
 msgstr "移除启动选项"
@@ -5517,6 +5537,14 @@ msgstr "移除启动选项"
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2912
 msgid "Removing the launch option…"
 msgstr "正在移除启动选项…"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename this profile?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:341
 #: bigame-engine/bigame-ui/src/views/tuning.rs:728
@@ -5557,6 +5585,10 @@ msgstr "“修复”会放回缺失的文件；被更改的程序文件归更改
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr "“修复”目前不会向此游戏放回任何内容；“恢复游戏图形”会移除 Big Game Mode 放置的内容"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Replace it"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
 msgid "Report copied"
@@ -5788,6 +5820,14 @@ msgstr "先保存配置文件？"
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:860
 msgid "Save to file…"
 msgstr "保存到文件…"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save without them"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save your changes?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2962
 msgid "Save your choice?"
@@ -6628,6 +6668,10 @@ msgstr "OptiScaler GitHub 页面上最新的稳定版本，绝不会比经过测
 msgid "The notice names what was in the game besides the game itself, read from the game while it ran, with the game's reason"
 msgstr "通知会列出游戏本身之外加载到游戏中的内容（在游戏运行时读取），以及游戏给出的原因"
 
+#: bigame-engine/bigame-ui/src/profile_offer.rs
+msgid "The old profile is still there: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/app.rs:543
 msgid "The per-game optimization service failed, so games are not being optimized."
 msgstr "按游戏优化服务失败，因此游戏未被优化。"
@@ -6685,6 +6729,10 @@ msgstr "配置文件请求了 sched-ext 调度器，但在本机上无法切换�
 #: bigame-engine/bigame-ui/src/views/profiles.rs:2067
 msgid "The profile for %s will be removed. This cannot be undone."
 msgstr "%s 的配置文件将被删除。此操作无法撤销。"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "The profile has changes that are not saved."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:357
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:410
@@ -6854,6 +6902,14 @@ msgstr "此游戏的设置会被保留，并在调优中开启 lsfg-vk 后生效
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1255
 msgid "This game's settings"
 msgstr "此游戏的设置"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "This game's settings file is damaged, so its settings start over. The damaged file is kept as %s"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This is the profile for %a. Rename it, and it is for %b only; keep both, and %a keeps the profile it has."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:305
 msgid "This kernel has no sched-ext"
@@ -7788,6 +7844,10 @@ msgstr "是，由“调优”决定"
 msgid "Yes, by the game's profile (Always)"
 msgstr "是，由游戏的配置文件决定（始终）"
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "You already have a profile for %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1721
 msgid "Your choice"
 msgstr "你的选择"
@@ -8272,6 +8332,10 @@ msgstr "falcond 的通用 Proton 配置文件"
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:183
 msgid "falcond's general Proton profile is applied: this game has no profile of its own"
 msgstr "已应用 falcond 的通用 Proton 配置文件：此游戏没有自己的配置文件"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "falcond's own profile for this game applies in its place."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:317
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
@@ -9370,10 +9434,6 @@ msgstr "在此游戏的 Heroic 设置中添加变量 PROTON_FSR4_UPGRADE=1（GE-
 #: bigame-engine/bigame-core/src/vkbasalt.rs:280
 msgid "the vkBasalt shaders are not all in place"
 msgstr "vkBasalt 着色器未全部就位"
-
-#: bigame-engine/bigame-ui/src/profile_offer.rs:333
-msgid "the worker thread failed"
-msgstr "工作线程失败"
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:326
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:612
