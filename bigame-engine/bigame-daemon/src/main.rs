@@ -142,7 +142,8 @@ impl BiGameDaemon {
         self.authorize(&hdr, actions::WRITE_CONFIG).await?;
         let mut write = self.writes.lock().await;
         let path = Path::new(FALCOND_CONFIG);
-        let asked = validate::config_settings(config_payload).map_err(invalid)?;
+        let schedulers = bigame_core::sched::known_to_falcond();
+        let asked = validate::config_settings(config_payload, &schedulers).map_err(invalid)?;
         let before = match std::fs::read_to_string(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 return Err(failed(&format!("read falcond config: {e}")));

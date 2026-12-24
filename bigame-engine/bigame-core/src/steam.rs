@@ -660,7 +660,12 @@ impl BrokenLaunchOption {
         {
             return None;
         }
-        let after = first + words[first..].iter().take_while(|w| is_wrapper(w)).count();
+        let mut after = first + 1;
+        while words.get(after).is_some_and(|w| {
+            is_wrapper(w) || (*w == "--dlsym" && mentions_wrapper(words[after - 1], "mangohud"))
+        }) {
+            after += 1;
+        }
         let own_options =
             |w: &str| mentions_wrapper(w, "gamescope") || mentions_wrapper(w, "strangle");
         if words.len() > after && own_options(words[after - 1]) {
@@ -1158,6 +1163,11 @@ mod tests {
                 "A=1 gamemoderun /usr/bin/mangohud -x \"a b\"",
                 Some("A=1 gamemoderun /usr/bin/mangohud %command% -x \"a b\""),
             ),
+            (
+                "mangohud --dlsym gamemoderun -novid",
+                Some("mangohud --dlsym gamemoderun %command% -novid"),
+            ),
+            ("mangohud -x --dlsym", Some("mangohud %command% -x --dlsym")),
             ("gamescope", Some("gamescope %command%")),
             // Whose words these are is not known.
             ("gamescope -f", None),

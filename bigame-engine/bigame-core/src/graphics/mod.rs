@@ -201,16 +201,16 @@ impl Target {
 /// game with no Steam id, the key it was recorded under before it was moved.
 /// That key holds the process name, which can be that of an Unreal bootstrap
 /// or of the game it starts, and a hash of the old folder. The record is the
-/// game's when it names either and its folder is this one, or when that folder
-/// is gone, it has the same title, and this folder holds a file that was
-/// placed; of two such records neither is taken.
+/// game's when its folder is this one, the one that names either process first,
+/// or when that folder is gone, it has the same title and process, and this
+/// folder holds a file that was placed; of two such records neither is taken.
 #[must_use]
 pub fn record_key(state: &Path, target: &Target) -> String {
     let key = target.key();
     if key.starts_with("steam-") || manifest::Manifest::path(state, &key).exists() {
         return key;
     }
-    let mut moved = Vec::new();
+    let (mut here, mut moved) = (Vec::new(), Vec::new());
     for d in std::fs::read_dir(state).into_iter().flatten().flatten() {
         let other = d.file_name().to_string_lossy().into_owned();
         if other.starts_with("steam-") {
@@ -229,6 +229,7 @@ pub fn record_key(state: &Path, target: &Target) -> String {
             if same_game() {
                 return other;
             }
+            here.push(other);
             continue;
         }
         let same_title = m.title.as_ref().is_none_or(|t| *t == target.name);
@@ -243,7 +244,9 @@ pub fn record_key(state: &Path, target: &Target) -> String {
             moved.push(other);
         }
     }
-    match <[String; 1]>::try_from(moved) {
+    // The same folder under another of the game's executables holds the same
+    // files.
+    match <[String; 1]>::try_from(if here.is_empty() { moved } else { here }) {
         Ok([only]) => only,
         Err(_) => key,
     }
@@ -1645,20 +1648,31 @@ fn restore_all_in(
     state: &Path,
     restore: &dyn Fn(&Target) -> anyhow::Result<Restoration>,
 ) -> Vec<(String, anyhow::Result<Restoration>)> {
-    let dir = match std::fs::read_dir(state) {
-        Ok(dir) => dir,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => return vec![(state.display().to_string(), Err(e.into()))],
+    let keys = || -> std::io::Result<std::collections::BTreeSet<String>> {
+        Ok(std::fs::read_dir(state)?
+            .flatten()
+            .filter(|d| d.path().is_dir())
+            .map(|d| d.file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with('.'))
+            .collect())
     };
-    let mut keys: Vec<String> = dir
-        .flatten()
-        .filter(|d| d.path().is_dir())
-        .map(|d| d.file_name().to_string_lossy().into_owned())
-        .filter(|name| !name.starts_with('.'))
-        .collect();
-    keys.sort();
+    let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
-    for key in keys {
+    // Listed again after each game: an update under way records a moved game
+    // under its new folder's key.
+    loop {
+        let key = match keys() {
+            Ok(keys) => match keys.difference(&seen).next() {
+                Some(key) => key.clone(),
+                None => return out,
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
+            Err(e) => {
+                out.push((state.display().to_string(), Err(e.into())));
+                return out;
+            }
+        };
+        seen.insert(key.clone());
         let m = match settled_manifest(state, &key) {
             Ok(Some(m)) => m,
             Ok(None) => continue,
@@ -1696,7 +1710,6 @@ fn restore_all_in(
         let done = restore(&target).and_then(nothing_left);
         out.push((target.name, done));
     }
-    out
 }
 
 /// [`restore`], as one result: the files' outcomes, or an error that also
@@ -1725,17 +1738,24 @@ fn remove_in(
 /// back.
 fn nothing_left(done: Restoration) -> anyhow::Result<Restoration> {
     let behind_links = done.behind_links();
-    if !behind_links.is_empty() {
-        return Err(UserError::with(BEHIND_LINKS, [behind_links]).into());
-    }
-    if let Some(why) = done.settings_error {
-        return Err(UserError::with(
-            N_("the game's files were put back, but its own setting could not be (%s); Restore tries it again"),
+    let why = if !behind_links.is_empty() {
+        text::Text::with(BEHIND_LINKS, [behind_links])
+    } else if let Some(why) = done.settings_error {
+        text::Text::with(
+            N_(
+                "the game's files were put back, but its own setting could not be (%s); Restore tries it again",
+            ),
             [why],
         )
-        .into());
-    }
-    Ok(done)
+    } else {
+        return Ok(done);
+    };
+    let copies = done.files.iter().filter_map(|o| match o {
+        transaction::FileOutcome::EditedCopyKept(_, copy)
+        | transaction::FileOutcome::OriginalKept(_, copy) => Some(copy.as_path()),
+        _ => None,
+    });
+    Err(transaction::with_copies(why, copies).into())
 }
 
 /// Put back files that are missing (a game update, a file check by Steam),
@@ -2450,6 +2470,12 @@ mod tests {
             ..game.clone()
         };
         assert_eq!(record_key(&s.state, &by_the_other), game.key());
+        // Or another program of the same folder.
+        let by_a_selector = Target {
+            process: "Launcher.exe".into(),
+            ..game.clone()
+        };
+        assert_eq!(record_key(&s.state, &by_a_selector), game.key());
         // A game of that name with no file of this one's is another game.
         assert_eq!(
             status_running_in(&s.state, &identity("Game.exe"), &nowhere),
@@ -2558,10 +2584,26 @@ mod tests {
             ..Restoration::default()
         };
         let behind = transaction::FileOutcome::Unreachable("bin/dxgi.dll".into());
-        let err = nothing_left(done(vec![behind])).unwrap_err();
+        let copied = transaction::FileOutcome::EditedCopyKept("a.ini".into(), "/kept/a.ini".into());
+        let err = nothing_left(done(vec![behind, copied])).unwrap_err();
         assert!(err.to_string().contains("bin/dxgi.dll"), "{err}");
+        assert!(err.to_string().contains("/kept/a.ini"), "{err}");
         let kept = transaction::FileOutcome::KeptChanged("dxgi.dll".into());
         assert!(nothing_left(done(vec![kept])).is_ok());
+    }
+
+    #[test]
+    fn a_record_written_meanwhile_is_restored_too() {
+        let s = installed_game();
+        let other = other_game(&s, "heroic/Game");
+        let results = restore_all_in(&s.state, &|t| {
+            if *t == s.game {
+                s.install(&other).unwrap();
+            }
+            restore_in(&s.state, &closed, t)
+        });
+        assert_eq!(results.len(), 2);
+        assert!(!other.install_root.join("dxgi.dll").exists());
     }
 
     #[test]
