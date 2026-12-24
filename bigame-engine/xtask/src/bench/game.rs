@@ -318,11 +318,14 @@ impl Game {
             copy_newer(Path::new(&captures), "csv", since, directory)?;
         }
         match frame_times(directory)? {
-            Some(file) => {
-                let average = native::read_crystal(&file)?.reported_avg_fps;
-                let average = average.map_or_else(|| "?".to_owned(), |fps| format!("{fps:.1}"));
-                log(format_args!("{label}: Average FPS: {average}"));
-            }
+            Some(file) => match native::read_crystal(&file) {
+                Ok(run) => {
+                    let average = run.reported_avg_fps;
+                    let average = average.map_or_else(|| "?".to_owned(), |fps| format!("{fps:.1}"));
+                    log(format_args!("{label}: Average FPS: {average}"));
+                }
+                Err(e) => log(format_args!("{label}: NO RESULT: {e:#}")),
+            },
             None => log(format_args!("{label}: the game wrote no result files")),
         }
         Ok(())
