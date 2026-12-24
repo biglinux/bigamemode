@@ -128,15 +128,28 @@ pub fn launch_options(
 /// the game says so ([`Applied::SteamRunning`]), to be tried again.
 #[must_use]
 pub fn sync_turned_off() -> Vec<(String, Result<Applied>)> {
-    let Ok(records) = read_record::<std::collections::BTreeMap<String, SteamRecord>>(&added_path())
-    else {
+    let Ok(records) = read_record::<SteamRecords>(&added_path()) else {
         return Vec::new();
     };
     records
-        .keys()
+        .into_iter()
+        .filter(|(_, record)| holds_a_word(record))
+        .map(|(process, _)| process)
         .filter(|p| crate::game_settings::load(p).map_or(true, |s| s.mangohud == Mode::Off))
-        .map(|p| (p.clone(), apply(p, Mode::Off)))
+        .map(|p| {
+            let applied = apply(&p, Mode::Off);
+            (p, applied)
+        })
         .collect()
+}
+
+/// Whether `record` has something to take out: a game whose options already
+/// showed `MangoHud` got nothing added.
+fn holds_a_word(record: &SteamRecord) -> bool {
+    match record {
+        SteamRecord::Accounts(by) => by.values().any(|apps| !apps.is_empty()),
+        SteamRecord::Game(word) => !word.is_empty(),
+    }
 }
 
 /// The Steam apps whose launch options hold a word recorded as added for
@@ -373,7 +386,13 @@ fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
     turn.make(LauncherChange {
         own: vec![
             OwnFile::changed(added_path(), |records: &mut SteamRecords| {
-                records.insert(process.to_owned(), SteamRecord::Accounts(added));
+                // While the choice is on, no record would mean an older
+                // version wrote the options (`added_in`).
+                if mode == Mode::Off {
+                    records.remove(process);
+                } else {
+                    records.insert(process.to_owned(), SteamRecord::Accounts(added));
+                }
             })?,
             OwnFile::changed(
                 crate::game_settings::path(process)?,
@@ -444,17 +463,13 @@ pub(crate) fn write_keeping_backup_in(
     text: &str,
     dir: &std::path::Path,
 ) -> Result<()> {
-    use anyhow::Context;
     if file.exists() {
         std::fs::create_dir_all(dir)?;
         let name = file
             .to_string_lossy()
             .trim_start_matches('/')
             .replace('/', "__");
-        let bak = dir.join(name);
-        if !bak.exists() {
-            std::fs::copy(file, &bak).with_context(|| format!("back up {}", file.display()))?;
-        }
+        crate::whole_file::back_up(file, &dir.join(name))?;
     } else if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
