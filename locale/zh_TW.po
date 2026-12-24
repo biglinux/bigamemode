@@ -194,6 +194,10 @@ msgstr "%s 無需管理員密碼即可更改，而 falcond 會以 root 身份套
 msgid "%s cannot be changed now: this machine or its service does not answer"
 msgstr "現在無法更改 %s：此電腦或相應的服務沒有回應"
 
+#: bigame-engine/bigame-core/src/graphics/transaction.rs
+msgid "%s cannot be read or is not a file, so it cannot be replaced; nothing was changed"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/profile_offer.rs:177
 msgid "%s closed"
 msgstr "%s 已關閉"
@@ -665,7 +669,7 @@ msgid "A game update or another program changed these files since they were inst
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the game's earlier file goes back, which can be too old after a game update."
+msgid "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the files Big Game Mode replaced go back, which can be too old after a game update."
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs:203
@@ -9446,6 +9450,10 @@ msgstr "執行檔是 32 位的，而 Direct3D 12 遊戲是 64 位的：在觀察
 msgid "the executable links %s"
 msgstr "執行檔連結了 %s"
 
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "the file that was there before was kept in %s"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/plan.rs
 msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
 msgstr ""
@@ -9539,10 +9547,6 @@ msgstr "遊戲的 Wine 前綴仍在使用中；請完全關閉遊戲後重試"
 #: bigame-engine/bigame-core/src/graphics/rules.rs:71
 msgid "the game's XeSS"
 msgstr "遊戲的 XeSS"
-
-#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
-msgid "the game's earlier file was kept in %s"
-msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/mod.rs:873
 msgid "the game's executable was not found"
