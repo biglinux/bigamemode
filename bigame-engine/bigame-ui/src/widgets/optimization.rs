@@ -441,6 +441,7 @@ impl Picker {
         // room.
         cap_subtitle(row.upcast_ref(), 34);
         keep_value_width(&row);
+        whole_choices(&row);
         let ids: Vec<String> = items.iter().map(|(id, _)| id.clone()).collect();
         let me = Self {
             row,
@@ -540,6 +541,55 @@ pub fn keep_value_width(row: &adw::ComboRow) {
     };
     fit(row);
     row.connect_selected_notify(fit);
+}
+
+/// Show every choice of `row` whole in its list, where libadwaita cuts one
+/// at 20 characters.
+pub fn whole_choices(row: &adw::ComboRow) {
+    let factory = gtk4::SignalListItemFactory::new();
+    let row_ref = row.downgrade();
+    factory.connect_setup(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
+            return;
+        };
+        let label = gtk4::Label::builder()
+            .wrap(true)
+            .wrap_mode(gtk4::pango::WrapMode::WordChar)
+            .max_width_chars(48)
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        let check = gtk4::Image::from_icon_name("object-select-symbolic");
+        let (row, listed) = (row_ref.clone(), item.downgrade());
+        // A choice closes the list: which one is in use is read as it opens.
+        check.connect_map(move |check| {
+            let chosen = row
+                .upgrade()
+                .zip(listed.upgrade())
+                .is_some_and(|(row, item)| row.selected() == item.position());
+            check.set_opacity(if chosen { 1.0 } else { 0.0 });
+        });
+        let cell = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        cell.append(&label);
+        cell.append(&check);
+        item.set_child(Some(&cell));
+    });
+    factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
+            return;
+        };
+        let text = item
+            .item()
+            .and_downcast::<gtk4::StringObject>()
+            .map(|choice| choice.string())
+            .unwrap_or_default();
+        item.set_accessible_label(&text);
+        let label = item.child().and_then(|cell| cell.first_child());
+        if let Some(label) = label.and_downcast::<gtk4::Label>() {
+            label.set_label(&text);
+        }
+    });
+    row.set_list_factory(Some(&factory));
 }
 
 /// `scx_lavd`, or the kernel's own for `none`.

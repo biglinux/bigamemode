@@ -1188,10 +1188,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
         &[
             ("own".to_owned(), own_label),
             ("cas".to_owned(), i18n("CAS sharpening")),
-            (
-                "nara".to_owned(),
-                i18n("Nara Linux (ReShade, three full-screen effects: costs frames)"),
-            ),
+            ("nara".to_owned(), i18n("Nara Linux (ReShade)")),
         ],
         match vkb::current_style() {
             StyleState::Style(Style::Cas) => "cas",
@@ -1199,7 +1196,6 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
             _ => "own",
         },
     );
-    look.row.set_subtitle_lines(3);
     look.row.add_suffix(&launch::vkbasalt_looks_button());
     group.add(&look.row);
 
@@ -1500,7 +1496,6 @@ fn build_monitoring(m: &Machine) -> adw::PreferencesGroup {
             _ => "own",
         },
     );
-    style.row.set_subtitle_lines(3);
     style.row.add_suffix(&launch::mangohud_style_button());
     group.add(&style.row);
     let row = style.row.clone();

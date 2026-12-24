@@ -9,6 +9,7 @@ use libadwaita as adw;
 
 use crate::i18n::{N_, error_text, i18n, ni18n, tr};
 use crate::settings;
+use crate::widgets::optimization::whole_choices;
 use crate::widgets::{info, layout};
 
 fn switch(title: &str, subtitle: &str, active: bool, about: &str) -> adw::SwitchRow {
@@ -278,12 +279,11 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let combo = adw::ComboRow::builder()
         .title(i18n("Ping Target"))
-        .subtitle(i18n(
-            "The resolvers the DNS comparison in Optimization measures",
-        ))
+        .use_subtitle(true)
         .model(&gtk4::StringList::new(&labels))
         .selected(selected)
         .build();
+    whole_choices(&combo);
     combo.add_suffix(&info::button(
         &i18n("Ping Target"),
         &i18n(
