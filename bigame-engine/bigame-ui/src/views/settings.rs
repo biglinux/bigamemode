@@ -27,6 +27,7 @@ fn toggles(choices: &[(&str, String)], active: &str) -> adw::ToggleGroup {
     let group = adw::ToggleGroup::builder()
         .valign(gtk4::Align::Center)
         .homogeneous(true)
+        .can_shrink(false)
         .build();
     for (name, label) in choices {
         group.add(adw::Toggle::builder().name(*name).label(label).build());
