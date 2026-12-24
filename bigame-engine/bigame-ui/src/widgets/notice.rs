@@ -238,7 +238,7 @@ pub fn ask_conflict(
     let requested = feature_name(conflict.requested);
     let active = feature_name(conflict.active);
     let effect = if conflict.requested.generates_frames() {
-        i18n("The result is artefacts, added latency and unpredictable behaviour.")
+        i18n("The result is artifacts, added latency and unpredictable behavior.")
     } else {
         i18n("The image would be scaled twice, which blurs it and costs time for nothing.")
     };

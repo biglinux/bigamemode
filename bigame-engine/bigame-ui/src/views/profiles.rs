@@ -1044,7 +1044,7 @@ fn editor(
     ));
     name_row.add_suffix(&crate::widgets::info::button(
         &i18n("Process Name"),
-        &i18n("falcond recognises the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."),
+        &i18n("falcond recognizes the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."),
     ));
     if is_new {
         let identity = adw::PreferencesGroup::new();

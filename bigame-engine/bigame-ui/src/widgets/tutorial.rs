@@ -171,7 +171,7 @@ fn content(tab: &str, advanced: bool) -> Help {
                 "Where Turbo is switched on, and where you see at a glance what games are getting.",
             ),
             steps: vec![
-                i18n("Choose what games should favour: one of the three presets under the power button, in the same card."),
+                i18n("Choose what games should favor: one of the three presets under the power button, in the same card."),
                 i18n(
                     "Press the power button. The disc fills as each part of Turbo is really applied, and the caption under it says which.",
                 ),
@@ -205,7 +205,7 @@ fn content(tab: &str, advanced: bool) -> Help {
                     "input-gaming-symbolic",
                     i18n("Now"),
                     i18n(
-                        "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one coloured flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, grey is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records.",
+                        "While a game runs: its cover, its launcher, how long it has run, what ProtonDB and the anti-cheat list say of it, and one colored flag per feature (profile, scheduler, power, Gamescope, upscaling, frame generation, MangoHud, vkBasalt, frame cap). Green is in force, yellow is configured but not seen in the game, gray is off or unavailable. Create profile appears when the game has none; View the Turbo report opens it in Records.",
                     ),
                 ),
             ])
@@ -279,7 +279,7 @@ fn content(tab: &str, advanced: bool) -> Help {
                 ),
             ],
             tip: i18n(
-                "falcond recognises a game by the name of its process, as the system monitor shows it, not by its title. When a game without a profile starts with Turbo on, Big Game Mode can offer to create one.",
+                "falcond recognizes a game by the name of its process, as the system monitor shows it, not by its title. When a game without a profile starts with Turbo on, Big Game Mode can offer to create one.",
             ),
         },
         "tuning" => Help {

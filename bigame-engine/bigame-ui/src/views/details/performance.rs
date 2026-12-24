@@ -315,7 +315,7 @@ impl Performance {
         self.scheduler
             .set_state(sched_state, chip.as_deref(), &line);
         let mut body = Body::new().note(&i18n(
-            "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favour the interactive task — the game — over background work.",
+            "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favor the interactive task — the game — over background work.",
         ));
         body = body.fact_opt(
             &i18n("Asked for"),

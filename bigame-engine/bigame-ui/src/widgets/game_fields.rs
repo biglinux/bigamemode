@@ -1084,7 +1084,7 @@ impl ImageQualityFields {
                             .as_deref(),
                     ));
                     if let Some(row) = &vkbasalt_row {
-                        let mut what = i18n("Visual filters (sharpening, colour) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off.");
+                        let mut what = i18n("Visual filters (sharpening, color) for Vulkan and Proton games. A look, not a speed-up: it costs a little GPU time. In the game, the Home key turns it on and off.");
                         if heroic {
                             what.push('\n');
                             what.push_str(&i18n(
@@ -1336,7 +1336,7 @@ impl FrameGenFields {
                     note.set(
                         Kind::Conflict,
                         &i18n("OptiScaler and lsfg-vk both generate frames in this game"),
-                        &i18n("Two frame generators at once cause artefacts, added latency and unpredictable behaviour. Keep one."),
+                        &i18n("Two frame generators at once cause artifacts, added latency and unpredictable behavior. Keep one."),
                     );
                     {
                         let (on, asking) = (on.clone(), Rc::clone(&asking));

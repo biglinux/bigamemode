@@ -70,7 +70,7 @@ fn appearance_group() -> adw::PreferencesGroup {
     group.add(&design_row);
 
     let scheme_row = adw::ActionRow::builder()
-        .title(i18n("Colour scheme"))
+        .title(i18n("Color scheme"))
         .subtitle(i18n("System follows the desktop's light or dark setting"))
         .build();
     let scheme_toggles = toggles(
@@ -903,7 +903,7 @@ pub fn build() -> gtk4::Widget {
         &i18n("More pages and settings for people who know their hardware"),
         current.advanced_mode,
         &i18n(
-            "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favour and your games, which is all most people need.",
+            "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favor and your games, which is all most people need.",
         ),
     );
     on_switch(&advanced_row, |on| {
