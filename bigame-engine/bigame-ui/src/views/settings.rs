@@ -278,6 +278,7 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
         .title(i18n("Address to ping"))
         .text(if selected == other { current } else { "" })
         .visible(selected == other)
+        .show_apply_button(true)
         .build();
 
     {
@@ -286,19 +287,32 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
             let chosen = row.selected();
             let is_other = chosen == other;
             entry.set_visible(is_other);
-            let target = if is_other {
-                entry.text().trim().to_owned()
-            } else {
-                usize::try_from(chosen)
-                    .ok()
-                    .and_then(|i| choices.get(i))
-                    .map(|(a, _)| a.clone())
-                    .unwrap_or_default()
-            };
-            save_ping_target(target);
+            if is_other {
+                // The one in use, until another is typed.
+                entry.set_text(&settings::load().ping_target);
+                let entry = entry.clone();
+                // Once the list the choice was made in has given focus back.
+                glib::idle_add_local_once(move || {
+                    entry.grab_focus();
+                });
+            } else if let Some((address, _)) =
+                usize::try_from(chosen).ok().and_then(|i| choices.get(i))
+            {
+                save_ping_target(row, address);
+            }
         });
     }
-    entry.connect_changed(|row| save_ping_target(row.text().trim().to_owned()));
+    entry.connect_changed(|row| row.remove_css_class("error"));
+    entry.connect_apply(|row| {
+        let target = row.text();
+        let target = target.trim();
+        if is_host(target) {
+            save_ping_target(row, target);
+        } else {
+            row.add_css_class("error");
+            crate::widgets::toast::show(row, &i18n("Not an IP address or a host name"));
+        }
+    });
     [combo.upcast(), entry.upcast()]
 }
 
@@ -566,16 +580,34 @@ fn restore_all_graphics_row() -> adw::ActionRow {
     row
 }
 
-/// Keep `target` as the ping target, unless it is empty or would be read as
-/// an option by ping.
-fn save_ping_target(target: String) {
-    if target.is_empty() || target.starts_with('-') {
-        return;
-    }
+/// Whether `text` is an IP address or can be a host's name. One whose last
+/// part is a number is an address cut short, which ping would complete.
+fn is_host(text: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+    };
+    let name = text.strip_suffix('.').unwrap_or(text);
+    text.parse::<std::net::IpAddr>().is_ok()
+        || name.split('.').all(part)
+            && !name
+                .rsplit('.')
+                .next()
+                .is_some_and(|last| last.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Keep `target` as the ping target, or say by `row` why it is not kept.
+fn save_ping_target(row: &impl IsA<gtk4::Widget>, target: &str) {
     let mut s = settings::load();
-    if s.ping_target != target {
-        s.ping_target = target;
-        settings::save(&s);
+    target.clone_into(&mut s.ping_target);
+    if let Err(e) = settings::try_save(&s) {
+        crate::widgets::toast::show(
+            row,
+            &crate::i18n::labelled(&i18n("Could not change it"), &e.to_string()),
+        );
     }
 }
 
@@ -784,4 +816,36 @@ pub fn build() -> gtk4::Widget {
     });
 
     page.widget().clone().upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whole_addresses_and_names_are_pinged() {
+        for host in [
+            "8.8.8.8",
+            "2606:4700:4700::1111",
+            "router",
+            "ping.example.org",
+            "example.org.",
+            "my_nas-2.lan",
+        ] {
+            assert!(is_host(host), "{host}");
+        }
+        for text in [
+            "",
+            "8",
+            "8.8.8",
+            "8.8.8.8.8",
+            "bad host name",
+            "-c1",
+            "a..b",
+            ".",
+            "https://example.org",
+        ] {
+            assert!(!is_host(text), "{text}");
+        }
+    }
 }
