@@ -340,8 +340,8 @@ impl Turn {
     /// one to the same launcher.
     ///
     /// # Errors
-    /// Returns an error when an unfinished change cannot be read or taken
-    /// back; it is then still noted.
+    /// Returns an error when an unfinished change cannot be taken back; it is
+    /// then still noted.
     pub(crate) fn begin(launcher: For) -> Result<Begun> {
         let alone = alone();
         let note = note(launcher);
@@ -400,11 +400,17 @@ fn forget(note: &Path) -> Result<()> {
 /// Take back the change in `note`, if there is one. Returns the launcher
 /// that has to be closed for it.
 fn take_back_noted(note: &Path, launchers: &Launchers) -> Result<Option<Launcher>> {
-    let Some(text) = read(note)? else {
+    if let Err(e) = std::fs::File::open(note)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e).with_context(|| format!("read {}", note.display()));
+    }
+    // A damaged note cannot be taken back, and must not stop every later
+    // change: a copy of it is kept.
+    let parse = |text: &str| toml::from_str::<LauncherChange>(text);
+    let Some(change) = crate::whole_file::read(note, parse) else {
         return Ok(None);
     };
-    let change: LauncherChange =
-        toml::from_str(&text).with_context(|| format!("parse {}", note.display()))?;
     let open = change.take_back(launchers)?;
     if open.is_none() {
         forget(note)?;
@@ -587,6 +593,19 @@ mod tests {
             });
             games.assert_untouched();
         }
+    }
+
+    #[test]
+    fn a_damaged_note_blocks_nothing() {
+        let games = Games::new();
+        let change = games.change();
+        games.with(|note, launchers| {
+            std::fs::write(note, "steam = [").unwrap();
+            assert_eq!(take_back_noted(note, launchers).unwrap(), None);
+            let kept = std::fs::read_to_string(format!("{}.unusable", note.display()));
+            assert_eq!(kept.unwrap(), "steam = [");
+            make(note, change, launchers).unwrap();
+        });
     }
 
     #[test]
