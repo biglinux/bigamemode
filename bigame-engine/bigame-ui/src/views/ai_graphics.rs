@@ -2364,16 +2364,26 @@ pub(crate) fn restoration_text(
             i18n("Restored; files another program changed since were left alone")
         )
     };
-    // The user's OptiScaler settings went with its ini: where the copy is.
+    // The user's OptiScaler settings went with its ini, and an original can
+    // have no folder to go back to: where the copy is.
     for o in &done.files {
-        if let FileOutcome::EditedCopyKept(_, copy) = o {
-            let _ = write!(
-                text,
-                " · {}",
-                i18n("your edited settings were kept in %s")
-                    .replace("%s", &copy.display().to_string())
-            );
-        }
+        let (said, copy) = match o {
+            FileOutcome::EditedCopyKept(_, copy) => {
+                (i18n("your edited settings were kept in %s"), copy)
+            }
+            FileOutcome::OriginalKept(_, copy) => (
+                i18n(
+                    "an original could not go back, as its folder is not in the game any more; it was kept in %s",
+                ),
+                copy,
+            ),
+            _ => continue,
+        };
+        let _ = write!(
+            text,
+            " · {}",
+            said.replace("%s", &copy.display().to_string())
+        );
     }
     if let Some(why) = &done.settings_error {
         let _ = write!(

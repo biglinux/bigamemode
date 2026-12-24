@@ -24,6 +24,13 @@ thread_local! {
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
     /// The pass running, by its stop flag.
     static RUNNING: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+    /// Whether what was downloaded is removed once the pass running ends.
+    static CLEAR_AFTER: Cell<bool> = const { Cell::new(false) };
+    /// How many removals of what was downloaded are running.
+    static CLEARING: Cell<u32> = const { Cell::new(0) };
+    /// The games of an update asked for while a stopped pass or a removal
+    /// was ending; it runs after them.
+    static NEXT: RefCell<Option<Vec<GameRef>>> = const { RefCell::new(None) };
     static WATCHING: Cell<bool> = const { Cell::new(false) };
     /// The library's games, as the library page last asked about them.
     static LIBRARY: RefCell<Vec<GameRef>> = const { RefCell::new(Vec::new()) };
@@ -112,7 +119,12 @@ pub fn request(games: Vec<GameRef>, now: bool) -> bool {
     if games.is_empty() || crate::game_watch::current().is_some() {
         return false;
     }
-    if RUNNING.with(|r| r.borrow().is_some()) {
+    let clearing = CLEARING.with(Cell::get) > 0;
+    let ending = RUNNING.with(|r| r.borrow().as_ref().map(|s| s.load(Ordering::Relaxed)));
+    if clearing || ending.is_some() {
+        if now && (clearing || ending == Some(true)) {
+            NEXT.with(|n| *n.borrow_mut() = Some(games));
+        }
         return true;
     }
     let stop = Arc::new(AtomicBool::new(false));
@@ -123,16 +135,28 @@ pub fn request(games: Vec<GameRef>, now: bool) -> bool {
             gio::spawn_blocking(move || bigame_core::game_info::refresh(&games, wants, &flag))
                 .await;
         RUNNING.with(|r| r.borrow_mut().take());
-        let Ok((snap, done)) = pass else {
-            return;
-        };
-        for c in &done.changes {
-            tracing::info!(target: "game_info", game = %c.title, before = ?c.before, after = ?c.after, "a game's anti-cheat status changed in the list");
+        if CLEAR_AFTER.with(|c| c.replace(false)) {
+            remove_downloaded().await;
+        } else if let Ok((snap, done)) = pass {
+            for c in &done.changes {
+                tracing::info!(target: "game_info", game = %c.title, before = ?c.before, after = ?c.after, "a game's anti-cheat status changed in the list");
+            }
+            // A pass stopped for a game still keeps what it learnt.
+            publish(snap, &done.changes);
         }
-        // A pass stopped for a game still keeps what it learnt.
-        publish(snap, &done.changes);
+        request_next();
     });
     true
+}
+
+/// Run the update that waited, once nothing is ending.
+fn request_next() {
+    if CLEARING.with(Cell::get) == 0
+        && RUNNING.with(|r| r.borrow().is_none())
+        && let Some(games) = NEXT.with(|n| n.borrow_mut().take())
+    {
+        request(games, true);
+    }
 }
 
 /// Stop the pass running, between two requests.
@@ -145,22 +169,34 @@ pub fn stop() {
 }
 
 /// Forget everything downloaded, and show what is left (nothing but what
-/// this machine says).
+/// this machine says). A pass running saves what it holds as it ends, so it
+/// is stopped and what it kept goes too.
 pub fn clear() {
-    stop();
-    glib::spawn_future_local(async move {
-        let cleared = gio::spawn_blocking(|| {
-            let r = bigame_core::game_info::clear();
-            (r, Snapshot::load())
-        })
-        .await;
-        if let Ok((r, snap)) = cleared {
-            if let Err(e) = r {
-                tracing::warn!(target: "game_info", error = %format!("{e:#}"), "the game information could not be cleared");
-            }
-            publish(snap, &[]);
-        }
+    NEXT.with(|n| n.borrow_mut().take());
+    if RUNNING.with(|r| r.borrow().is_some()) {
+        CLEAR_AFTER.with(|c| c.set(true));
+        stop();
+    }
+    glib::spawn_future_local(async {
+        remove_downloaded().await;
+        request_next();
     });
+}
+
+async fn remove_downloaded() {
+    CLEARING.with(|c| c.set(c.get() + 1));
+    let cleared = gio::spawn_blocking(|| {
+        let r = bigame_core::game_info::clear();
+        (r, Snapshot::load())
+    })
+    .await;
+    CLEARING.with(|c| c.set(c.get() - 1));
+    if let Ok((r, snap)) = cleared {
+        if let Err(e) = r {
+            tracing::warn!(target: "game_info", error = %format!("{e:#}"), "the game information could not be cleared");
+        }
+        publish(snap, &[]);
+    }
 }
 
 /// A game that starts stops a pass.

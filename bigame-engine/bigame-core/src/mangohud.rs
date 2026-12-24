@@ -40,6 +40,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{Begun, For, LauncherChange, OwnFile, Turn};
 use crate::text::N_;
 
 /// A game's `MangoHud` setting.
@@ -155,6 +157,8 @@ enum SteamRecord {
     /// One word for every account, as versions before 2.3.2 recorded it.
     Game(String),
 }
+
+type SteamRecords = std::collections::BTreeMap<String, SteamRecord>;
 
 /// The word added for `process` in `account`'s options for `app`. With no
 /// record (an older version wrote the options), the word for the mode it
@@ -311,14 +315,19 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
             [command]
         ));
     }
-    let mut settings = crate::game_settings::load(process)?;
-    let record = added_path();
-    let mut records: std::collections::BTreeMap<String, SteamRecord> = read_record(&record)?;
-    // The launch options first, the saved choice after: if Steam's file cannot
-    // be written, the choice stays as it was instead of claiming a mode the
-    // game will not get.
+    if apps.is_empty() {
+        let mut settings = crate::game_settings::load(process)?;
+        settings.mangohud = mode;
+        crate::game_settings::save(process, &settings)?;
+        return Ok(Applied::LaunchPlan);
+    }
+    let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
+        return Ok(Applied::SteamRunning);
+    };
+    let settings = crate::game_settings::load(process)?;
+    let records: SteamRecords = read_record(&added_path())?;
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
-    let (changes, added, last) = steam_plan(
+    let (steam, added, last) = steam_plan(
         &accounts,
         &apps,
         &|config, app| crate::steam::launch_options(config, app),
@@ -326,16 +335,19 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
         settings.mangohud,
         mode,
     );
-    crate::steam::set_all(&changes)?;
-    if !apps.is_empty() {
-        records.insert(process.to_owned(), SteamRecord::Accounts(added));
-        write_record(&record, &records)?;
-    }
-    settings.mangohud = mode;
-    crate::game_settings::save(process, &settings)?;
-    if apps.is_empty() {
-        return Ok(Applied::LaunchPlan);
-    }
+    turn.make(LauncherChange {
+        own: vec![
+            OwnFile::changed(added_path(), |records: &mut SteamRecords| {
+                records.insert(process.to_owned(), SteamRecord::Accounts(added));
+            })?,
+            OwnFile::changed(
+                crate::game_settings::path(process)?,
+                |settings: &mut GameSettings| settings.mangohud = mode,
+            )?,
+        ],
+        steam,
+        ..LauncherChange::default()
+    })?;
     Ok(Applied::SteamLaunchOptions(last))
 }
 
@@ -935,18 +947,34 @@ pub(crate) fn keep_aside(path: &std::path::Path, backup: &std::path::Path) -> Re
     .with_context(|| format!("keep {}", path.display()))
 }
 
-/// Put the file kept in `backup` back at `path`; whether one was kept. A
-/// symlink at `path` stays: the file it points to is the one put back.
+/// Put what is kept in `backup` back at `path`; whether anything was. A kept
+/// symlink comes back as one. Of a kept file, a symlink at `path` stays: the
+/// file it points to is the one put back.
 ///
 /// # Errors
-/// Returns an error when the kept file cannot be moved back.
+/// Returns an error when the kept file cannot be put back; it is then still
+/// in `backup`.
 pub(crate) fn put_back(backup: &std::path::Path, path: &std::path::Path) -> Result<bool> {
     use anyhow::Context;
-    if std::fs::symlink_metadata(backup).is_err() {
+    let Ok(kept) = std::fs::symlink_metadata(backup) else {
         return Ok(false);
+    };
+    if kept.file_type().is_symlink() {
+        let target = std::fs::read_link(backup)
+            .with_context(|| format!("read link {}", backup.display()))?;
+        // Made beside `path` and moved over it: `backup` may be on another
+        // file system.
+        let link = path.with_extension(format!("bigame-{}.link", std::process::id()));
+        std::os::unix::fs::symlink(target, &link)
+            .and_then(|()| std::fs::rename(&link, path))
+            .with_context(|| format!("put back {}", path.display()))?;
+        std::fs::remove_file(backup).with_context(|| format!("remove {}", backup.display()))?;
+        return Ok(true);
     }
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    std::fs::rename(backup, &path).with_context(|| format!("put back {}", path.display()))?;
+    // Not a rename: the two may be on different file systems.
+    let kept = std::fs::read(backup).with_context(|| format!("read {}", backup.display()))?;
+    replace_file(path, &kept)?;
+    std::fs::remove_file(backup).with_context(|| format!("remove {}", backup.display()))?;
     Ok(true)
 }
 
@@ -1526,5 +1554,34 @@ mod tests {
         let meta = "[Application]\nname=com.heroicgameslauncher.hgl\nruntime=org.freedesktop.Platform/x86_64/25.08\nsdk=org.freedesktop.Sdk/x86_64/25.08\n";
         assert_eq!(flatpak_runtime_branch(meta).as_deref(), Some("25.08"));
         assert_eq!(flatpak_runtime_branch("[Application]\n"), None);
+    }
+
+    #[test]
+    fn a_kept_symlink_comes_back_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let [link, real, backup] = ["link", "real", "backup"].map(|n| dir.path().join(n));
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        keep_aside(&link, &backup).unwrap();
+        replace_file(&link, b"the program's").unwrap();
+        // What it points to is there again by then.
+        std::fs::write(&real, "mine").unwrap();
+        assert!(put_back(&backup, &link).unwrap());
+        assert_eq!(std::fs::read_link(&link).unwrap(), real);
+        assert_eq!(std::fs::read(&real).unwrap(), b"mine");
+        assert!(std::fs::symlink_metadata(&backup).is_err());
+    }
+
+    #[test]
+    fn a_kept_file_is_put_back_where_its_symlink_points() {
+        let dir = tempfile::tempdir().unwrap();
+        let [link, real, backup] = ["link", "real", "backup"].map(|n| dir.path().join(n));
+        std::fs::write(&real, "mine").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        keep_aside(&link, &backup).unwrap();
+        replace_file(&link, b"the program's").unwrap();
+        assert!(put_back(&backup, &link).unwrap());
+        assert_eq!(std::fs::read(&real).unwrap(), b"mine");
+        assert!(std::fs::read_link(&link).is_ok());
+        assert!(!backup.exists());
     }
 }

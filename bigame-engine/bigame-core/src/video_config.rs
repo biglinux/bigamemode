@@ -293,12 +293,7 @@ fn keep_vkbasalt_out() -> Result<()> {
 }
 
 /// What [`sync_session_env`] brings the running session to: `cfg`'s
-/// variables with the Turbo preset in force laid over them.
-#[must_use]
-pub fn session_env(cfg: &VideoConfig) -> HashMap<String, String> {
-    session_env_with(cfg, &crate::turbo_preset::layer())
-}
-
+/// variables with a Turbo preset's `layer` over them.
 fn session_env_with(
     cfg: &VideoConfig,
     layer: &crate::turbo_preset::Layer,

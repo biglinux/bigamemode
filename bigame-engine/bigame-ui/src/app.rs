@@ -196,6 +196,9 @@ pub fn run() -> adw::glib::ExitCode {
             Err(e) => tracing::warn!(target: "fg", error = %format!("{e:#}"), "could not convert the lsfg-vk configuration"),
         });
 
+        // A launch option half written when the program last ended.
+        std::thread::spawn(bigame_core::launcher_change::take_back_unfinished);
+
         // Profiles saved for a falcond build that read another directory.
         std::thread::spawn(|| {
             if let Err(e) = bigame_core::profiles::settle_unread() {

@@ -375,6 +375,7 @@ mod tests {
             render_gpu: Some(0),
             installed: None,
             scan_truncated: false,
+            scan_unreadable: None,
             listed: None,
             proton: None,
             components: vec![],

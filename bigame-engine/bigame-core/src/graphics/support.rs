@@ -189,7 +189,7 @@ fn contents(target: &Target, a: &Analysis, masks: &Masks) -> Result<Vec<(String,
         serde_json::to_string_pretty(&a.status)?,
     ));
     let state = state_dir();
-    let key = target.key();
+    let key = super::record_key(&state, target);
     match Manifest::load(&state, &key) {
         Ok(Some(m)) => files.push(("manifest.json".into(), serde_json::to_string_pretty(&m)?)),
         Ok(None) => {}
@@ -259,7 +259,10 @@ pub fn write_report(target: &Target, a: &Analysis, dest_dir: &Path) -> Result<Pa
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let work = state_dir().join(target.key()).join(format!("report-{now}"));
+    let state = state_dir();
+    let work = state
+        .join(super::record_key(&state, target))
+        .join(format!("report-{now}"));
     std::fs::create_dir_all(&work)?;
     let result = (|| -> Result<PathBuf> {
         for (name, text) in contents(target, a, &Masks::here())? {

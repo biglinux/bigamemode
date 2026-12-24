@@ -275,17 +275,15 @@ impl Session {
     /// value it had.
     fn set_setting(&self, key: &str, value: &str) -> anyhow::Result<String> {
         let settings = std::fs::read_to_string(CONFIG)?;
-        let line = settings
+        let (_, before) = settings
             .lines()
-            .find(|line| line.split('=').next().is_some_and(|k| k.trim() == key))
+            .filter_map(|line| line.split_once('='))
+            .find(|(name, _)| name.trim() == key)
             .with_context(|| format!("{CONFIG} has no {key}"))?;
-        let before = line.split_once('=').map_or("", |(_, v)| v.trim());
+        let before = before.trim();
         let running = unit(FALCOND, "InvocationID")?;
         let is_running = unit(FALCOND, "ActiveState")? == "active";
-        self.call(
-            "ApplyFalcondConfig",
-            &settings.replace(line, &format!("{key} = {value}")),
-        )?;
+        self.call("ApplyFalcondConfig", &format!("{key} = {value}"))?;
         if is_running {
             self.settle("falcond was not restarted for its settings", |_| {
                 Ok(unit(FALCOND, "InvocationID")? != running)
@@ -323,19 +321,21 @@ impl Session {
     fn save_settings_in_game(&self) -> anyhow::Result<()> {
         let settings = std::fs::read_to_string(CONFIG).unwrap_or_default();
         let running = unit(FALCOND, "InvocationID")?;
-        self.call("ApplyFalcondConfig", &format!("{settings}\n"))?;
-        let changed = if settings.contains("poll_interval_ms = 9000") {
-            settings.replace("poll_interval_ms = 9000", "poll_interval_ms = 8000")
-        } else {
-            settings.clone() + "poll_interval_ms = 8000\n"
-        };
-        self.call("ApplyFalcondConfig", &changed)?;
+        let interval = bigame_core::config::parse(&settings).poll_interval_ms;
+        self.call(
+            "ApplyFalcondConfig",
+            &format!("poll_interval_ms = {interval}"),
+        )?;
+        self.call("ApplyFalcondConfig", &"poll_interval_ms = 8000")?;
         std::thread::sleep(Duration::from_secs(1));
         ensure!(
             unit(FALCOND, "InvocationID")? == running,
             "falcond was restarted under the game"
         );
-        self.call("ApplyFalcondConfig", &settings)?;
+        self.call(
+            "ApplyFalcondConfig",
+            &format!("poll_interval_ms = {interval}"),
+        )?;
         Ok(())
     }
 
