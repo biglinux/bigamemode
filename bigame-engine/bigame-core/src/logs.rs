@@ -346,6 +346,21 @@ fn scheduler_chatter(source: Source, message: &str) -> bool {
     }
 }
 
+/// Whether `text` holds one of `words` whole, and not counted as none ("0
+/// errors", "no warnings").
+fn says(text: &str, words: &[&str]) -> bool {
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
+    words.iter().any(|word| {
+        text.match_indices(word).any(|(at, _)| {
+            let before = &text[..at];
+            let none = before.strip_suffix(' ').is_some_and(|counted| {
+                matches!(counted.rsplit(|c| !in_word(c)).next(), Some("0" | "no"))
+            });
+            !none && !before.ends_with(in_word) && !text[at + word.len()..].starts_with(in_word)
+        })
+    })
+}
+
 /// The severity of a message, from the journal priority and its wording.
 #[must_use]
 pub fn classify(priority: Option<u8>, message: &str) -> Level {
@@ -360,31 +375,37 @@ pub fn classify(priority: Option<u8>, message: &str) -> Level {
         return Level::Error;
     }
     if priority.is_some_and(|p| p <= 3)
-        || has(&[
-            " error", "error(", "error:", "[error]", ":err:", " err:", "failed", "failure",
-            "panic", "critical", "fatal",
-        ])
-        || lower.starts_with("error")
+        || has(&[":err:", " err:"])
+        || says(
+            &lower,
+            &[
+                "error", "errors", "failed", "failure", "failures", "panic", "panicked",
+                "critical", "fatal",
+            ],
+        )
     {
         return Level::Error;
     }
-    if priority == Some(4)
-        || has(&[
-            "warning", " warn", "warn(", "warn:", "[warn", ":warn:", "alert", "denied",
-        ])
-    {
+    if priority == Some(4) || says(&lower, &["warning", "warnings", "warn", "alert", "denied"]) {
         return Level::Warning;
     }
-    if has(&[
-        "verified",
-        "restored",
-        "succeeded",
-        "success",
-        " ok",
-        "activating profile",
-        "game backend switched",
-        "applied and verified",
-    ]) {
+    let denied = says(&lower, &["not", "cannot", "never"]) || lower.contains("n't");
+    if !denied
+        && says(
+            &lower,
+            &[
+                "verified",
+                "restored",
+                "succeeded",
+                "success",
+                "successful",
+                "successfully",
+                "ok",
+                "activating profile",
+                "game backend switched",
+            ],
+        )
+    {
         return Level::Success;
     }
     if priority == Some(7) || has(&["debug"]) {
@@ -1689,6 +1710,23 @@ mod tests {
             Level::Error
         );
         assert_eq!(level(6, "    verbose: 0,"), Level::Debug);
+    }
+
+    #[test]
+    fn a_word_inside_another_or_denied_is_not_that_word() {
+        for (message, level) in [
+            ("scheduler verified", Level::Success),
+            ("scheduler not verified", Level::Info),
+            ("the change could not be verified", Level::Info),
+            ("loaded unverified profile", Level::Info),
+            ("unsuccessful login", Level::Info),
+            ("0 errors, 0 failed", Level::Info),
+            ("10 errors, 0 failed", Level::Error),
+            ("no warnings", Level::Info),
+            ("2 warnings", Level::Warning),
+        ] {
+            assert_eq!(classify(Some(6), message), level, "{message}");
+        }
     }
 
     #[test]
