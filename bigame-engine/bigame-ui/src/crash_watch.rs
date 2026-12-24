@@ -462,4 +462,46 @@ mod tests {
         assert_eq!(played(1524), "25 minutes");
         assert_eq!(played(3600 + 5 * 60 + 7), "1 h 5 min");
     }
+
+    #[test]
+    fn an_open_launcher_is_no_success() {
+        use bigame_core::game_crash::{Extra, LeftOut};
+        use bigame_core::heroic_launch::Applied as Heroic;
+        use bigame_core::launchers::Launcher;
+        use bigame_core::steam_gamescope::Applied as Steam;
+        let crash = Crash {
+            game: "Portal".into(),
+            process: "hl2.exe".into(),
+            at: 0,
+            played_secs: 60,
+            evidence: Text::plain("ended by a signal"),
+            reason: None,
+            report: None,
+            extras: vec![Extra::VkBasalt, Extra::Gamescope],
+        };
+        let left = |steam, heroic| LeftOut {
+            off: vec![Extra::VkBasalt],
+            steam,
+            heroic,
+        };
+        let heroic = |game_running| {
+            Some(Ok(Heroic::HeroicRunning {
+                launcher: Launcher::Heroic { flatpak: false },
+                game_running,
+            }))
+        };
+        let written = Some(Ok(Steam::Written("%command%".into())));
+        assert!(outcome(&crash, &left(written, None)).0);
+        assert!(outcome(&crash, &left(None, Some(Ok(Heroic::Written)))).0);
+        for waiting in [
+            left(Some(Ok(Steam::SteamRunning)), None),
+            left(None, heroic(true)),
+            left(None, heroic(false)),
+        ] {
+            let (ok, text) = outcome(&crash, &waiting);
+            assert!(!ok, "{waiting:?}");
+            // Nothing of what stays in the game is passed over.
+            assert!(text.contains("Gamescope"), "{text}");
+        }
+    }
 }
