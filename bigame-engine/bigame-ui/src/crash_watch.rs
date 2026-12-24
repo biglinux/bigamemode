@@ -42,8 +42,13 @@ pub enum Event<'a> {
     Crashed(&'a Crash, usize),
     /// The extras are being left out.
     Busy,
-    /// Leaving them out is done (`ok`), or failed, as `text` says.
-    LeftOut { ok: bool, text: &'a str },
+    /// Leaving the extras of `crash` out is done (`ok`), or failed.
+    LeftOut {
+        crash: &'a Crash,
+        ok: bool,
+        title: &'a str,
+        text: &'a str,
+    },
 }
 
 type Listener = Box<dyn Fn(&Event) -> glib::ControlFlow>;
@@ -332,26 +337,45 @@ pub fn leave_out(process: &str) {
         let (process, extras) = (crash.process.clone(), crash.removable());
         let done = gio::spawn_blocking(move || game_crash::leave_out(&process, &extras)).await;
         BUSY.with(|b| b.set(false));
-        let (ok, text) = match done {
-            Ok(Ok(left)) => outcome(&crash, &left),
+        let (ok, title, text) = match done {
+            Ok(Ok(left)) => {
+                let (ok, text) = outcome(&crash, &left);
+                let title = if ok {
+                    i18n("Left out of %s")
+                } else {
+                    i18n("Not everything was left out of %s")
+                };
+                (ok, title, text)
+            }
             Ok(Err(e)) => {
                 tracing::warn!(game = %crash.process, error = %format!("{e:#}"), "the extras could not be left out");
-                (false, error_text(&e))
+                (
+                    false,
+                    i18n("Could not leave them out of %s"),
+                    error_text(&e),
+                )
             }
-            Err(_) => (false, i18n("the worker thread stopped")),
+            Err(_) => (
+                false,
+                i18n("Could not leave them out of %s"),
+                i18n("the worker thread stopped"),
+            ),
         };
+        let title = title.replace("%s", &crash.game);
         if ok {
-            LAST.with(|l| l.borrow_mut().take());
+            // Another game may have crashed meanwhile.
+            LAST.with(|l| l.borrow_mut().take_if(|(last, _)| *last == crash));
         }
-        emit(&Event::LeftOut { ok, text: &text });
+        emit(&Event::LeftOut {
+            crash: &crash,
+            ok,
+            title: &title,
+            text: &text,
+        });
         if !window_shown()
             && let Some(app) = gio::Application::default()
         {
-            let n = gio::Notification::new(&if ok {
-                i18n("Left out of %s").replace("%s", &crash.game)
-            } else {
-                i18n("Not everything was left out of %s").replace("%s", &crash.game)
-            });
+            let n = gio::Notification::new(&title);
             n.set_body(Some(&text));
             app.send_notification(Some(NOTIFICATION_ID), &n);
         }

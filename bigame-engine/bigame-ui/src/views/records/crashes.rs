@@ -24,7 +24,7 @@ const SHOWN: usize = 10;
 pub fn group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     group.set_title(&i18n("Games that closed with an error"));
-    layout::icon(&group, "dialog-error-symbolic");
+    layout::icon(&group, "input-gaming-symbolic");
     group.set_description(Some(&i18n(
         "What showed each crash, what the game said, and what was in it besides the game itself. The same extras in every crash of a game are worth leaving out of it.",
     )));
@@ -117,12 +117,7 @@ fn row(crash: &Crash, report: bool) -> adw::ActionRow {
             .css_classes(["flat"])
             .build();
         open.connect_clicked(move |button| {
-            let window = button.root().and_downcast::<gtk4::Window>();
-            gtk4::FileLauncher::new(Some(&gio::File::for_path(&dir))).launch(
-                window.as_ref(),
-                gio::Cancellable::NONE,
-                |_| {},
-            );
+            crate::widgets::crash_notice::open_report(button, &dir);
         });
         row.add_suffix(&open);
     }
