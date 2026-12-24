@@ -75,6 +75,10 @@ pub enum FileOutcome {
     /// A config the user (or its tool) edited: the edited copy was kept at
     /// the second path before the file was removed or restored.
     EditedCopyKept(PathBuf, PathBuf),
+    /// The folder of a file that replaced one of the game's is not in the
+    /// game any more: the original has nowhere to go back to, and its copy
+    /// is kept at the second path.
+    OriginalKept(PathBuf, PathBuf),
 }
 
 /// What [`verify`] found for one file.
@@ -520,8 +524,9 @@ pub fn apply(
 /// entry: a file that is exactly what was placed is taken out and the
 /// original put back; a missing file gets its original back; a changed
 /// binary — or a link, or anything that is not a plain file — is left
-/// alone; a changed config is kept as a copy first. What is left alone
-/// keeps its original's backup, listed in [`kept`].
+/// alone; a changed config is kept as a copy first. What is left alone, or
+/// has no folder in the game to go back to, keeps its original's backup,
+/// listed in [`kept`].
 ///
 /// The game's own settings the manifest records are not undone here
 /// ([`super::ingame::restore`] is the caller's): while there are any, the
@@ -594,7 +599,16 @@ pub fn rollback(state_dir: &Path, m: &Manifest) -> Result<Vec<FileOutcome>> {
         let ours = current.as_deref() == Some(e.sha256.as_str());
         let still_original =
             original.is_some_and(|b| current.as_deref() == Some(b.sha256.as_str()));
-        let outcome = if still_original {
+        // A game update can delete a whole folder (an Unreal plugin's): made
+        // again for the original, it would be one the game no longer has.
+        let folder_gone = current.is_none() && target.parent().is_some_and(|dir| !dir.is_dir());
+        let outcome = if let (true, Some(b)) = (folder_gone, original) {
+            backups_still_needed = true;
+            kept_now.push((e.path.clone(), b.path.clone()));
+            tracing::warn!(target: "graphics", file = %target.display(),
+                "its folder is not in the game any more; the original is kept");
+            FileOutcome::OriginalKept(e.path.clone(), b.path.clone())
+        } else if still_original {
             // Never replaced (an apply interrupted before this file).
             FileOutcome::Restored(e.path.clone())
         } else if ours || current.is_none() {
@@ -1131,6 +1145,40 @@ mod tests {
             [FileOutcome::WasMissing("winmm.dll".into())]
         );
         assert_eq!(read(&fx.game.join("winmm.dll")), b"original");
+    }
+
+    #[test]
+    fn an_original_whose_folder_is_gone_is_kept_and_the_rest_undone() {
+        let fx = fixture();
+        std::fs::create_dir(fx.game.join("plugin")).unwrap();
+        std::fs::write(fx.game.join("plugin/ffx.dll"), b"original ffx").unwrap();
+        std::fs::write(fx.game.join("dxgi.dll"), b"original").unwrap();
+        let files = [
+            planned(&fx, "plugin/ffx.dll", b"ours", FileKind::Binary),
+            planned(&fx, "dxgi.dll", b"ours too", FileKind::Binary),
+        ];
+        apply(&fx.state, &g(&fx), src(), &files, &[]).unwrap();
+        // A game update takes the whole folder out.
+        std::fs::remove_dir_all(fx.game.join("plugin")).unwrap();
+        let out = remove(&fx.state, "g").unwrap();
+        let FileOutcome::OriginalKept(rel, copy) = &out[0] else {
+            panic!("{out:?}")
+        };
+        assert_eq!(rel, Path::new("plugin/ffx.dll"));
+        assert_eq!(read(copy), b"original ffx");
+        assert_eq!(out[1], FileOutcome::Restored("dxgi.dll".into()));
+        assert_eq!(read(&fx.game.join("dxgi.dll")), b"original");
+        assert!(!fx.game.join("plugin").exists());
+        assert!(Manifest::load(&fx.state, "g").unwrap().is_none());
+        assert_eq!(
+            kept(&fx.state)
+                .iter()
+                .map(|k| k.copy.clone())
+                .collect::<Vec<_>>(),
+            std::slice::from_ref(copy)
+        );
+        // Update and Apply changes go on from there.
+        apply(&fx.state, &g(&fx), src(), &files[1..], &[]).unwrap();
     }
 
     #[test]
