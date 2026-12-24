@@ -580,11 +580,9 @@ impl GamescopeFields {
         );
         mode.row
             .add_prefix(&gtk4::Image::from_icon_name("video-display-symbolic"));
-        mode.row.set_subtitle_lines(4);
         group.add(&mode.row);
 
         let filter = launch::filter_picker(true, own.filter);
-        filter.row.set_subtitle_lines(4);
         group.add(&filter.row);
 
         let mut sharpness_items = vec![(INHERIT.to_owned(), i18n("General configuration"))];
@@ -596,7 +594,6 @@ impl GamescopeFields {
             &own.sharpness
                 .map_or_else(|| INHERIT.to_owned(), |s| s.to_string()),
         );
-        sharpness.row.set_subtitle_lines(4);
         group.add(&sharpness.row);
 
         let general_label = i18n("General configuration");
@@ -608,7 +605,6 @@ impl GamescopeFields {
             own.render,
         );
         render.with_main_screen(false);
-        render.row.set_subtitle_lines(4);
         group.add(&render.row);
         let output = SizePicker::inheriting(
             &i18n("Output size"),
@@ -618,7 +614,6 @@ impl GamescopeFields {
             own.output,
         );
         output.with_main_screen(true);
-        output.row.set_subtitle_lines(4);
         group.add(&output.row);
 
         // Only a game has a frame limit: Tuning has none for every game.
@@ -637,7 +632,6 @@ impl GamescopeFields {
             &limits,
             &own.frame_limit.to_string(),
         );
-        frame.row.set_subtitle_lines(4);
         frame
             .row
             .add_prefix(&gtk4::Image::from_icon_name("speedometer-symbolic"));
@@ -926,10 +920,8 @@ impl ImageQualityFields {
             let wine = Picker::new("Wine FSR", "", &tri_items(), tri_id(own.wine_fsr));
             wine.row
                 .add_prefix(&gtk4::Image::from_icon_name("zoom-in-symbolic"));
-            wine.row.set_subtitle_lines(4);
             group.add(&wine.row);
             let quality = launch::wine_fsr_mode_picker(true, own.wine_fsr_mode);
-            quality.row.set_subtitle_lines(4);
             group.add(&quality.row);
             wine.row.set_visible(!game.native);
             quality.row.set_visible(!game.native);
@@ -955,7 +947,6 @@ impl ImageQualityFields {
                 let vkb = Picker::new("vkBasalt", "", &tri_items(), tri_id(own.vkbasalt));
                 vkb.row
                     .add_prefix(&gtk4::Image::from_icon_name("image-x-generic-symbolic"));
-                vkb.row.set_subtitle_lines(if heroic { 7 } else { 4 });
                 group.add(&vkb.row);
                 // The look is vkBasalt's own file, the same for every game.
                 let look = adw::ActionRow::builder()
@@ -999,7 +990,6 @@ impl ImageQualityFields {
                 );
                 fsr4.row
                     .add_prefix(&gtk4::Image::from_icon_name("zoom-fit-best-symbolic"));
-                fsr4.row.set_subtitle_lines(4);
                 group.add(&fsr4.row);
                 live.follow(&fsr4, |id, l, _| l.fsr4_upgrade_off = id == "off");
                 let l = Rc::downgrade(live);

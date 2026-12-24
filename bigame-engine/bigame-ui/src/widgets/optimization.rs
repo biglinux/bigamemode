@@ -341,7 +341,6 @@ pub fn unread_row(why: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(i18n("falcond's configuration could not be read"))
         .subtitle(why)
-        .subtitle_lines(4)
         .subtitle_selectable(true)
         .use_markup(false)
         .build();
@@ -356,7 +355,6 @@ pub fn unsupported_row(title: &str, why: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(title)
         .subtitle(why)
-        .subtitle_lines(4)
         .use_markup(false)
         .build();
     let chip = Chip::new(State::Unsupported);
