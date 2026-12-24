@@ -544,10 +544,19 @@ fn report_steam_gamescope(
                     })
                     .await;
                     match done {
-                        Ok(Ok(results)) => report_steam_gamescope(&a, &results),
+                        Ok(Ok((results, reopened))) => {
+                            report_steam_gamescope(&a, &results);
+                            if let Err(e) = reopened {
+                                crate::widgets::toast::error(
+                                    &a,
+                                    &i18n("Steam could not be opened again"),
+                                    &error_text(&e),
+                                );
+                            }
+                        }
                         Ok(Err(e)) => crate::widgets::toast::error(
                             &a,
-                            &i18n("Steam could not be opened again"),
+                            &i18n("Steam was not closed"),
                             &error_text(&e),
                         ),
                         Err(_) => {}
