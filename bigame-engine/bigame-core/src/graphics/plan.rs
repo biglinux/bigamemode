@@ -194,7 +194,15 @@ fn native_choice(r: &Report, vendor: GpuVendor, dlss_runs: bool) -> Option<(&'st
 /// What works without the game's help, for a game AI Graphics cannot
 /// upscale: scaling the finished image from outside it, and frame
 /// generation outside it. Neither is AI Graphics' to switch on here.
-fn outside_the_game() -> Vec<Step> {
+///
+/// A game that has anti-cheat, or may have, gets Gamescope alone: lsfg-vk is a
+/// Vulkan layer loaded into the game, which is what anti-cheat looks for.
+fn outside_the_game(r: &Report) -> Vec<Step> {
+    if !r.anti_cheat.is_empty() || r.scan_truncated || r.scan_unreadable.is_some() {
+        return vec![Step::Instead(Text::plain(N_(
+            "Gamescope's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game",
+        )))];
+    }
     vec![
         Step::Instead(Text::plain(N_(
             "Gamescope's or Wine's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game",
@@ -288,7 +296,7 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
                     Step::Note(why),
                 ]
                 .into_iter()
-                .chain(outside_the_game())
+                .chain(outside_the_game(r))
                 .collect(),
             ),
         };
@@ -639,7 +647,7 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
                 [b.label()],
             )));
         }
-        steps.extend(outside_the_game());
+        steps.extend(outside_the_game(r));
         return nothing(
             Standing::NotRecommended,
             Text::plain(N_("no upscaler for OptiScaler to take over")),
@@ -1624,6 +1632,34 @@ mod tests {
             let text = s.text().english();
             text.contains("bin") && text != TOO_LARGE_TO_CHECK
         }));
+    }
+
+    #[test]
+    fn a_game_with_anti_cheat_is_offered_no_layer() {
+        let instead = |r: &Report| -> Vec<String> {
+            plan(r, &recommended(), &Context::default())
+                .steps
+                .iter()
+                .filter(|s| matches!(s, Step::Instead(_)))
+                .map(|s| s.text().english())
+                .collect()
+        };
+        let plain = report(Native::default(), gpu(GpuVendor::Amd, Some(4)));
+        assert!(instead(&plain).iter().any(|s| s.contains("lsfg-vk")));
+        let mut protected = plain.clone();
+        protected.anti_cheat = vec![AntiCheat {
+            name: "BattlEye".into(),
+            evidence: "BattlEye".into(),
+        }];
+        let mut unread = plain.clone();
+        unread.scan_unreadable = Some("bin".into());
+        let mut too_large = plain;
+        too_large.scan_truncated = true;
+        for r in [protected, unread, too_large] {
+            let offered = instead(&r);
+            assert_eq!(offered.len(), 1, "{offered:?}");
+            assert!(offered[0].contains("Gamescope") && !offered[0].contains("lsfg-vk"));
+        }
     }
 
     #[test]

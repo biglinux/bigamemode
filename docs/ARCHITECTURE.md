@@ -467,8 +467,10 @@ of it needs root.
   - Anti-cheat blocks injection in every mode, with no override; the game's
     own upscaler is still suggested as an in-game setting. Anti-cheat is
     looked for by name with no entry limit (from the root down, and around
-    every folder on the way to the executable), and a folder too large for
-    the full scan gets nothing injected. Repair, Update and Apply changes
+    every folder on the way to the executable), a link is judged by its name
+    and its target's, and a folder too large for the full scan, or with a part
+    that cannot be read, gets nothing injected. Such a game is not pointed to
+    a layer such as lsfg-vk either. Repair, Update and Apply changes
     check again before placing anything.
   - DLSS through OptiScaler needs the game's own `nvngx_dlss.dll` (Big Game
     Mode never places one). XeSS from the game's own XeSS is not installed —
