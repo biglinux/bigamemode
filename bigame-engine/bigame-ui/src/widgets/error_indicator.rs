@@ -78,11 +78,11 @@ impl ErrorIndicator {
             }
 
             if action.is_some() || copy.is_some() {
-                let (anchor, done) = (btn.clone(), Rc::clone(&done));
+                let (button, done) = (btn.clone(), Rc::clone(&done));
                 dialog.connect_response(None, move |_, response| {
                     if response == "action" {
                         if let Some((_, cmd)) = &action {
-                            run_action(&anchor, cmd.clone(), done.borrow().clone());
+                            run_action(&button, cmd.clone(), done.borrow().clone());
                         }
                     } else if response == "copy"
                         && let Some((_, text)) = &copy
@@ -157,11 +157,20 @@ impl ErrorIndicator {
 /// Run the action's command off the main thread and say how it ended: an
 /// install cancelled at the password prompt, a locked package database or a
 /// conflict is a failure the user has to hear about.
-fn run_action(anchor: &gtk4::Button, cmd: Vec<String>, done: Option<Rc<dyn Fn()>>) {
+fn run_action(button: &gtk4::Button, cmd: Vec<String>, done: Option<Rc<dyn Fn()>>) {
     let Some((prog, args)) = cmd.split_first().map(|(p, a)| (p.clone(), a.to_vec())) else {
         return;
     };
-    let anchor = anchor.clone();
+    let button = button.clone();
+    // One installation at a time, and Quit waits for it.
+    let busy = crate::app::Busy::hold();
+    let installing = i18n("Installing the missing packages…");
+    let icon = button.icon_name();
+    let tooltip = button.tooltip_text();
+    button.set_child(Some(&adw::Spinner::new()));
+    button.set_tooltip_text(Some(&installing));
+    button.update_property(&[gtk4::accessible::Property::Label(&installing)]);
+    button.set_sensitive(false);
     glib::spawn_future_local(async move {
         let shown = cmd.join(" ");
         let ended =
@@ -177,12 +186,21 @@ fn run_action(anchor: &gtk4::Button, cmd: Vec<String>, done: Option<Rc<dyn Fn()>
             Ok(Err(e)) => Some(format!("{shown}: {e}")),
             Err(_) => Some(i18n("the worker thread stopped")),
         };
+        drop(busy);
+        if let Some(icon) = icon {
+            button.set_icon_name(&icon);
+        }
+        button.set_tooltip_text(tooltip.as_deref());
+        button.reset_property(gtk4::AccessibleProperty::Label);
+        button.set_sensitive(true);
         if let Some(details) = failure {
-            crate::widgets::toast::error(
-                &anchor,
-                &i18n("Could not install the missing packages"),
-                &details,
+            tracing::warn!(command = %shown, error = %details, "the missing packages were not installed");
+            let dialog = adw::AlertDialog::new(
+                Some(&i18n("Could not install the missing packages")),
+                Some(&details),
             );
+            dialog.add_response("close", &i18n("Close"));
+            dialog.present(button.root().as_ref());
         }
         if let Some(done) = done {
             done();

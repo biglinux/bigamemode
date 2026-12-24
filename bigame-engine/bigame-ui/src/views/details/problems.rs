@@ -117,9 +117,12 @@ pub struct Problems {
     /// Whether advanced mode is on: a link to a page it hides is left out.
     advanced: Rc<std::cell::Cell<bool>>,
     summary: adw::ActionRow,
-    /// Rows from the snapshot, replaced on every reading.
+    /// What the last reading found, and its rows: they stay, with the focus,
+    /// while a reading finds the same.
+    runtime: Rc<RefCell<Vec<Finding>>>,
     runtime_rows: Rc<RefCell<Vec<gtk4::Widget>>>,
-    /// Rows from the health checks, replaced on every slow reading.
+    /// The health checks shown, and the rows of those that need attention.
+    checks: Rc<RefCell<Option<Vec<Check>>>>,
     health_rows: Rc<RefCell<Vec<gtk4::Widget>>>,
     /// The expander that holds the checks that are fine.
     fine: adw::ExpanderRow,
@@ -178,7 +181,9 @@ impl Problems {
             group,
             advanced,
             summary,
+            runtime: Rc::new(RefCell::new(Vec::new())),
             runtime_rows: Rc::new(RefCell::new(Vec::new())),
+            checks: Rc::new(RefCell::new(None)),
             health_rows: Rc::new(RefCell::new(Vec::new())),
             fine,
             fine_rows: Rc::new(RefCell::new(Vec::new())),
@@ -227,9 +232,6 @@ impl Problems {
         reason = "one finding per item, in the page's order; a table would hide the wording each one needs"
     )]
     pub fn show_runtime(&self, snap: &Snapshot) {
-        for w in self.runtime_rows.borrow_mut().drain(..) {
-            self.group.remove(&w);
-        }
         let game = snap.standing.game.is_some();
         let mut findings: Vec<Finding> = Vec::new();
         let mut add =
@@ -298,11 +300,18 @@ impl Problems {
         add(
             snap.power_state(),
             &i18n("Power profile"),
-            i18n(
-                "A game runs under Turbo, but the power profile is not performance. Check the game's profile has performance mode on.",
+            match snap.power_state() {
+                State::Missing => i18n(
+                    "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used.",
+                ),
+                _ => i18n(
+                    "A game runs under Turbo, but the power profile is not performance. Check the game's profile has performance mode on.",
+                ),
+            },
+            (snap.power_state() == State::Missing).then_some(
+                "sudo pacman -S power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon",
             ),
-            None,
-            Some(Go::Games),
+            (snap.power_state() != State::Missing).then_some(Go::Games),
         );
         let sched = snap.scheduler.state(game);
         add(
@@ -433,14 +442,24 @@ impl Problems {
                 go,
             ));
         }
-        self.counts.borrow_mut().0 = findings.len();
         let advanced = self.advanced.get();
-        for (title, detail, class, command, go) in findings {
-            let go = go.filter(|g| advanced || !g.advanced());
-            let row = problem_row(&title, &detail, class, command.as_deref(), go);
+        for (.., go) in &mut findings {
+            *go = go.filter(|g| advanced || !g.advanced());
+        }
+        self.counts.borrow_mut().0 = findings.len();
+        if *self.runtime.borrow() == findings {
+            self.update_summary();
+            return;
+        }
+        for w in self.runtime_rows.borrow_mut().drain(..) {
+            self.group.remove(&w);
+        }
+        for (title, detail, class, command, go) in &findings {
+            let row = problem_row(title, detail, *class, command.as_deref(), *go);
             self.group.add(&row);
             self.runtime_rows.borrow_mut().push(row.upcast());
         }
+        *self.runtime.borrow_mut() = findings;
         // Runtime findings first, the health checks after them, the passed
         // ones last: re-append what was already there.
         for w in self.health_rows.borrow().iter() {
@@ -459,6 +478,9 @@ impl Problems {
             let checks = gio::spawn_blocking(bigame_core::health::collect)
                 .await
                 .unwrap_or_default();
+            if this.checks.borrow().as_ref() == Some(&checks) {
+                return;
+            }
             for w in this.health_rows.borrow_mut().drain(..) {
                 this.group.remove(&w);
             }
@@ -514,6 +536,7 @@ impl Problems {
                 .set_title(&ni18n("%n check passed", "%n checks passed", fine));
             this.fine.set_visible(fine > 0);
             this.counts.borrow_mut().1 = problems;
+            *this.checks.borrow_mut() = Some(checks);
             this.update_summary();
         });
     }

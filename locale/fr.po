@@ -239,6 +239,10 @@ msgstr "%s n’a pas pu être rouvert"
 msgid "%s could not be removed"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "%s did not answer and is asked again later"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/launchers.rs:718
 #: bigame-engine/bigame-core/src/launchers.rs:741
 msgid "%s did not close within half a minute. Close it and try again."
@@ -2775,6 +2779,14 @@ msgstr "Jeu détecté"
 msgid "Game detected. Waiting for its profile."
 msgstr "Jeu détecté. En attente de son profil."
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is already being updated"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is updated only while no game runs"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:364
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:232
 msgid "Game library"
@@ -3403,6 +3415,10 @@ msgstr "Installé. Affiché par jeu, selon son profil (Désactivé, Activé, For
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2833
 msgid "Installed; every replaced file was backed up"
 msgstr "Installé ; chaque fichier remplacé a été sauvegardé"
+
+#: bigame-engine/bigame-ui/src/widgets/error_indicator.rs
+msgid "Installing the missing packages…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:226
 msgid "Insufficient History"
@@ -4192,6 +4208,10 @@ msgstr "Aucune image générée par OptiScaler. La génération d’images propr
 msgid "No help available for this view."
 msgstr "Aucune aide disponible pour cette vue."
 
+#: bigame-engine/bigame-ui/src/views/details/problems.rs
+msgid "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:376
 msgid "No preference asked for"
 msgstr "Aucune préférence demandée"
@@ -4342,6 +4362,10 @@ msgstr "Non installé. Filtres visuels (netteté, couleur) pour les jeux Vulkan 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1517
 msgid "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable."
 msgstr "Non installé. falcond applique le profil de performance de chaque jeu (profil d’alimentation, ordonnanceur CPU, 3D V-Cache) tant que Turbo est activé ; sans lui, Turbo n’applique que les paramètres généraux et les préréglages, et ces options ne sont pas disponibles."
+
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Not left out here, but changed in Games or AI Graphics: %s."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1596
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:451
@@ -4653,6 +4677,10 @@ msgstr "Une seule vue"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Online game information is off in Settings"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:812
@@ -6169,6 +6197,10 @@ msgstr "Lancez le jeu depuis Jeux → ⋮ → Lancer (Turbo). Un jeu Steam est l
 msgid "Start this game with Turbo on and this profile"
 msgstr "Lancer ce jeu avec Turbo activé et ce profil"
 
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1464
 msgid "Started through"
 msgstr "Démarré via"
@@ -6318,6 +6350,10 @@ msgstr "Pas à pas"
 msgid "Still to be restored: %s"
 msgstr "Reste à restaurer : %s"
 
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stop measuring"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "Le script d’arrêt doit être un chemin absolu"
@@ -6325,6 +6361,10 @@ msgstr "Le script d’arrêt doit être un chemin absolu"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:218
 msgid "Stopped: Turbo is off"
 msgstr "Arrêté : Turbo est désactivé"
+
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stopping…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/logs.rs:48
 msgid "Success"
@@ -7044,6 +7084,14 @@ msgstr "Impossible de basculer Turbo entre deux exécutions"
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Turbo n’a pas pu être activé ; le jeu démarre sans son profil. Voir Accueil."
 
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off: %s"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
 msgstr "Turbo rétablit exactement ce qu’il a trouvé, et vos profils de jeu arrivent jusqu’au jeu."
@@ -7059,6 +7107,10 @@ msgstr "Turbo en un clic"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:114
 msgid "Turbo is falcond's service, as systemd reports it: on means enabled and running, off means stopped. Nothing is claimed that systemd does not confirm."
 msgstr "Turbo, c’est le service de falcond tel que systemd le rapporte : activé signifie activé et en cours d’exécution, désactivé signifie arrêté. Rien n’est affirmé que systemd ne confirme pas."
+
+#: bigame-engine/bigame-ui/src/window.rs
+msgid "Turbo is not back to normal"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:144
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:149

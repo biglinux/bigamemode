@@ -25,7 +25,8 @@ use crate::widgets::layout;
 /// The panel of one game.
 struct Panel {
     game: GameRef,
-    groups: [adw::PreferencesGroup; 3],
+    /// Weak: the first card keeps the panel.
+    groups: [glib::WeakRef<adw::PreferencesGroup>; 3],
     rows: RefCell<Vec<(usize, gtk4::Widget)>>,
 }
 
@@ -52,7 +53,7 @@ pub fn add(page: &layout::Page, game: &GameRef) {
     page.row(&refs);
     let panel = Rc::new(Panel {
         game: game.clone(),
-        groups,
+        groups: groups.each_ref().map(ObjectExt::downgrade),
         rows: RefCell::new(Vec::new()),
     });
     panel.fill(&crate::game_info::snapshot());
@@ -60,13 +61,16 @@ pub fn add(page: &layout::Page, game: &GameRef) {
     // the information watch only a weak reference.
     {
         let keep = Rc::clone(&panel);
-        panel.groups[0].connect_destroy(move |_| {
+        groups[0].connect_destroy(move |_| {
             let _ = &keep;
         });
     }
     {
         let game = game.clone();
-        update.connect_clicked(move |_| {
+        update.connect_clicked(move |b| {
+            if let Some(why) = crate::game_info::why_not() {
+                crate::widgets::toast::show(b, &why);
+            }
             crate::game_info::request(vec![game.clone()], true);
         });
     }
@@ -84,7 +88,9 @@ pub fn add(page: &layout::Page, game: &GameRef) {
 
 impl Panel {
     fn add(&self, group: usize, widget: &impl IsA<gtk4::Widget>) {
-        self.groups[group].add(widget);
+        if let Some(card) = self.groups[group].upgrade() {
+            card.add(widget);
+        }
         self.rows
             .borrow_mut()
             .push((group, widget.clone().upcast()));
@@ -92,7 +98,9 @@ impl Panel {
 
     fn fill(&self, snap: &Snapshot) {
         for (g, w) in self.rows.borrow_mut().drain(..) {
-            self.groups[g].remove(&w);
+            if let Some(card) = self.groups[g].upgrade() {
+                card.remove(&w);
+            }
         }
         let now = bigame_core::unix_now();
         let info = snap.info(&self.game, now);

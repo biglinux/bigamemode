@@ -34,9 +34,11 @@ pub const ADVANCED_TABS: [&str; 1] = ["logs"];
 /// The Records page.
 pub struct Records {
     tabs: Tabs,
-    /// The Reports tab's place: its page is built again whenever it comes
-    /// on screen, so "Right now" is now.
+    /// The Reports tab's place: its page is built again with every report.
     reports: gtk4::Box,
+    /// "Right now", read again whenever the page comes on screen and when a
+    /// game starts or ends: the rest of the page stays as it is being read.
+    live: RefCell<adw::Bin>,
     /// The Turbo report shown there.
     report: RefCell<Option<Report>>,
     /// The support report: built once and moved into each new page, so it
@@ -73,19 +75,19 @@ impl Records {
         let me = Rc::new(Self {
             tabs,
             reports,
+            live: RefCell::default(),
             report: RefCell::new(Report::load_last()),
             support: super::details::extras::report_group(),
         });
         me.rebuild();
-        // On screen again: the page is built anew, after the map, so what
-        // is in force right now is read now.
+        // On screen again: after the map, what is in force is read now.
         {
             let weak = Rc::downgrade(&me);
             me.reports.connect_map(move |_| {
                 let weak = weak.clone();
                 glib::idle_add_local_once(move || {
                     if let Some(me) = weak.upgrade() {
-                        me.rebuild();
+                        super::report::show_live(&me.live.borrow());
                     }
                 });
             });
@@ -98,7 +100,7 @@ impl Records {
                     return glib::ControlFlow::Break;
                 };
                 if me.reports.is_mapped() {
-                    me.rebuild();
+                    super::report::show_live(&me.live.borrow());
                 }
                 glib::ControlFlow::Continue
             });
@@ -118,19 +120,14 @@ impl Records {
         &self.tabs
     }
 
-    /// Keep `report` for the Reports tab; `open`: show the tab too. Built
-    /// now only if it is on screen and stays so; otherwise when it is next
-    /// shown.
+    /// Show `report` on the Reports tab; `open`: show the tab too.
     pub fn show_report(&self, report: &Report, open: bool) {
-        *self.report.borrow_mut() = Some(report.clone());
-        if open {
-            if self.reports.is_mapped() {
-                self.rebuild();
-            } else {
-                self.tabs.show("reports");
-            }
-        } else if self.reports.is_mapped() {
+        if self.report.borrow().as_ref().map(|r| r.at) != Some(report.at) {
+            *self.report.borrow_mut() = Some(report.clone());
             self.rebuild();
+        }
+        if open {
+            self.tabs.show("reports");
         }
     }
 
@@ -143,7 +140,10 @@ impl Records {
 
     /// The Reports tab: the Turbo report, then the support report.
     fn rebuild(&self) {
-        let page = super::report::page(self.report.borrow().as_ref());
+        let live = adw::Bin::new();
+        let page = super::report::page(self.report.borrow().as_ref(), &live);
+        super::report::show_live(&live);
+        self.live.replace(live);
         page.section(&i18n("For support"));
         if let Some(old) = self.support.parent().and_downcast::<gtk4::Box>() {
             old.remove(&self.support);

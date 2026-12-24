@@ -256,6 +256,10 @@ msgstr "%s se nepodařilo znovu otevřít"
 msgid "%s could not be removed"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "%s did not answer and is asked again later"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/launchers.rs:718
 #: bigame-engine/bigame-core/src/launchers.rs:741
 msgid "%s did not close within half a minute. Close it and try again."
@@ -2793,6 +2797,14 @@ msgstr "Zjištěna hra"
 msgid "Game detected. Waiting for its profile."
 msgstr "Hra nalezena. Čeká se na její profil."
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is already being updated"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is updated only while no game runs"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:364
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:232
 msgid "Game library"
@@ -3421,6 +3433,10 @@ msgstr "Nainstalováno. Zobrazuje se pro každou hru podle jejího profilu (Vypn
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2833
 msgid "Installed; every replaced file was backed up"
 msgstr "Nainstalováno; každý nahrazený soubor byl zálohován"
+
+#: bigame-engine/bigame-ui/src/widgets/error_indicator.rs
+msgid "Installing the missing packages…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:226
 msgid "Insufficient History"
@@ -4210,6 +4226,10 @@ msgstr "Žádné vygenerované snímky z OptiScaleru. Vlastní generování sní
 msgid "No help available for this view."
 msgstr "Pro toto zobrazení není k dispozici nápověda."
 
+#: bigame-engine/bigame-ui/src/views/details/problems.rs
+msgid "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:376
 msgid "No preference asked for"
 msgstr "Nepožadována žádná preference"
@@ -4360,6 +4380,10 @@ msgstr "Nenainstalováno. Vizuální filtry (doostření, barvy) pro hry pro Vul
 #: bigame-engine/bigame-ui/src/views/tuning.rs:1517
 msgid "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable."
 msgstr "Nenainstalováno. falcond používá profil výkonu každé hry (profil napájení, plánovač CPU, 3D V-Cache), když je zapnuté Turbo; bez něj Turbo používá jen obecná nastavení a předvolby a tyto volby nejsou k dispozici."
+
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Not left out here, but changed in Games or AI Graphics: %s."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1596
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:451
@@ -4671,6 +4695,10 @@ msgstr "Jeden pohled"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Online game information is off in Settings"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:812
@@ -6187,6 +6215,10 @@ msgstr "Spusťte hru přes Hry → ⋮ → Spustit (Turbo). Hru ze Steamu spouš
 msgid "Start this game with Turbo on and this profile"
 msgstr "Spustit tuto hru se zapnutým Turbo a tímto profilem"
 
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1464
 msgid "Started through"
 msgstr "Spouštěno přes"
@@ -6336,6 +6368,10 @@ msgstr "Krok za krokem"
 msgid "Still to be restored: %s"
 msgstr "Zbývá obnovit: %s"
 
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stop measuring"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "Zastavovací skript by měl být absolutní cesta"
@@ -6343,6 +6379,10 @@ msgstr "Zastavovací skript by měl být absolutní cesta"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:218
 msgid "Stopped: Turbo is off"
 msgstr "Zastaveno: Turbo je vypnuto"
+
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stopping…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/logs.rs:48
 msgid "Success"
@@ -7064,6 +7104,14 @@ msgstr "Turbo se mezi dvěma běhy nepodařilo přepnout"
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Turbo se nepodařilo zapnout; hra se spustí bez svého profilu. Viz Domů."
 
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off: %s"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
 msgstr "Turbo vrátí přesně to, co našlo, a vaše herní profily se dostanou až do hry."
@@ -7079,6 +7127,10 @@ msgstr "Turbo jedním kliknutím"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:114
 msgid "Turbo is falcond's service, as systemd reports it: on means enabled and running, off means stopped. Nothing is claimed that systemd does not confirm."
 msgstr "Turbo je služba falcond, jak ji hlásí systemd: zapnuto znamená povoleno a běží, vypnuto znamená zastaveno. Netvrdí se nic, co systemd nepotvrdí."
+
+#: bigame-engine/bigame-ui/src/window.rs
+msgid "Turbo is not back to normal"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:144
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:149
