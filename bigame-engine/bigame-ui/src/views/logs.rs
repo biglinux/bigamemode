@@ -25,10 +25,9 @@ const KEEP: usize = 3000;
 /// How far from the end, in pixels, the list still counts as being there:
 /// about two lines.
 const NEAR_END: f64 = 40.0;
-/// Journal records read when the page first opens, and on each refresh
-/// after. The first read fills the page; later ones only catch up.
-const FIRST_READ: u32 = 2000;
-const LATER_READ: u32 = 600;
+/// Journal records read at a time: the last ones when the page first opens,
+/// then what came after, until none is left.
+const READ: u32 = 2000;
 
 /// What the filter shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,9 +81,8 @@ impl Filter {
 
 struct State {
     entries: Vec<Entry>,
-    /// Where each source was last read up to; away on a worker while a read
-    /// runs.
-    reader: Option<Reader>,
+    /// Where each source was last read up to.
+    reader: Reader,
     filter: Filter,
     search: String,
     /// How the last read ended, once there was one: why it failed, if it did.
@@ -254,7 +252,7 @@ pub fn build() -> gtk4::Widget {
 
     let state = Rc::new(RefCell::new(State {
         entries: Vec::new(),
-        reader: Some(Reader::default()),
+        reader: Reader::default(),
         filter: Filter::All,
         search: String::new(),
         last_read: None,
@@ -278,55 +276,49 @@ pub fn build() -> gtk4::Widget {
         let place = scroll.vadjustment();
         let view = view.clone();
         Rc::new(move || {
-            if state.borrow().loading {
+            if std::mem::replace(&mut state.borrow_mut().loading, true) {
                 return;
             }
-            let Some(mut sources) = state.borrow_mut().reader.take() else {
-                return;
-            };
-            state.borrow_mut().loading = true;
-            let lines = if state.borrow().entries.is_empty() {
-                FIRST_READ
-            } else {
-                LATER_READ
-            };
             let state = Rc::clone(&state);
             let summary = Rc::clone(&summary);
             let place = place.clone();
             let view = view.clone();
             glib::spawn_future_local(async move {
-                let result = gio::spawn_blocking(move || {
-                    let new = sources.read(lines);
-                    (sources, new)
-                })
-                .await;
-                let mut s = state.borrow_mut();
-                s.loading = false;
-                let Ok((sources, new)) = result else {
-                    // The worker panicked; start over rather than never read again.
-                    s.reader = Some(Reader::default());
-                    return;
-                };
-                s.reader = Some(sources);
-                let (new, read) = match new {
-                    Ok(new) => (new, Ok(())),
-                    Err(e) => (Vec::new(), Err(error_text(&e))),
-                };
-                if new.is_empty() && s.last_read.as_ref() == Some(&read) {
-                    return;
-                }
-                s.last_read = Some(read);
+                // Asked once: between two reads the list is not laid out yet.
                 let follow = at_end(&place);
-                let buffer = view.buffer();
-                let gone = s.merge(new, |line, entry| {
-                    write_entry(&buffer, &mut line_start(&buffer, line), entry);
-                });
-                buffer.delete(&mut buffer.start_iter(), &mut line_start(&buffer, gone));
-                summary.show(&s);
-                drop(s);
-                if follow {
-                    scroll_to_end(&view);
+                let mut behind = true;
+                while behind {
+                    let mut sources = state.borrow().reader.clone();
+                    let result = gio::spawn_blocking(move || {
+                        let new = sources.read(READ);
+                        (sources, new)
+                    })
+                    .await;
+                    // Where the worker panicked, the next read starts where
+                    // this one did.
+                    let Ok((sources, (new, read))) = result else {
+                        break;
+                    };
+                    behind = sources.behind();
+                    let mut s = state.borrow_mut();
+                    s.reader = sources;
+                    let read = read.map_err(|e| error_text(&e));
+                    if new.is_empty() && s.last_read.as_ref() == Some(&read) {
+                        continue;
+                    }
+                    s.last_read = Some(read);
+                    let buffer = view.buffer();
+                    let gone = s.merge(new, |line, entry| {
+                        write_entry(&buffer, &mut line_start(&buffer, line), entry);
+                    });
+                    buffer.delete(&mut buffer.start_iter(), &mut line_start(&buffer, gone));
+                    summary.show(&s);
+                    drop(s);
+                    if follow {
+                        scroll_to_end(&view);
+                    }
                 }
+                state.borrow_mut().loading = false;
             });
         })
     };
@@ -652,7 +644,7 @@ mod tests {
     fn state(entries: Vec<Entry>) -> State {
         State {
             entries,
-            reader: None,
+            reader: Reader::default(),
             filter: Filter::All,
             search: String::new(),
             last_read: Some(Ok(())),
