@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bigame-mode\n"
 "Report-Msgid-Bugs-To: https://github.com/biglinux/bigamemode/issues\n"
-"POT-Creation-Date: 2026-12-24 11:04-0300\n"
+"POT-Creation-Date: 2026-12-24 11:06-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -190,11 +190,11 @@ msgstr ""
 msgid "%s accepts only %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:411
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:416
 msgid "%s already has %s %s installed (%s); remove it first"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:192
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:197
 msgid "%s became a symlink; refusing to replace it"
 msgstr ""
 
@@ -255,7 +255,7 @@ msgstr ""
 msgid "%s does not accept %s on this machine (accepted: %s)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:498
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:503
 msgid "%s does not match what was placed"
 msgstr ""
 
@@ -291,7 +291,7 @@ msgstr ""
 msgid "%s is compiled into the game's executable instead of shipped as a DLL: turn it on in the game's own graphics menu. OptiScaler takes over an upscaler through the calls the game makes to it; with a built-in FSR that works in some games and not in others, depending on how the game built it — OptiScaler's compatibility list says which. Nothing else can replace it from outside the game."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:306
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:311
 msgid "%s is in the game's folder more than once, in different letter case; remove one of them first"
 msgstr ""
 
@@ -327,7 +327,7 @@ msgstr ""
 msgid "%s is running without a profile"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:955
+#: bigame-engine/bigame-core/src/graphics/mod.rs:958
 msgid "%s is running; close it before changing its files"
 msgstr ""
 
@@ -352,7 +352,7 @@ msgstr ""
 msgid "%s processor"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:970
+#: bigame-engine/bigame-core/src/graphics/mod.rs:973
 #: bigame-engine/bigame-core/src/graphics/plan.rs:334
 msgid "%s protects this game (%s): external graphics injection is disabled to avoid compatibility problems or account penalties"
 msgstr ""
@@ -514,6 +514,10 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:197
 msgid "%s. %s"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:788
+msgid "%s. Copies were kept: %s"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/error.rs:96
@@ -1338,8 +1342,8 @@ msgstr ""
 msgid "Big Game Mode failed while reading it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:325
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:882
+#: bigame-engine/bigame-core/src/graphics/mod.rs:328
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:906
 msgid "Big Game Mode has installed nothing in %s"
 msgstr ""
 
@@ -1361,7 +1365,7 @@ msgstr ""
 msgid "Big Game Mode installed OptiScaler in this game, and with the choice below it is not needed. Restore puts the game's own files back."
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:331
+#: bigame-engine/bigame-core/src/graphics/mod.rs:334
 msgid "Big Game Mode installed into %s, which is not this game's folder (%s): the game was moved without its files, or the record is another game's. Nothing was changed"
 msgstr ""
 
@@ -4805,7 +4809,7 @@ msgstr ""
 msgid "OptiScaler %s as installed is neither in the cache nor a known release"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1356
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1359
 msgid "OptiScaler %s is already installed"
 msgstr ""
 
@@ -5667,7 +5671,7 @@ msgstr ""
 msgid "Repair puts missing files back; a changed binary belongs to whatever changed it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1758
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1778
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr ""
 
@@ -8089,7 +8093,7 @@ msgstr ""
 msgid "anti-cheat"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:508
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:513
 msgid "apply failed and was rolled back"
 msgstr ""
 
@@ -8125,7 +8129,7 @@ msgstr ""
 msgid "available: Proton and Wine synchronise game threads through the kernel when they support it"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:862
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:886
 msgid "backup %s is damaged; not restoring it"
 msgstr ""
 
@@ -8692,7 +8696,7 @@ msgstr ""
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1673
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1687
 msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
 msgstr ""
 
@@ -9024,7 +9028,7 @@ msgstr ""
 msgid "nothing in this profile needs Gamescope, so the game runs directly"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:422
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:427
 msgid "nothing to install"
 msgstr ""
 
@@ -9311,11 +9315,11 @@ msgstr ""
 msgid "the Nara Linux style's shaders are not downloaded"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:346
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:351
 msgid "the backup of %s does not match the original"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1032
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1056
 msgid "the cached copy of %s is not what was installed"
 msgstr ""
 
@@ -9361,7 +9365,7 @@ msgstr ""
 msgid "the game is running without FSR4_UPGRADE=1 in its environment, so Proton did not hand its FSR to the FSR 4 provider"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:981
+#: bigame-engine/bigame-core/src/graphics/mod.rs:984
 #: bigame-engine/bigame-core/src/graphics/plan.rs:352
 msgid "the game list blocks graphics injection for this game: %s"
 msgstr ""
@@ -9431,17 +9435,17 @@ msgstr ""
 msgid "the game's XeSS"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1001
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1004
 msgid "the game's executable was not found"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1733
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1745
 msgid "the game's files were put back, but its own setting could not be (%s); Restore tries it again"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1011
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:1045
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:672
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1035
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:1069
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:677
 msgid "the game's folder %s is not there; nothing was changed"
 msgstr ""
 
@@ -9489,11 +9493,11 @@ msgstr ""
 msgid "the game's own upscaler that OptiScaler takes over is off: choose it in the game's graphics menu (the plan names it)"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1134
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1137
 msgid "the game's setting could not be recorded, nor put back: it stays switched on in the game's settings"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1130
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1133
 msgid "the game's setting could not be recorded; it was put back"
 msgstr ""
 
@@ -9513,7 +9517,7 @@ msgstr ""
 msgid "the kernel has the dmem controller, but it is not handed down to the game's cgroup"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1352
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1355
 msgid "the last change to %s did not finish"
 msgstr ""
 
@@ -9533,7 +9537,7 @@ msgstr ""
 msgid "the neural pass runs on the game's own FSR output; documented for Windows, not established under Proton"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1292
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1295
 msgid "the new choice could not be installed; the game has its own files, as after Restore"
 msgstr ""
 
@@ -9594,11 +9598,11 @@ msgstr ""
 msgid "the session environment did not change: missing %s, still set %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1405
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1408
 msgid "the update failed, and putting OptiScaler %s back failed too (%s); the game has its own files"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1398
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1401
 msgid "the update failed; OptiScaler %s was put back"
 msgstr ""
 
@@ -9624,15 +9628,15 @@ msgstr ""
 msgid "the worker thread stopped"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1428
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1431
 msgid "there is no earlier version to go back to"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/transaction.rs:782
+#: bigame-engine/bigame-core/src/graphics/transaction.rs:805
 msgid "these files could not be put back, and Restore tries them again: %s"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1481
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1484
 msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
 msgstr ""
 
@@ -9701,9 +9705,9 @@ msgstr ""
 msgid "this machine exposes no CPU frequency control"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1109
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1278
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1345
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1112
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1281
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1348
 msgid "this plan installs nothing"
 msgstr ""
 
