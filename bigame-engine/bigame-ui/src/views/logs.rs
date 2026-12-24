@@ -8,7 +8,6 @@
 //! whole line shouting; the message itself stays in the normal text colour.
 
 use std::cell::RefCell;
-use std::fmt::Write as _;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,6 +22,9 @@ use crate::widgets::layout::{self, fixed_label};
 
 /// Entries kept in memory; older ones scroll away.
 const KEEP: usize = 3000;
+/// How far from the end, in pixels, the list still counts as being there:
+/// about two lines.
+const NEAR_END: f64 = 40.0;
 /// Journal records read when the page first opens, and on each refresh
 /// after. The first read fills the page; later ones only catch up.
 const FIRST_READ: u32 = 2000;
@@ -88,6 +90,47 @@ struct State {
     loading: bool,
 }
 
+impl State {
+    /// Whether the filter and the search let `entry` be seen.
+    fn shows(&self, entry: &Entry) -> bool {
+        self.filter.accepts(entry)
+            && (self.search.is_empty() || entry.message.to_lowercase().contains(&self.search))
+    }
+
+    /// Keep `new`, oldest first, among the entries. Each one that is seen is
+    /// given to `write` with the line of the list it starts on; the number of
+    /// lines to take off the top of the list after that is returned.
+    ///
+    /// A log file's lines can be older than the journal's last, so an entry
+    /// goes where its time puts it.
+    fn merge(&mut self, new: Vec<Entry>, mut write: impl FnMut(usize, &Entry)) -> usize {
+        let (mut at, mut line) = (0, 0);
+        for entry in new {
+            while let Some(older) = self.entries.get(at).filter(|e| e.time_us <= entry.time_us) {
+                line += self.lines(older);
+                at += 1;
+            }
+            if self.shows(&entry) {
+                write(line, &entry);
+            }
+            self.entries.insert(at, entry);
+        }
+        let excess = self.entries.len().saturating_sub(KEEP);
+        let gone = self.entries[..excess].iter().map(|e| self.lines(e)).sum();
+        self.entries.drain(..excess);
+        gone
+    }
+
+    /// The lines `entry` takes in the list.
+    fn lines(&self, entry: &Entry) -> usize {
+        if self.shows(entry) {
+            1 + entry.message.matches('\n').count()
+        } else {
+            0
+        }
+    }
+}
+
 /// Build the Logs page.
 #[must_use]
 #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
@@ -98,11 +141,11 @@ pub fn build() -> gtk4::Widget {
     ));
 
     // ── At a glance ─────────────────────────────────────────────────────
-    let counts = Counts {
+    let counts = Rc::new(Counts {
         shown: count_card(&i18n("Shown"), "view-list-bullet-symbolic"),
         errors: count_card(&i18n("Errors"), "dialog-error-symbolic"),
         warnings: count_card(&i18n("Warnings"), "dialog-warning-symbolic"),
-    };
+    });
     let glance = layout::row_box();
     for (card, _) in [&counts.shown, &counts.errors, &counts.warnings] {
         glance.append(card);
@@ -205,13 +248,18 @@ pub fn build() -> gtk4::Widget {
 
     let render = {
         let state = Rc::clone(&state);
-        let view = view.clone();
-        Rc::new(move || render(&state.borrow(), &view, &counts))
+        let buffer = view.buffer();
+        let counts = Rc::clone(&counts);
+        Rc::new(move || {
+            let state = state.borrow();
+            render(&state, &buffer);
+            counts.show(&state);
+        })
     };
 
     let load = {
         let state = Rc::clone(&state);
-        let render = Rc::clone(&render);
+        let place = scroll.vadjustment();
         let view = view.clone();
         Rc::new(move || {
             if state.borrow().loading {
@@ -227,7 +275,8 @@ pub fn build() -> gtk4::Widget {
                 LATER_READ
             };
             let state = Rc::clone(&state);
-            let render = Rc::clone(&render);
+            let counts = Rc::clone(&counts);
+            let place = place.clone();
             let view = view.clone();
             glib::spawn_future_local(async move {
                 let result = gio::spawn_blocking(move || {
@@ -249,23 +298,17 @@ pub fn build() -> gtk4::Widget {
                 if new.is_empty() && !s.entries.is_empty() {
                     return;
                 }
-                s.entries.extend(new);
-                // A log file's lines can be older than the journal's last.
-                s.entries.sort_by_key(|e| e.time_us);
-                let excess = s.entries.len().saturating_sub(KEEP);
-                s.entries.drain(..excess);
-                drop(s);
-                render();
-                // Keep the newest line in view -- once GTK has laid the text
-                // out; scrolling before that is silently a no-op and the page
-                // would open on the oldest entry.
-                let view = view.clone();
-                glib::idle_add_local_once(move || {
-                    let buffer = view.buffer();
-                    let mark = buffer.create_mark(None, &buffer.end_iter(), false);
-                    view.scroll_mark_onscreen(&mark);
-                    buffer.delete_mark(&mark);
+                let follow = at_end(&place);
+                let buffer = view.buffer();
+                let gone = s.merge(new, |line, entry| {
+                    write_entry(&buffer, &mut line_start(&buffer, line), entry);
                 });
+                buffer.delete(&mut buffer.start_iter(), &mut line_start(&buffer, gone));
+                counts.show(&s);
+                drop(s);
+                if follow {
+                    scroll_to_end(&view);
+                }
             });
         })
     };
@@ -291,8 +334,8 @@ pub fn build() -> gtk4::Widget {
         let load = Rc::clone(&load);
         refresh.connect_clicked(move |_| load());
     }
+    let buffer = view.buffer();
     copy.connect_clicked(move |b| {
-        let buffer = view.buffer();
         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
         b.clipboard().set_text(&text);
         crate::widgets::toast::show(b, &i18n("Copied"));
@@ -334,6 +377,34 @@ struct Counts {
     shown: (gtk4::Box, gtk4::Label),
     errors: (gtk4::Box, gtk4::Label),
     warnings: (gtk4::Box, gtk4::Label),
+}
+
+impl Counts {
+    fn show(&self, state: &State) {
+        let errors = state
+            .entries
+            .iter()
+            .filter(|e| e.level == Level::Error)
+            .count();
+        let warnings = state
+            .entries
+            .iter()
+            .filter(|e| e.level == Level::Warning)
+            .count();
+        self.shown.1.set_label(&visible(state).count().to_string());
+        self.errors.1.set_label(&errors.to_string());
+        self.warnings.1.set_label(&warnings.to_string());
+        for (label, n, class) in [
+            (&self.errors.1, errors, "error"),
+            (&self.warnings.1, warnings, "warning"),
+        ] {
+            if n > 0 {
+                label.add_css_class(class);
+            } else {
+                label.remove_css_class(class);
+            }
+        }
+    }
 }
 
 fn count_card(title: &str, icon: &str) -> (gtk4::Box, gtk4::Label) {
@@ -411,63 +482,73 @@ fn time_label(us: u64) -> String {
 }
 
 fn visible(state: &State) -> impl Iterator<Item = &Entry> {
-    state.entries.iter().filter(move |e| {
-        state.filter.accepts(e)
-            && (state.search.is_empty() || e.message.to_lowercase().contains(&state.search))
-    })
+    state.entries.iter().filter(|e| state.shows(e))
 }
 
-fn render(state: &State, view: &gtk4::TextView, counts: &Counts) {
-    let buffer = view.buffer();
+/// Write the whole list again.
+fn render(state: &State, buffer: &gtk4::TextBuffer) {
     buffer.set_text("");
-    let mut shown = 0usize;
     let mut end = buffer.end_iter();
     for entry in visible(state) {
-        shown += 1;
-        buffer.insert_with_tags_by_name(&mut end, &time_label(entry.time_us), &["dim"]);
-        buffer.insert(&mut end, "  ");
-        match level_tag(entry.level) {
-            Some(tag) => buffer.insert_with_tags_by_name(&mut end, entry.level.label(), &[tag]),
-            None => buffer.insert(&mut end, entry.level.label()),
-        }
-        buffer.insert_with_tags_by_name(
-            &mut end,
-            &format!(
-                "  {:<width$}",
-                entry.source.label(),
-                width = LABEL_WIDTH + 1
-            ),
-            &["dim"],
-        );
-        buffer.insert(&mut end, &entry.message);
-        buffer.insert(&mut end, "\n");
+        write_entry(buffer, &mut end, entry);
     }
-    if shown == 0 {
-        buffer.set_text(&i18n("Nothing matches."));
-    }
-    let errors = state
-        .entries
-        .iter()
-        .filter(|e| e.level == Level::Error)
-        .count();
-    let warnings = state
-        .entries
-        .iter()
-        .filter(|e| e.level == Level::Warning)
-        .count();
-    counts.shown.1.set_label(&shown.to_string());
-    counts.errors.1.set_label(&errors.to_string());
-    counts.warnings.1.set_label(&warnings.to_string());
-    for (label, n, class) in [
-        (&counts.errors.1, errors, "error"),
-        (&counts.warnings.1, warnings, "warning"),
+}
+
+/// One entry of the list or of its export, with the line's end.
+fn entry_text(time: &str, entry: &Entry) -> String {
+    format!(
+        "{time}  {}  {:<width$}{}\n",
+        entry.level.label(),
+        entry.source.label(),
+        entry.message,
+        width = LABEL_WIDTH + 1,
+    )
+}
+
+/// Write `entry` at `at`, the start of a line.
+fn write_entry(buffer: &gtk4::TextBuffer, at: &mut gtk4::TextIter, entry: &Entry) {
+    let time = time_label(entry.time_us);
+    let mut start = at.offset();
+    // GTK would start a line at the first two, which `State::lines` does not
+    // count, and refuses a text with the third.
+    let text = entry_text(&time, entry).replace(['\r', '\u{2029}', '\0'], " ");
+    buffer.insert(at, &text);
+    for (column, tag) in [
+        (time.as_str(), Some("dim")),
+        (entry.level.label(), level_tag(entry.level)),
+        (entry.source.label(), Some("dim")),
     ] {
-        if n > 0 {
-            label.add_css_class(class);
-        } else {
-            label.remove_css_class(class);
+        let mut end = buffer.iter_at_offset(start);
+        end.forward_chars(i32::try_from(column.chars().count()).unwrap_or(0));
+        if let Some(tag) = tag {
+            buffer.apply_tag_by_name(tag, &buffer.iter_at_offset(start), &end);
         }
+        start = end.offset() + 2;
     }
+}
+
+fn line_start(buffer: &gtk4::TextBuffer, line: usize) -> gtk4::TextIter {
+    i32::try_from(line)
+        .ok()
+        .and_then(|line| buffer.iter_at_line(line))
+        .unwrap_or_else(|| buffer.end_iter())
+}
+
+/// Whether the newest line is in view.
+fn at_end(place: &gtk4::Adjustment) -> bool {
+    place.value() + place.page_size() >= place.upper() - NEAR_END
+}
+
+/// Bring the newest line into view, once GTK has laid the text out: before
+/// that, scrolling does nothing.
+fn scroll_to_end(view: &gtk4::TextView) {
+    let view = view.clone();
+    glib::idle_add_local_once(move || {
+        let buffer = view.buffer();
+        let mark = buffer.create_mark(None, &buffer.end_iter(), false);
+        view.scroll_mark_onscreen(&mark);
+        buffer.delete_mark(&mark);
+    });
 }
 
 fn export_to_file(anchor: &gtk4::Button, state: &State) {
@@ -479,15 +560,7 @@ fn export_to_file(anchor: &gtk4::Button, state: &State) {
         .to_owned();
     let mut text = String::new();
     for e in visible(state) {
-        let _ = writeln!(
-            text,
-            "{}  {}  {:<width$}{}",
-            time_label(e.time_us),
-            e.level.label(),
-            e.source.label(),
-            e.message,
-            width = LABEL_WIDTH + 1,
-        );
+        text += &entry_text(&time_label(e.time_us), e);
     }
     let text = bigame_core::logs::redact(&text, &home, &user, &host);
     let dialog = gtk4::FileDialog::builder()
@@ -521,6 +594,16 @@ mod tests {
         }
     }
 
+    fn state(entries: Vec<Entry>) -> State {
+        State {
+            entries,
+            reader: None,
+            filter: Filter::All,
+            search: String::new(),
+            loading: false,
+        }
+    }
+
     #[test]
     fn all_leaves_debug_out_and_a_source_filter_keeps_it() {
         let dump = entry(Source::Scheduler, Level::Debug, "    verbose: 0,");
@@ -532,6 +615,50 @@ mod tests {
         assert!(!Filter::All.accepts(&dump));
         assert!(Filter::All.accepts(&switch));
         assert!(Filter::Only(Source::Scheduler).accepts(&dump));
+    }
+
+    #[test]
+    fn new_entries_leave_the_list_as_writing_it_whole_would() {
+        let at = |time_us, level, message: &str| Entry {
+            time_us,
+            ..entry(Source::Steam, level, message)
+        };
+        let mut state = state(Vec::new());
+        let mut list: Vec<String> = Vec::new();
+        for (batch, shown) in [
+            (
+                vec![
+                    at(10, Level::Info, "a"),
+                    at(20, Level::Debug, "hidden\nof two lines"),
+                    at(30, Level::Error, "b\nof two lines"),
+                ],
+                vec!["a", "b", "of two lines"],
+            ),
+            // Older than the last, beside one that is newer.
+            (
+                vec![at(25, Level::Info, "c"), at(40, Level::Info, "d")],
+                vec!["a", "c", "b", "of two lines", "d"],
+            ),
+            (
+                vec![
+                    at(5, Level::Info, "e\nof two lines"),
+                    at(30, Level::Info, "f"),
+                ],
+                vec!["e", "of two lines", "a", "c", "b", "of two lines", "f", "d"],
+            ),
+        ] {
+            let gone = state.merge(batch, |line, entry| {
+                list.splice(line..line, entry.message.lines().map(str::to_owned));
+            });
+            assert_eq!(
+                (gone, &list),
+                (0, &shown.iter().map(|&l| l.to_owned()).collect())
+            );
+        }
+        // Past what is kept, the oldest go: one of two lines and one unseen.
+        let many = (0..KEEP - 3).map(|_| at(50, Level::Info, "x")).collect();
+        assert_eq!(state.merge(many, |_, _| ()), 4);
+        assert_eq!(state.entries.len(), KEEP);
     }
 
     #[test]
