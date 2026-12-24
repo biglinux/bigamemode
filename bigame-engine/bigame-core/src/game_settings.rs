@@ -56,7 +56,7 @@ pub struct GameSettings {
     /// put `FSR4_UPGRADE=1` (and, where there was none, `%command%`) into,
     /// from AI Graphics: only that is taken out again, and a variable the
     /// user wrote stays. Unset for a game set up before this was recorded,
-    /// whose variable is taken out wherever it is, as it was then.
+    /// whose variable is taken out wherever it is, and nothing else.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steam_fsr4_upgrade: Option<Vec<crate::graphics::fsr4_upgrade::Added>>,
     /// What Big Game Mode wrote into the game's settings in Heroic, one entry

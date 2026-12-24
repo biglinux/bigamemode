@@ -15,8 +15,9 @@
 //! A game the Steam client starts gets its environment from its launch
 //! options, so that is where the variable goes: written with Steam closed,
 //! backed up and read back ([`crate::steam::set_launch_options`]), and only
-//! what this module recorded adding is ever removed ([`Added`]). A game Heroic starts gets it
-//! in its settings there (`crate::heroic_launch`), both names, since Heroic
+//! what this module recorded adding is ever removed ([`Added`]); for a game
+//! set up before it kept a record, that is the variable alone, wherever it
+//! is. A game Heroic starts gets it in its settings there (`crate::heroic_launch`), both names, since Heroic
 //! runs games with GE-Proton as often as with Valve's Proton: written with
 //! Heroic closed, and only what Big Game Mode wrote is ever removed. It is
 //! never applied by itself: the plan names it, Apply writes it.
@@ -184,7 +185,8 @@ impl Added {
 /// nothing for a game played with its defaults, and which account plays it
 /// cannot be told). Off takes out only what `added` records, from the
 /// accounts it names; with nothing recorded (a game set up before this was
-/// kept), the variable this module writes is taken out wherever it is.
+/// kept), the variable this module writes is taken out wherever it is, and
+/// a leading `%command%` stays: it may be the user's.
 fn apply_to_accounts(
     accounts: &[(String, std::path::PathBuf)],
     on: bool,
@@ -222,7 +224,7 @@ fn apply_to_accounts(
             }
         } else {
             let command =
-                added.is_none_or(|list| list.iter().any(|a| a.names(id, config) && a.command));
+                added.is_some_and(|list| list.iter().any(|a| a.names(id, config) && a.command));
             without_upgrade(&current, command)
         };
         if wanted != current {
@@ -411,6 +413,22 @@ mod tests {
         apply_to_accounts(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
         assert_eq!(store.get("a").as_deref(), Some(""));
         assert_eq!(store.get("b").as_deref(), Some("FSR4_UPGRADE=1 %command%"));
+    }
+
+    #[test]
+    fn off_without_a_record_leaves_the_command() {
+        let store = Accounts::new(&[
+            ("a", "FSR4_UPGRADE=1 %command% -x"),
+            ("b", "%command% -novid"),
+        ]);
+        let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
+        let write = |c: &std::path::Path, v: &str| {
+            store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
+            Ok(())
+        };
+        apply_to_accounts(&ids(&["a", "b"]), false, None, &read, &write).unwrap();
+        assert_eq!(store.get("a").as_deref(), Some("%command% -x"));
+        assert_eq!(store.get("b").as_deref(), Some("%command% -novid"));
     }
 
     #[test]
