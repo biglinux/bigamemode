@@ -1855,6 +1855,7 @@ fn show_library(view: &Rc<LibraryView>, scanned: &Shown) {
         let row = adw::ActionRow::builder()
             .title(&profile.name)
             .subtitle(i18n("Custom profile"))
+            .use_markup(false)
             .activatable(true)
             .build();
         row.add_suffix(&gtk4::Image::from_icon_name("go-next-symbolic"));
