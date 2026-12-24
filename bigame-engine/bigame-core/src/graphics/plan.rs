@@ -195,10 +195,12 @@ fn native_choice(r: &Report, vendor: GpuVendor, dlss_runs: bool) -> Option<(&'st
 /// upscale: scaling the finished image from outside it, and frame
 /// generation outside it. Neither is AI Graphics' to switch on here.
 ///
-/// A game that has anti-cheat, or may have, gets Gamescope alone: lsfg-vk is a
-/// Vulkan layer loaded into the game, which is what anti-cheat looks for.
+/// A game that has anti-cheat, or may have, or that the game list blocks, gets
+/// Gamescope alone: lsfg-vk is a Vulkan layer loaded into the game, which is
+/// what anti-cheat looks for.
 fn outside_the_game(r: &Report) -> Vec<Step> {
-    if !r.anti_cheat.is_empty() || r.scan_truncated || r.scan_unreadable.is_some() {
+    let blocked = r.listed.as_ref().is_some_and(|e| e.block.is_some());
+    if blocked || !r.anti_cheat.is_empty() || r.scan_truncated || r.scan_unreadable.is_some() {
         return vec![Step::Instead(Text::plain(N_(
             "Gamescope's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game",
         )))];
@@ -1653,9 +1655,12 @@ mod tests {
         }];
         let mut unread = plain.clone();
         unread.scan_unreadable = Some("bin".into());
-        let mut too_large = plain;
+        let mut too_large = plain.clone();
         too_large.scan_truncated = true;
-        for r in [protected, unread, too_large] {
+        let mut blocked = plain;
+        blocked.listed = listed("[[game]]\nsteam_app_id = \"1\"\nblock = \"it bans\"\n");
+        assert!(blocked.listed.is_some());
+        for r in [protected, unread, too_large, blocked] {
             let offered = instead(&r);
             assert_eq!(offered.len(), 1, "{offered:?}");
             assert!(offered[0].contains("Gamescope") && !offered[0].contains("lsfg-vk"));

@@ -295,9 +295,24 @@ pub fn body(crash: &Crash, week: usize) -> String {
             lines.push(i18n(
                 "They may have nothing to do with it. Leaving them out of this game for a while tells whether they do.",
             ));
+            lines.extend(staying(crash));
         }
     }
     lines.join("\n")
+}
+
+/// Which extras [`leave_out`] does not take out, when there are any.
+fn staying(crash: &Crash) -> Option<String> {
+    let names: Vec<String> = crash
+        .extras
+        .iter()
+        .filter(|e| !e.can_leave_out())
+        .map(|e| i18n(e.label()))
+        .collect();
+    (!names.is_empty()).then(|| {
+        i18n("Not left out here, but changed in Games or AI Graphics: %s.")
+            .replace("%s", &names.join(", "))
+    })
 }
 
 /// Leave the extras of the last crash out of the game `process`, off the
@@ -349,10 +364,23 @@ fn outcome(crash: &Crash, left: &game_crash::LeftOut) -> (bool, String) {
     use bigame_core::heroic_launch::Applied as Heroic;
     use bigame_core::steam_gamescope::Applied as Steam;
     let names: Vec<String> = left.off.iter().map(|e| i18n(e.label())).collect();
-    let mut lines = vec![Text::fill(
-        &i18n("From its next start, %s runs without: %s."),
-        &[crash.game.clone(), names.join(", ")],
-    )];
+    // Neither Steam nor Heroic starts it: nothing but Big Game Mode reads
+    // what was saved.
+    let only_ours = left.steam.is_none() && left.heroic.is_none();
+    let mut lines = vec![if only_ours {
+        Text::fill(
+            &i18n(
+                "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started.",
+            ),
+            &[crash.game.clone(), names.join(", ")],
+        )
+    } else {
+        Text::fill(
+            &i18n("From its next start, %s runs without: %s."),
+            &[crash.game.clone(), names.join(", ")],
+        )
+    }];
+    lines.extend(staying(crash));
     let mut ok = true;
     match &left.steam {
         Some(Ok(Steam::Written(options) | Steam::TheirGamescope(options))) => {

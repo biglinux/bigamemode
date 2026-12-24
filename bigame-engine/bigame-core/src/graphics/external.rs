@@ -98,8 +98,6 @@ pub enum Status {
     },
 }
 
-impl Status {}
-
 /// What the scan found of the component in `r`.
 #[must_use]
 pub fn installed(r: &Report) -> Installed {
@@ -200,7 +198,7 @@ pub fn availability(r: &Report) -> Availability {
 pub fn status(
     r: &Report,
     running: Option<(u32, &Path, std::time::Duration)>,
-    maps: &dyn Fn(u32) -> Option<String>,
+    mapped: &dyn Fn(u32, &Path) -> bool,
     log: &dyn Fn(&Path, std::time::Duration) -> Option<String>,
 ) -> Status {
     if let Some(ac) = r.anti_cheat.first() {
@@ -224,9 +222,7 @@ pub fn status(
             .find(|p| &p.slot == slot)
             .map(|p| r.install_root.join(&p.path))
     });
-    let loaded = proxy_path.as_ref().is_some_and(|p| {
-        maps(pid).is_some_and(|text| super::runtime::mapped_paths(&text).iter().any(|q| q == p))
-    });
+    let loaded = proxy_path.is_some_and(|p| mapped(pid, &p));
     if let Some(f) = log(exe_dir, age).map(|t| read_log(&t)) {
         if !f.errors.is_empty() {
             return Status::Failed {
@@ -252,13 +248,7 @@ pub fn status(
 /// process that has run for `age` started.
 #[must_use]
 pub fn fresh_log(exe_dir: &Path, age: std::time::Duration) -> Option<String> {
-    let path = exe_dir.join(LOG);
-    let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
-    let started = std::time::SystemTime::now().checked_sub(age)?;
-    if modified + std::time::Duration::from_secs(2) < started {
-        return None;
-    }
-    std::fs::read_to_string(path).ok()
+    super::runtime::written_since(&exe_dir.join(LOG), age)
 }
 
 #[cfg(test)]
@@ -327,8 +317,8 @@ mod tests {
         }
     }
 
-    fn no_maps(_: u32) -> Option<String> {
-        None
+    fn no_maps(_: u32, _: &Path) -> bool {
+        false
     }
     fn no_log(_: &Path, _: Duration) -> Option<String> {
         None
@@ -375,7 +365,7 @@ mod tests {
             }
         );
         let running = Some((1, Path::new("/g"), Duration::from_secs(60)));
-        let mapped = |_: u32| Some("7f00 r-xp 0 0:1 1 /g/version.dll\n".to_owned());
+        let mapped = |_: u32, file: &Path| file == Path::new("/g/version.dll");
         assert_eq!(
             status(&r, running, &mapped, &no_log),
             Status::Loaded {

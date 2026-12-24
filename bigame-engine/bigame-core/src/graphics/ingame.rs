@@ -343,7 +343,7 @@ fn prefix_in_use_by(proc: &Path, prefix: &Path) -> bool {
             env.split(|b| *b == 0)
                 .filter_map(|var| var.strip_prefix(b"WINEPREFIX="))
                 .map(|v| Path::new(std::ffi::OsStr::from_bytes(v)))
-                .any(|v| match folder_seen_from(&p.path().join("root"), v) {
+                .any(|v| match seen_from(&p.path().join("root"), v) {
                     Some(folder) => Some(folder) == want,
                     None => normalize(v) == want_path,
                 })
@@ -353,7 +353,7 @@ fn prefix_in_use_by(proc: &Path, prefix: &Path) -> bool {
 
 /// The device and inode of `path` as a process whose root is `root` sees it,
 /// absolute links on the way included; `None` when it cannot be looked up.
-fn folder_seen_from(root: &Path, path: &Path) -> Option<(u64, u64)> {
+pub(super) fn seen_from(root: &Path, path: &Path) -> Option<(u64, u64)> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};

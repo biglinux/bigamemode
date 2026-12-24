@@ -14,6 +14,7 @@
 //! * Turbo ends as it was found, on every path.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -158,10 +159,11 @@ pub fn verdict(preset: Preset, outcomes: &[Outcome]) -> Verdict {
 
 /// Start the game once under the settings in force: its frame times (`None`
 /// when it rendered too few to say anything) and the profile falcond had
-/// applied while it ran.
+/// applied while it ran. `stop` ends the game early.
 fn record_run(
     plan: &MeasurementPlan,
     log_dir: &Path,
+    stop: &AtomicBool,
 ) -> Result<(Option<FrameStats>, Option<String>)> {
     std::fs::create_dir_all(log_dir)
         .with_context(|| format!("create log dir: {}", log_dir.display()))?;
@@ -181,7 +183,7 @@ fn record_run(
     let recorded = Duration::from_secs(u64::from(plan.duration_s) + u64::from(plan.start_delay_s));
     let budget = recorded + Duration::from_secs(10);
     let waited = (|| {
-        while start.elapsed() < budget {
+        while start.elapsed() < budget && !stop.load(Ordering::Relaxed) {
             if start.elapsed() > recorded && benchmark::newest_capture_in(log_dir)?.is_some() {
                 break;
             }
@@ -229,6 +231,7 @@ async fn switch(arm: Arm) -> Result<()> {
 }
 
 /// Measure what Turbo does to the game of `plan`, and leave Turbo as it was.
+/// `None` when `stop` was set meanwhile.
 ///
 /// # Errors
 /// Returns an error if the plan cannot give a comparison, or if Turbo or the
@@ -236,16 +239,18 @@ async fn switch(arm: Arm) -> Result<()> {
 pub async fn run(
     plan: &MeasurementPlan,
     log_dir: &Path,
+    stop: &AtomicBool,
     progress: impl FnMut(MeasureProgress),
-) -> Result<Measurement> {
+) -> Result<Option<Measurement>> {
     let turbo_was_on = turbo::state().await? == State::On;
     let mut profile = None;
-    let runs = take_turns(
+    let Some(runs) = take_turns(
         plan,
+        stop,
         if turbo_was_on { Arm::On } else { Arm::Off },
         switch,
         |arm| {
-            let (stats, applied) = record_run(plan, log_dir)?;
+            let (stats, applied) = record_run(plan, log_dir, stop)?;
             if arm == Arm::On {
                 profile = applied;
             }
@@ -253,7 +258,11 @@ pub async fn run(
         },
         progress,
     )
-    .await?;
+    .await?
+    else {
+        tracing::info!(target: "turbo", game = %plan.process, "the measurement was stopped");
+        return Ok(None);
+    };
 
     let outcomes = benchmark::compare_arms(&runs.off, &runs.on);
     let measurement = Measurement {
@@ -272,7 +281,7 @@ pub async fn run(
         verdict = ?measurement.verdict(),
         "measured the game with Turbo off and on"
     );
-    Ok(measurement)
+    Ok(Some(measurement))
 }
 
 #[derive(Default)]
@@ -282,14 +291,15 @@ struct Runs {
 }
 
 /// Make every run of `plan`, then bring Turbo back to `before`, also after a
-/// run that failed.
+/// run that failed or once `stop` is set, which gives `None`.
 async fn take_turns(
     plan: &MeasurementPlan,
+    stop: &AtomicBool,
     before: Arm,
     switch: impl AsyncFn(Arm) -> Result<()>,
     mut record: impl FnMut(Arm) -> Result<Option<FrameStats>>,
     mut progress: impl FnMut(MeasureProgress),
-) -> Result<Runs> {
+) -> Result<Option<Runs>> {
     anyhow::ensure!(
         plan.is_usable(),
         UserError::plain(N_(
@@ -299,6 +309,9 @@ async fn take_turns(
     let mut runs = Runs::default();
     let measured = async {
         for (position, (run, arm)) in plan.order().enumerate() {
+            if stop.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
             progress(MeasureProgress::Switching { to: arm });
             switch(arm).await?;
             let warmup = run == 1;
@@ -308,7 +321,11 @@ async fn take_turns(
                 total: plan.runs_per_arm * 2,
                 warmup,
             });
-            let stats = record(arm)?.context(UserError::plain(N_(
+            let recorded = record(arm)?;
+            if stop.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            let stats = recorded.context(UserError::plain(N_(
                 "the game rendered too few frames to measure: it may have closed, or not started through MangoHud",
             )))?;
             if !warmup {
@@ -318,15 +335,15 @@ async fn take_turns(
                 }
             }
         }
-        anyhow::Ok(())
+        anyhow::Ok(true)
     }
     .await;
 
     progress(MeasureProgress::PuttingBack);
     let put_back = switch(before).await;
-    measured?;
+    let complete = measured?;
     put_back?;
-    Ok(runs)
+    Ok(complete.then_some(runs))
 }
 
 #[cfg(test)]
@@ -362,17 +379,20 @@ mod tests {
     }
 
     /// Run [`take_turns`] with a Turbo that starts `before`; `fail_at` makes
-    /// that recording fail. Returns the result, every recorded run's arm and
-    /// Turbo's state at the end.
+    /// that recording fail, `stop_at` asks to stop during that one. Returns
+    /// the result, every recorded run's arm and Turbo's state at the end.
     async fn turns(
         plan: &MeasurementPlan,
         before: Arm,
         fail_at: Option<usize>,
-    ) -> (Result<Runs>, Vec<Arm>, Arm) {
+        stop_at: Option<usize>,
+    ) -> (Result<Option<Runs>>, Vec<Arm>, Arm) {
+        let stop = AtomicBool::new(false);
         let turbo = RefCell::new(before);
         let mut recorded = Vec::new();
         let result = take_turns(
             plan,
+            &stop,
             before,
             async |arm| {
                 *turbo.borrow_mut() = arm;
@@ -381,6 +401,7 @@ mod tests {
             |arm| {
                 assert_eq!(*turbo.borrow(), arm, "a run under the other arm's settings");
                 recorded.push(arm);
+                stop.store(Some(recorded.len()) == stop_at, Ordering::Relaxed);
                 Ok((Some(recorded.len()) != fail_at).then(|| stats(60.0)))
             },
             |_| {},
@@ -392,8 +413,8 @@ mod tests {
     #[tokio::test]
     async fn the_arms_take_turns_and_the_first_runs_are_discarded() {
         use Arm::{Off, On};
-        let (runs, recorded, _) = turns(&plan(), Off, None).await;
-        let runs = runs.unwrap();
+        let (runs, recorded, _) = turns(&plan(), Off, None, None).await;
+        let runs = runs.unwrap().unwrap();
         assert_eq!(recorded, [Off, On, On, Off, Off, On]);
         assert_eq!((runs.off.len(), runs.on.len()), (2, 2));
     }
@@ -403,9 +424,19 @@ mod tests {
     async fn turbo_ends_as_it_was() {
         for before in [Arm::Off, Arm::On] {
             for fail_at in [None, Some(1), Some(2), Some(5)] {
-                let (result, _, after) = turns(&plan(), before, fail_at).await;
+                let (result, _, after) = turns(&plan(), before, fail_at, None).await;
                 assert_eq!(result.is_err(), fail_at.is_some());
                 assert_eq!(after, before, "failing at {fail_at:?}");
+            }
+            for stop_at in [1, 3] {
+                // A run stopped halfway has no frame times either.
+                for fail_at in [None, Some(stop_at)] {
+                    let (result, recorded, after) =
+                        turns(&plan(), before, fail_at, Some(stop_at)).await;
+                    assert!(result.unwrap().is_none());
+                    assert_eq!(recorded.len(), stop_at);
+                    assert_eq!(after, before, "stopped at {stop_at}");
+                }
             }
         }
     }
@@ -426,7 +457,7 @@ mod tests {
                 ..plan()
             },
         ] {
-            let (result, recorded, _) = turns(&bad, Arm::Off, None).await;
+            let (result, recorded, _) = turns(&bad, Arm::Off, None, None).await;
             assert!(result.is_err() && recorded.is_empty(), "{bad:?}");
         }
     }

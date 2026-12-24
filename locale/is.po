@@ -239,6 +239,10 @@ msgstr "Ekki tókst að opna %s aftur"
 msgid "%s could not be removed"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "%s did not answer and is asked again later"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/launchers.rs:718
 #: bigame-engine/bigame-core/src/launchers.rs:741
 msgid "%s did not close within half a minute. Close it and try again."
@@ -405,6 +409,10 @@ msgstr "%s í gegnum OptiScaler, úr %s leiksins"
 #: bigame-engine/bigame-core/src/gamescope.rs:177
 msgid "%s upscaling is selected"
 msgstr "%s-uppskölun er valin"
+
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "%s was already stopped, and not by Big Game Mode, so it is left as it is."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:300
 msgid "%s was asked for, but no scheduler is loaded"
@@ -1294,6 +1302,14 @@ msgstr "Einfalt er ein lína efst, eins og stig 2 á Steam Deck: rammatíðni, r
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "Áður en Virkja breytir nokkru er hver skrá sem það myndi skipta út afrituð og hvert afrit athugað með SHA-256 þess. Yfirlitsskrá heldur utan um hverja skrá sem komið er fyrir, og hver þeirra er athuguð aftur eftir að hún er skrifuð; allt sem mistekst er afturkallað strax. Niðurhal OptiScaler er borið saman við SHA-256 sem útgáfan birtir. Endurheimta grafík leiks fjarlægir aðeins skrár sem eru enn nákvæmlega það sem komið var fyrir og setur hvert afrit aftur á sinn stað; skrá sem annað forrit hefur breytt síðan er látin í friði. Ekkert breytist meðan leikurinn keyrir."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "Fyrir síðustu uppfærslu: %s"
@@ -1381,6 +1397,10 @@ msgstr "Big Game Mode velur fyrir þennan leik og þetta skjákort: eigin uppska
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode velur fæsta hluta sem gefa bestu niðurstöðu fyrir þennan leik á þessu GPU. Ef eigin uppskalari leiksins er þegar bestur er ekkert sett upp. OptiScaler er notað þar sem það bætir við einhverju sem leikinn skortir — FSR 4 á RDNA 4 skjákortum — eða þar sem leikjalisti Big Game Mode skráir það sem hraðara fyrir þann leik, mælt á prófunarvélum þess. DLSS er aðeins í boði á NVIDIA RTX kortum. Aldrei er kveikt á rammamyndun sjálfkrafa: hún hækkar birta rammatíðni, ekki teiknaða, og eykur biðtíma. Leikir með svindlvörn fá enga innspýtingu."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -2775,6 +2795,14 @@ msgstr "Leikur greindur"
 msgid "Game detected. Waiting for its profile."
 msgstr "Leikur fannst. Beðið eftir sniði hans."
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is already being updated"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is updated only while no game runs"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:364
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:232
 msgid "Game library"
@@ -3403,6 +3431,10 @@ msgstr "Uppsett. Sýnt fyrir hvern leik, úr sniði hans (Af, Á, Þvingað); N�
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2833
 msgid "Installed; every replaced file was backed up"
 msgstr "Uppsett; allar skrár sem skipt var út voru afritaðar"
+
+#: bigame-engine/bigame-ui/src/widgets/error_indicator.rs
+msgid "Installing the missing packages…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:226
 msgid "Insufficient History"
@@ -4033,6 +4065,10 @@ msgstr "Net"
 msgid "Network and apps"
 msgstr "Net og forrit"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "NetworkManager samþykkti ekki breytinguna"
@@ -4192,6 +4228,10 @@ msgstr "Engir myndaðir rammar frá OptiScaler. Eigin rammamyndun leiksins, ef h
 msgid "No help available for this view."
 msgstr "Engin hjálp tiltæk fyrir þessa sýn."
 
+#: bigame-engine/bigame-ui/src/views/details/problems.rs
+msgid "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:376
 msgid "No preference asked for"
 msgstr "Ekki beðið um neitt val"
@@ -4343,6 +4383,10 @@ msgstr "Ekki uppsett. Myndsíur (skerping, litir) fyrir Vulkan- og Proton-leiki.
 msgid "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable."
 msgstr "Ekki uppsett. falcond beitir frammistöðusniði hvers leiks (orkusnið, verkstjóri örgjörva, 3D V-Cache) meðan kveikt er á Turbo; án þess beitir Turbo aðeins almennu stillingunum og forstillingunum, og þessir valkostir eru ekki tiltækir."
 
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Not left out here, but changed in Games or AI Graphics: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1596
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:451
 msgid "Not listed"
@@ -4387,10 +4431,6 @@ msgstr "Ekki mælt með"
 #: bigame-engine/bigame-ui/src/views/telemetry.rs:240
 msgid "Not reported"
 msgstr "Ekki gefið upp"
-
-#: bigame-engine/bigame-ui/src/views/settings.rs:537
-msgid "Not restored (close them and try again): %s"
-msgstr "Ekki endurheimt (lokaðu þeim og reyndu aftur): %s"
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
@@ -4657,6 +4697,10 @@ msgstr "Eitt yfirlit"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Online game information is off in Settings"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:812
@@ -5040,6 +5084,10 @@ msgstr "Gera hlé á %s?"
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:291
 msgid "Paused by Big Game Mode — frozen, using no CPU, until you resume it."
 msgstr "Big Game Mode gerði hlé — frosið, notar engan örgjörva, þar til þú lætur það halda áfram."
+
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "Paused programs are not known"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:214
 msgid "Peak today"
@@ -5995,6 +6043,10 @@ msgstr "Þjónusta"
 msgid "Service Issues Detected"
 msgstr "Vandamál með þjónustu greind"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr "Stilltu slóð hennar í línunni hér fyrir ofan: ein skrá fyrir alla leiki, vistuð strax."
@@ -6089,6 +6141,10 @@ msgstr "Svo tekið sé eftir leikjum sem þú ræsir úr Steam jafnvel þótt þ
 msgid "Softer, with more frames."
 msgstr "Mýkri, með fleiri römmum."
 
+#: bigame-ui/src/views/settings.rs
+msgid "Some games were not restored"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/home.rs:698
 #: bigame-engine/bigame-ui/src/views/home.rs:703
 #: bigame-engine/bigame-ui/src/views/settings.rs:210
@@ -6172,6 +6228,10 @@ msgstr "Ræstu leikinn úr Leikir → ⋮ → Ræsa (Turbo). Steam-leikur er ræ
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1075
 msgid "Start this game with Turbo on and this profile"
 msgstr "Ræsa þennan leik með kveikt á Turbo og þessu sniði"
+
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1464
 msgid "Started through"
@@ -6322,6 +6382,10 @@ msgstr "Skref fyrir skref"
 msgid "Still to be restored: %s"
 msgstr "Á eftir að endurheimta: %s"
 
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stop measuring"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "Stöðvunarskrifta ætti að vera algild slóð"
@@ -6329,6 +6393,10 @@ msgstr "Stöðvunarskrifta ætti að vera algild slóð"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:218
 msgid "Stopped: Turbo is off"
 msgstr "Stöðvað: slökkt er á Turbo"
+
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stopping…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/logs.rs:48
 msgid "Success"
@@ -6454,6 +6522,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "DNS-þjónar nettengingarinnar sem ber umferðina þína, eins og NetworkManager hefur þá. „Nota“ á mældum DNS-þjóni gerir hann að þeim fyrsta, og þjónarnir sem beinirinn úthlutar eru ekki lengur notaðir. Fyrir fyrstu breytinguna eru DNS-stillingar tengingarinnar vistaðar í ~/.local/state/bigame-mode/network; „Endurheimta fyrri“ setur þær aftur og fjarlægir afritið. Hraðari uppfletting lækkar ekki biðtíma leiks eftir að hann hefur tengst."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
@@ -6675,6 +6747,10 @@ msgstr "Listinn hefur ekki þennan leik: flestir leikir án svindlvarnar eru ekk
 msgid "The list has more than one game under this Steam id; this is the newest, and may be another edition."
 msgstr "Listinn hefur fleiri en einn leik undir þessu Steam-auðkenni; þetta er sá nýjasti og gæti verið önnur útgáfa."
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "The list of paused programs, %s, cannot be read. One of them may still be frozen, and nothing more is paused until that file is repaired or deleted."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:399
 msgid "The machine at a glance, then the recommendations for its own hardware and packages, with the checks that passed."
 msgstr "Vélin í hnotskurn, síðan ráðleggingarnar fyrir hennar eigin vélbúnað og pakka, ásamt prófunum sem stóðust."
@@ -6843,9 +6919,9 @@ msgstr "Þjónustan brást"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "Þjónustan keyrir en ekki er hægt að lesa stöðuskrá hennar; ekkert sem hún gerir er hægt að staðfesta."
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "Stillingin var vistuð, en NetworkManager gat ekki virkjað hana núna"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7048,6 +7124,14 @@ msgstr "Ekki tókst að skipta um stöðu Turbo milli tveggja keyrslna"
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Ekki tókst að kveikja á Turbo; leikurinn ræsist án sniðs síns. Sjá Heim."
 
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off: %s"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
 msgstr "Turbo skilar nákvæmlega því sem það kom að og leikjasniðin þín ná til leiksins."
@@ -7063,6 +7147,10 @@ msgstr "Turbo með einum smelli"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:114
 msgid "Turbo is falcond's service, as systemd reports it: on means enabled and running, off means stopped. Nothing is claimed that systemd does not confirm."
 msgstr "Turbo er þjónusta falcond, eins og systemd tilkynnir hana: á þýðir virk og í gangi, af þýðir stöðvuð. Ekkert er fullyrt sem systemd staðfestir ekki."
+
+#: bigame-engine/bigame-ui/src/window.rs
+msgid "Turbo is not back to normal"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:144
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:149
@@ -7672,6 +7760,10 @@ msgstr "Hvaða CCD leikir taka fram yfir meðan kveikt er á Turbo"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "Hvaða CCD þessi leikur tekur fram yfir"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"
@@ -9533,6 +9625,14 @@ msgstr "vinnsluþráðurinn stöðvaðist"
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1325
 msgid "there is no earlier version to go back to"
 msgstr "engin eldri útgáfa er til að fara aftur í"
+
+#: bigame-core/src/graphics/transaction.rs
+msgid "these files could not be put back, and Restore tries them again: %s"
+msgstr ""
+
+#: bigame-core/src/graphics/mod.rs
+msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:484
 #: bigame-engine/bigame-core/src/recommend.rs:173

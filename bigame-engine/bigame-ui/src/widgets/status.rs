@@ -131,6 +131,10 @@ impl Chip {
 /// right, the value selectable so a path or a command can be copied.
 #[must_use]
 pub fn fact_row(name: &str, value: &str) -> adw::ActionRow {
+    fact(name, value).0
+}
+
+fn fact(name: &str, value: &str) -> (adw::ActionRow, gtk4::Label) {
     let row = adw::ActionRow::builder()
         .title(name)
         .use_markup(false)
@@ -150,7 +154,7 @@ pub fn fact_row(name: &str, value: &str) -> adw::ActionRow {
         .valign(gtk4::Align::Center)
         .build();
     row.add_suffix(&v);
-    row
+    (row, v)
 }
 
 /// A paragraph in an expander's body: what something means, or why it is
@@ -198,7 +202,57 @@ pub fn command_row(command: &str) -> adw::ActionRow {
 pub struct StatusRow {
     row: adw::ExpanderRow,
     chip: Chip,
-    body: std::rc::Rc<std::cell::RefCell<Vec<gtk4::Widget>>>,
+    body: std::rc::Rc<std::cell::RefCell<Vec<Shown>>>,
+}
+
+/// One line of a body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    /// A label and its value.
+    Fact(String, String),
+    /// A paragraph.
+    Note(String),
+    /// A command to copy.
+    Command(String),
+    /// A row built by the page.
+    Row(gtk4::Widget),
+}
+
+/// A line on screen, with its row and a fact's value.
+struct Shown {
+    line: Line,
+    row: gtk4::Widget,
+    value: Option<gtk4::Label>,
+}
+
+impl Shown {
+    fn new(line: Line) -> Self {
+        let (row, value) = match &line {
+            Line::Fact(name, value) => {
+                let (row, label) = fact(name, value);
+                (row.upcast(), Some(label))
+            }
+            Line::Note(text) => (note_row(text).upcast(), None),
+            Line::Command(command) => (command_row(command).upcast(), None),
+            Line::Row(row) => (row.clone(), None),
+        };
+        Self { line, row, value }
+    }
+
+    /// Say `line` in the row there is; `false` when it takes another row.
+    fn say(&mut self, line: &Line) -> bool {
+        if self.line == *line {
+            return true;
+        }
+        match (&self.line, line, &self.value) {
+            (Line::Fact(old, _), Line::Fact(new, value), Some(label)) if old == new => {
+                label.set_label(value);
+            }
+            _ => return false,
+        }
+        self.line = line.clone();
+        true
+    }
 }
 
 impl StatusRow {
@@ -236,14 +290,24 @@ impl StatusRow {
         self.row.set_tooltip_text(Some(&label(state)));
     }
 
-    /// Replace the body with `rows`.
-    pub fn set_body(&self, rows: Vec<gtk4::Widget>) {
-        for w in self.body.borrow_mut().drain(..) {
-            self.row.remove(&w);
+    /// Show `lines`. Rows that say the same stay, with the focus and what a
+    /// screen reader is reading; those after the first other one are built
+    /// again.
+    pub fn set_body(&self, lines: Vec<Line>) {
+        let mut body = self.body.borrow_mut();
+        let kept = body
+            .iter_mut()
+            .zip(&lines)
+            .map(|(shown, line)| shown.say(line))
+            .take_while(|same| *same)
+            .count();
+        for gone in body.drain(kept..) {
+            self.row.remove(&gone.row);
         }
-        for w in rows {
-            self.row.add_row(&w);
-            self.body.borrow_mut().push(w);
+        for line in lines.into_iter().skip(kept) {
+            let shown = Shown::new(line);
+            self.row.add_row(&shown.row);
+            body.push(shown);
         }
     }
 }
@@ -251,7 +315,7 @@ impl StatusRow {
 /// The body of a status row, built line by line.
 #[derive(Default)]
 pub struct Body {
-    rows: Vec<gtk4::Widget>,
+    lines: Vec<Line>,
 }
 
 impl Body {
@@ -264,7 +328,8 @@ impl Body {
     /// A label / value fact.
     #[must_use]
     pub fn fact(mut self, name: &str, value: &str) -> Self {
-        self.rows.push(fact_row(name, value).upcast());
+        self.lines
+            .push(Line::Fact(name.to_owned(), value.to_owned()));
         self
     }
 
@@ -280,21 +345,21 @@ impl Body {
     /// A paragraph.
     #[must_use]
     pub fn note(mut self, text: &str) -> Self {
-        self.rows.push(note_row(text).upcast());
+        self.lines.push(Line::Note(text.to_owned()));
         self
     }
 
     /// A command to copy.
     #[must_use]
     pub fn command(mut self, command: &str) -> Self {
-        self.rows.push(command_row(command).upcast());
+        self.lines.push(Line::Command(command.to_owned()));
         self
     }
 
-    /// The rows.
+    /// The lines.
     #[must_use]
-    pub fn build(self) -> Vec<gtk4::Widget> {
-        self.rows
+    pub fn build(self) -> Vec<Line> {
+        self.lines
     }
 }
 

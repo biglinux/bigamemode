@@ -256,6 +256,10 @@ msgstr "%s nije bilo moguće ponovno otvoriti"
 msgid "%s could not be removed"
 msgstr ""
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "%s did not answer and is asked again later"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/launchers.rs:718
 #: bigame-engine/bigame-core/src/launchers.rs:741
 msgid "%s did not close within half a minute. Close it and try again."
@@ -422,6 +426,10 @@ msgstr "%s putem alata OptiScaler, iz igrinog %s"
 #: bigame-engine/bigame-core/src/gamescope.rs:177
 msgid "%s upscaling is selected"
 msgstr "Odabrano je povećanje rezolucije %s"
+
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "%s was already stopped, and not by Big Game Mode, so it is left as it is."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:300
 msgid "%s was asked for, but no scheduler is loaded"
@@ -1311,6 +1319,14 @@ msgstr "Osnovni je jedan redak na vrhu, kao razina 2 na Steam Decku: broj sliči
 msgid "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs."
 msgstr "Prije nego što Primijeni išta promijeni, svaka datoteka koju bi zamijenio sprema se u sigurnosnu kopiju, a svaka kopija provjerava se prema svom SHA-256. Manifest bilježi svaku postavljenu datoteku, a svaka se ponovno provjerava nakon zapisivanja; sve što ne prođe provjeru odmah se poništava. Preuzeti OptiScaler provjerava se prema SHA-256 koji objavljuje njegovo izdanje. Vrati grafiku igre uklanja samo datoteke koje su i dalje točno onakve kakve su postavljene i vraća svaku sigurnosnu kopiju; datoteka koju je u međuvremenu promijenio drugi program ostaje netaknuta. Ništa se ne mijenja dok igra radi."
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2290
 msgid "Before the last update: %s"
 msgstr "Prije zadnjeg ažuriranja: %s"
@@ -1398,6 +1414,10 @@ msgstr "Big Game Mode bira za ovu igru i ovu grafičku karticu: vlastiti alat ig
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:516
 msgid "Big Game Mode picks the fewest components that give the best result for this game on this GPU. If the game's own upscaler is already the best, nothing is installed. OptiScaler is used where it adds something the game lacks — FSR 4 on RDNA 4 graphics cards — or where Big Game Mode's game list records it as faster for that game, measured on its test machines. DLSS is offered only on NVIDIA RTX cards. Frame generation is never switched on by itself: it raises the presented frame rate, not the rendered one, and adds latency. Games with anti-cheat get no injection at all."
 msgstr "Big Game Mode odabire najmanje komponenti koje daju najbolji rezultat za ovu igru na ovom GPU-u. Ako je vlastiti alat igre za povećanje rezolucije već najbolji, ništa se ne instalira. OptiScaler se koristi kad dodaje nešto što igri nedostaje — FSR 4 na grafičkim karticama RDNA 4 — ili kad ga popis igara Big Game Mode bilježi kao brži za tu igru, prema mjerenjima na testnim računalima. DLSS se nudi samo na karticama NVIDIA RTX. Generiranje sličica nikad se ne uključuje samo od sebe: povećava prikazani broj sličica u sekundi, a ne iscrtani, i dodaje latenciju. Igre s anti-cheat zaštitom ne dobivaju nikakvo ubacivanje."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Big Game Mode set %s on the connection “%s”; its previous settings are kept"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs
 msgid "Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept"
@@ -2793,6 +2813,14 @@ msgstr "Igra otkrivena"
 msgid "Game detected. Waiting for its profile."
 msgstr "Igra je otkrivena. Čeka se njezin profil."
 
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is already being updated"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Game information is updated only while no game runs"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/health.rs:364
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:232
 msgid "Game library"
@@ -3421,6 +3449,10 @@ msgstr "Instalirano. Prikazuje se po igri, prema njezinu profilu (Isključeno, U
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2833
 msgid "Installed; every replaced file was backed up"
 msgstr "Instalirano; za svaku zamijenjenu datoteku napravljena je sigurnosna kopija"
+
+#: bigame-engine/bigame-ui/src/widgets/error_indicator.rs
+msgid "Installing the missing packages…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:226
 msgid "Insufficient History"
@@ -4051,6 +4083,10 @@ msgstr "Mreža"
 msgid "Network and apps"
 msgstr "Mreža i aplikacije"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager could not apply the change"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:492
 msgid "NetworkManager did not accept the change"
 msgstr "NetworkManager nije prihvatio promjenu"
@@ -4210,6 +4246,10 @@ msgstr "Nema generiranih sličica iz OptiScalera. Vlastito generiranje sličica 
 msgid "No help available for this view."
 msgstr "Za ovaj prikaz nema dostupne pomoći."
 
+#: bigame-engine/bigame-ui/src/views/details/problems.rs
+msgid "No power profile service answers, so games run without performance mode. Install power-profiles-daemon, or tuned-ppd where tuned is used."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:376
 msgid "No preference asked for"
 msgstr "Nije zatražena preferencija"
@@ -4361,6 +4401,10 @@ msgstr "Nije instalirano. Vizualni filtri (izoštravanje, boja) za Vulkan i Prot
 msgid "Not installed. falcond applies each game's performance profile (power profile, CPU scheduler, 3D V-Cache) while Turbo is on; without it Turbo applies only the general settings and presets, and these options are unavailable."
 msgstr "Nije instalirano. falcond primjenjuje profil performansi svake igre (profil napajanja, raspoređivač CPU-a, 3D V-Cache) dok je Turbo uključen; bez njega Turbo primjenjuje samo opće postavke i predloške, a ove opcije nisu dostupne."
 
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Not left out here, but changed in Games or AI Graphics: %s."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1596
 #: bigame-engine/bigame-ui/src/widgets/game_info_tags.rs:451
 msgid "Not listed"
@@ -4405,10 +4449,6 @@ msgstr "Nije preporučeno"
 #: bigame-engine/bigame-ui/src/views/telemetry.rs:240
 msgid "Not reported"
 msgstr "Ne javlja se"
-
-#: bigame-engine/bigame-ui/src/views/settings.rs:537
-msgid "Not restored (close them and try again): %s"
-msgstr "Nije vraćeno (zatvorite ih i pokušajte ponovno): %s"
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1133
 msgid "Not set up"
@@ -4675,6 +4715,10 @@ msgstr "Jedan pregled"
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/game_info.rs
+msgid "Online game information is off in Settings"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/tuning.rs:812
@@ -5058,6 +5102,10 @@ msgstr "Pauzirati %s?"
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:291
 msgid "Paused by Big Game Mode — frozen, using no CPU, until you resume it."
 msgstr "Pauzirao Big Game Mode — zamrznut, ne koristi CPU dok ga ne nastavite."
+
+#: bigame-engine/bigame-ui/src/views/details/extras.rs
+msgid "Paused programs are not known"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_info_panel.rs:214
 msgid "Peak today"
@@ -6013,6 +6061,10 @@ msgstr "Usluga"
 msgid "Service Issues Detected"
 msgstr "Otkriveni problemi s uslugom"
 
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Set by hand"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:1277
 msgid "Set its path in the row above: one file for every game, saved at once."
 msgstr "Postavite njegovu putanju u retku iznad: jedna datoteka za svaku igru, sprema se odmah."
@@ -6107,6 +6159,10 @@ msgstr "Kako bi se igre koje pokrenete iz Steama primijetile i kad je ovaj prozo
 msgid "Softer, with more frames."
 msgstr "Mekše, s više sličica."
 
+#: bigame-ui/src/views/settings.rs
+msgid "Some games were not restored"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/home.rs:698
 #: bigame-engine/bigame-ui/src/views/home.rs:703
 #: bigame-engine/bigame-ui/src/views/settings.rs:210
@@ -6190,6 +6246,10 @@ msgstr "Pokrenite igru putem Igre → ⋮ → Pokreni (Turbo). Igru sa Steama po
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1075
 msgid "Start this game with Turbo on and this profile"
 msgstr "Pokreni ovu igru s uključenim Turbom i ovim profilom"
+
+#: bigame-engine/bigame-ui/src/crash_watch.rs
+msgid "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1464
 msgid "Started through"
@@ -6340,6 +6400,10 @@ msgstr "Korak po korak"
 msgid "Still to be restored: %s"
 msgstr "Još treba vratiti: %s"
 
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stop measuring"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "Skripta za zaustavljanje treba biti apsolutna putanja"
@@ -6347,6 +6411,10 @@ msgstr "Skripta za zaustavljanje treba biti apsolutna putanja"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:218
 msgid "Stopped: Turbo is off"
 msgstr "Zaustavljeno: Turbo je isključen"
+
+#: bigame-engine/bigame-ui/src/views/measure_dialog.rs
+msgid "Stopping…"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/logs.rs:48
 msgid "Success"
@@ -6472,6 +6540,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:62
 msgid "The DNS servers of the network connection that carries your traffic, as NetworkManager has them. \"Use\" on a measured resolver makes it the first one, and the servers your router hands out are no longer used. Before the first change, the connection's DNS settings are saved in ~/.local/state/bigame-mode/network; \"Restore previous\" puts them back and removes the copy. A faster lookup does not lower the latency of a game once it has connected."
 msgstr "DNS poslužitelji mrežne veze koja prenosi vaš promet, kako ih ima NetworkManager. „Koristi” uz izmjereni razrješivač čini ga prvim, a poslužitelji koje dodjeljuje vaš usmjerivač više se ne koriste. Prije prve promjene DNS postavke veze spremaju se u ~/.local/state/bigame-mode/network; „Vrati prethodno” ih vraća i uklanja kopiju. Brži upit ne smanjuje latenciju igre nakon što se ona poveže."
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "The DNS settings set by hand are back"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:519
 msgid "The Default or Gamer theme, light, dark or the desktop's. Only the look changes."
@@ -6694,6 +6766,10 @@ msgstr "Ove igre nema na popisu: većina igara bez anti-cheata nije na njemu."
 msgid "The list has more than one game under this Steam id; this is the newest, and may be another edition."
 msgstr "Popis ima više igara s ovim Steam ID-om; ovo je najnovija i može biti drugo izdanje."
 
+#: bigame-engine/bigame-core/src/processes.rs
+msgid "The list of paused programs, %s, cannot be read. One of them may still be frozen, and nothing more is paused until that file is repaired or deleted."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:399
 msgid "The machine at a glance, then the recommendations for its own hardware and packages, with the checks that passed."
 msgstr "Računalo na prvi pogled, zatim preporuke za njegov vlastiti hardver i pakete, s provjerama koje su prošle."
@@ -6862,9 +6938,9 @@ msgstr "Usluga nije uspjela"
 msgid "The service runs but its status file cannot be read; nothing it does can be verified."
 msgstr "Usluga radi, ali njezinu datoteku stanja nije moguće pročitati; ništa što radi ne može se provjeriti."
 
-#: bigame-engine/bigame-core/src/dns_config.rs:496
-msgid "The setting was saved, but NetworkManager could not apply it now"
-msgstr "Postavka je spremljena, ali je NetworkManager sada nije mogao primijeniti"
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "The settings from before could not be put back either; they are saved, and “Restore previous” tries again"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:254
 msgid "The sharper picture of Turbo in Visual quality costs frames in this game. Keep it on if the picture is worth them."
@@ -7068,6 +7144,14 @@ msgstr "Turbo se nije mogao prebaciti između dva pokretanja"
 msgid "Turbo could not be switched on; the game starts without its profile. See Home."
 msgstr "Turbo nije moguće uključiti; igra se pokreće bez svog profila. Pogledajte Početnu."
 
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "Turbo could not be turned off: %s"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "Turbo gives back exactly what it found, and your game profiles reach the game."
 msgstr "Turbo vraća točno ono što je zatekao, a vaši profili igara stižu do igre."
@@ -7083,6 +7167,10 @@ msgstr "Turbo jednim klikom"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:114
 msgid "Turbo is falcond's service, as systemd reports it: on means enabled and running, off means stopped. Nothing is claimed that systemd does not confirm."
 msgstr "Turbo je usluga falcond, kako je javlja systemd: uključeno znači omogućeno i pokrenuto, isključeno znači zaustavljeno. Ne tvrdi se ništa što systemd ne potvrdi."
+
+#: bigame-engine/bigame-ui/src/window.rs
+msgid "Turbo is not back to normal"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:144
 #: bigame-engine/bigame-ui/src/views/details/overview.rs:149
@@ -7693,6 +7781,10 @@ msgstr "Koji CCD igre preferiraju dok je Turbo uključen"
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:405
 msgid "Which CCD this game prefers"
 msgstr "Koji CCD ova igra preferira"
+
+#: bigame-engine/bigame-ui/src/views/details/dns.rs
+msgid "Which DNS settings should come back?"
+msgstr ""
 
 #: data/com.biglinux.BiGameMode.metainfo.xml:78
 msgid "While a game runs, Big Game Mode reads nothing behind it, watches only for the game to close, and its disk reads wait for the game"
@@ -9556,6 +9648,14 @@ msgstr "radna nit se zaustavila"
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1325
 msgid "there is no earlier version to go back to"
 msgstr "nema ranije verzije na koju se može vratiti"
+
+#: bigame-core/src/graphics/transaction.rs
+msgid "these files could not be put back, and Restore tries them again: %s"
+msgstr ""
+
+#: bigame-core/src/graphics/mod.rs
+msgid "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/booster/plan.rs:484
 #: bigame-engine/bigame-core/src/recommend.rs:173

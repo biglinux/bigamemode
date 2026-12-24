@@ -1241,12 +1241,29 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
         });
     }
 
-    // A look is written to vkBasalt's own file, so that is the file used.
-    let point_at_user_file = {
+    // A look is written to vkBasalt's own file, so that is the file used; a
+    // file of the person's elsewhere comes back with their own look.
+    let point_at_file = {
         let (saver, quiet) = (Rc::clone(saver), Rc::clone(&quiet));
-        Rc::new(move || {
+        Rc::new(move |style: Style| {
             let file = vkb::user_config();
-            let path = file.exists().then(|| file.to_string_lossy().into_owned());
+            let path = {
+                let mut shared = saver.shared().borrow_mut();
+                let upscaling = &mut shared.upscaling;
+                if style == Style::Own {
+                    upscaling.vkbasalt_own_config_path.take()
+                } else {
+                    let own = upscaling
+                        .vkbasalt_config_path
+                        .take()
+                        .filter(|p| std::path::Path::new(p) != file);
+                    if own.is_some() {
+                        upscaling.vkbasalt_own_config_path = own;
+                    }
+                    None
+                }
+            }
+            .or_else(|| file.exists().then(|| file.to_string_lossy().into_owned()));
             quiet.set(true);
             conf.set_text(&path.clone().unwrap_or_else(|| {
                 vkb::default_config().map_or_else(String::new, |p| p.to_string_lossy().into_owned())
@@ -1271,11 +1288,11 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
     };
     let apply = {
         let (row, previous) = (look.row.clone(), Rc::clone(&previous));
-        let (point, revert) = (Rc::clone(&point_at_user_file), Rc::clone(&revert));
+        let (point, revert) = (Rc::clone(&point_at_file), Rc::clone(&revert));
         Rc::new(move |style: Style, id: &str| match vkb::set_style(style) {
             Ok(()) => {
                 id.clone_into(&mut previous.borrow_mut());
-                point();
+                point(style);
                 crate::widgets::toast::show(
                     &row,
                     &i18n("Saved. It applies the next time a game starts."),
@@ -1478,22 +1495,37 @@ fn build_monitoring(m: &Machine) -> adw::PreferencesGroup {
     style.row.add_suffix(&launch::mangohud_style_button());
     group.add(&style.row);
     let row = style.row.clone();
+    let picker = style.clone();
+    let previous = RefCell::new(style.value());
+    // Set while a choice that failed is put back: not a choice of its own.
+    let reverting = Cell::new(false);
     style.connect_changed(move |value| {
+        if reverting.get() {
+            return;
+        }
         let chosen = match value {
             "basic" => Style::Basic,
             "full" => Style::Full,
             _ => Style::Own,
         };
         match bigame_core::mangohud::set_style(chosen) {
-            Ok(()) => crate::widgets::toast::show(
-                &row,
-                &i18n("Saved. It applies the next time a game starts."),
-            ),
-            Err(e) => crate::widgets::toast::error(
-                &row,
-                &i18n("Could not change MangoHud's file"),
-                &error_text(&e),
-            ),
+            Ok(()) => {
+                value.clone_into(&mut previous.borrow_mut());
+                crate::widgets::toast::show(
+                    &row,
+                    &i18n("Saved. It applies the next time a game starts."),
+                );
+            }
+            Err(e) => {
+                crate::widgets::toast::error(
+                    &row,
+                    &i18n("Could not change MangoHud's file"),
+                    &error_text(&e),
+                );
+                reverting.set(true);
+                picker.set(&previous.borrow());
+                reverting.set(false);
+            }
         }
     });
     group

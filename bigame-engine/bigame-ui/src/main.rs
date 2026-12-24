@@ -106,7 +106,12 @@ fn main() -> libadwaita::glib::ExitCode {
         let mut failed = false;
         for (game, result) in results {
             match result {
-                Ok(_) => println!("restored: {game}"),
+                Ok(done) => {
+                    println!("restored: {game}");
+                    for file in &done.files {
+                        print_left(file);
+                    }
+                }
                 Err(e) => {
                     failed = true;
                     println!("NOT restored: {game} — {e:#}");
@@ -122,6 +127,31 @@ fn main() -> libadwaita::glib::ExitCode {
     init_tracing();
     i18n::init();
     app::run()
+}
+
+/// Print what a restore left in the game or kept a copy of.
+fn print_left(file: &bigame_core::graphics::transaction::FileOutcome) {
+    use bigame_core::graphics::transaction::FileOutcome;
+    match file {
+        FileOutcome::Removed(_) | FileOutcome::Restored(_) | FileOutcome::WasMissing(_) => {}
+        FileOutcome::KeptChanged(path) => println!(
+            "  left alone, another program changed it: {}",
+            path.display()
+        ),
+        FileOutcome::Unreachable(path) => {
+            println!("  left behind a folder that is a link: {}", path.display());
+        }
+        FileOutcome::EditedCopyKept(path, copy) => println!(
+            "  your edited {} was kept in {}",
+            path.display(),
+            copy.display()
+        ),
+        FileOutcome::OriginalKept(path, copy) => println!(
+            "  the original {} has no folder to go back to; kept in {}",
+            path.display(),
+            copy.display()
+        ),
+    }
 }
 
 /// Where Big Game Mode's own records go.

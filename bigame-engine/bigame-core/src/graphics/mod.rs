@@ -199,10 +199,11 @@ impl Target {
 
 /// The key of `target`'s record under `state`: [`Target::key`], or, for a
 /// game with no Steam id, the key it was recorded under before it was moved.
-/// That key holds a hash of the old folder. The record is the game's when its
-/// folder is this one, or when that folder is gone, it names the same process
-/// and title, and this folder holds a file that was placed; of two such
-/// records neither is taken.
+/// That key holds the process name, which can be that of an Unreal bootstrap
+/// or of the game it starts, and a hash of the old folder. The record is the
+/// game's when it names either and its folder is this one, or when that folder
+/// is gone, it has the same title, and this folder holds a file that was
+/// placed; of two such records neither is taken.
 #[must_use]
 pub fn record_key(state: &Path, target: &Target) -> String {
     let key = target.key();
@@ -218,24 +219,26 @@ pub fn record_key(state: &Path, target: &Target) -> String {
         let Ok(Some(m)) = manifest::Manifest::load(state, &other) else {
             continue;
         };
-        if !m
-            .process
-            .as_deref()
-            .is_some_and(|p| p.eq_ignore_ascii_case(&target.process))
-        {
+        let root = &target.install_root;
+        let same_game = || {
+            m.process.as_deref().is_some_and(|p| {
+                goes_by(root, p, &target.process) || goes_by(root, &target.process, p)
+            })
+        };
+        if m.is_for(root) {
+            if same_game() {
+                return other;
+            }
             continue;
-        }
-        if m.is_for(&target.install_root) {
-            return other;
         }
         let same_title = m.title.as_ref().is_none_or(|t| *t == target.name);
         if same_title
-            && followed(&m, &target.install_root).is_some_and(|m| {
-                m.entries.is_empty()
-                    || transaction::verify(&m)
-                        .iter()
-                        .any(|(_, s)| *s == transaction::FileState::Intact)
+            && followed(&m, root).is_some_and(|m| {
+                transaction::verify(&m)
+                    .iter()
+                    .any(|(_, s)| *s == transaction::FileState::Intact)
             })
+            && same_game()
         {
             moved.push(other);
         }
@@ -624,8 +627,9 @@ pub fn analyze(target: &Target, cfg: &config::AiGraphicsConfig) -> Analysis {
     let plan = plan::plan(&report, cfg, &context);
     let status =
         unusable.unwrap_or_else(|| status_of(installed.as_ref(), running.as_ref(), &scanned));
-    let maps = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok();
-    let live_maps = running.as_ref().and_then(|g| maps(g.pid));
+    let live_maps = running
+        .as_ref()
+        .and_then(|g| std::fs::read_to_string(format!("/proc/{}/maps", g.pid)).ok());
     let mut native = runtime::native_runtime(live_maps.as_deref());
     native.fsr4_upgrade_env = running
         .as_ref()
@@ -636,7 +640,7 @@ pub fn analyze(target: &Target, cfg: &config::AiGraphicsConfig) -> Analysis {
     let live = running
         .as_ref()
         .and_then(|g| runtime::process_age(g.pid).map(|age| (g.pid, exe_dir.as_path(), age)));
-    let neural = external::status(&report, live, &maps, &external::fresh_log);
+    let neural = external::status(&report, live, &runtime::has_mapped, &external::fresh_log);
     tracing::info!(target: "graphics", game = %target.process, backend = plan.backend.id(),
         standing = ?plan.standing, summary = %plan.summary,
         frame_generation = ?plan.frame_generation, "graphics plan generated");
@@ -721,7 +725,7 @@ fn status_of(
     runtime::status(
         installed,
         live.map(|(pid, age)| (pid, exe_dir.as_path(), age)),
-        &|pid| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok(),
+        &runtime::has_mapped,
         &runtime::fresh_log,
     )
 }
@@ -763,7 +767,7 @@ fn status_in(state: &Path, target: &Target, pid: impl FnOnce() -> Option<u32>) -
     runtime::status(
         Some(&installed),
         live.map(|(pid, age)| (pid, exe_dir.as_path(), age)),
-        &|pid| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok(),
+        &runtime::has_mapped,
         &runtime::fresh_log,
     )
 }
@@ -790,8 +794,8 @@ fn status_running_in(
 /// The running game as its record knows it. A Steam game is found by its id;
 /// any other by the name it was recorded under, since its identity has no
 /// folder, and in the folder `library` gives when the recorded one is gone.
-/// With two games of one name, it is the one whose files the process has
-/// mapped, or none.
+/// Many games run as `Game.exe`, so it is the recorded one only when the
+/// process has a file of its folder mapped.
 fn recorded_target(
     state: &Path,
     game: &crate::running::GameIdentity,
@@ -805,7 +809,7 @@ fn recorded_target(
             install_root: root.clone(),
         });
     }
-    let mut found: Vec<Target> = installed_in(state)
+    let found: Vec<Target> = installed_in(state)
         .into_iter()
         .filter(|t| t.app_id.is_none())
         .filter_map(|t| {
@@ -816,15 +820,8 @@ fn recorded_target(
             }
         })
         .filter(|t| goes_by(&t.install_root, &t.process, &game.process_name))
+        .filter(|t| runtime::has_mapped(game.pid, &t.install_root))
         .collect();
-    if found.len() > 1 {
-        let maps = std::fs::read_to_string(format!("/proc/{}/maps", game.pid)).ok()?;
-        let mapped = runtime::mapped_paths(&maps);
-        found.retain(|t| {
-            std::fs::canonicalize(&t.install_root)
-                .is_ok_and(|root| mapped.iter().any(|m| m.starts_with(&root)))
-        });
-    }
     <[Target; 1]>::try_from(found).ok().map(|[only]| only)
 }
 
@@ -894,7 +891,6 @@ pub fn is_running(target: &Target) -> bool {
 /// and under Wine every one has its `.exe` in its command line. Reading the
 /// maps of every process would take a second with a browser open.
 fn mapping_process(proc: &Path, root: &Path) -> Option<u32> {
-    let root = std::fs::canonicalize(root).ok()?;
     let me = std::process::id();
     std::fs::read_dir(proc).ok()?.flatten().find_map(|p| {
         let pid: u32 = p.file_name().to_str()?.parse().ok()?;
@@ -903,11 +899,7 @@ fn mapping_process(proc: &Path, root: &Path) -> Option<u32> {
         }
         let cmdline = std::fs::read(p.path().join("cmdline")).ok()?;
         memchr::memmem::find(&cmdline.to_ascii_lowercase(), b".exe")?;
-        let maps = std::fs::read_to_string(p.path().join("maps")).ok()?;
-        runtime::mapped_paths(&maps)
-            .iter()
-            .any(|m| m.starts_with(&root))
-            .then_some(pid)
+        runtime::process_has_mapped(&p.path(), root).then_some(pid)
     })
 }
 
@@ -938,10 +930,11 @@ struct Env<'a> {
     running: Running<'a>,
 }
 
-/// Run `change` to `target`'s files under its lock, then drop from the cache
-/// the releases it leaves unused.
+/// Run `change` to `target`'s files under its lock, with the cache kept as it
+/// is, then drop from the cache the releases it leaves unused.
 fn change<R>(target: &Target, change: impl FnOnce(&Env) -> anyhow::Result<R>) -> anyhow::Result<R> {
     let (state, cache) = (state_dir(), optiscaler::cache_dir());
+    let held = optiscaler::hold(&cache)?;
     let done = locked(&state, target, || {
         change(&Env {
             state: &state,
@@ -950,6 +943,7 @@ fn change<R>(target: &Target, change: impl FnOnce(&Env) -> anyhow::Result<R>) ->
             running: &is_running,
         })
     });
+    drop(held);
     tidy_cache(&state, &cache);
     done
 }
@@ -1427,7 +1421,8 @@ fn update_in(
 /// Returns an error if there was no update to go back from, or as
 /// [`update`].
 pub fn go_back(target: &Target, plan: &plan::Plan) -> anyhow::Result<manifest::Manifest> {
-    let m = installed_manifest(&state_dir(), target)?;
+    let state = state_dir();
+    let m = locked(&state, target, || installed_manifest(&state, target))?;
     let previous = m
         .previous
         .ok_or_else(|| UserError::plain(N_("there is no earlier version to go back to")))?;
@@ -1482,6 +1477,27 @@ pub struct Restoration {
     pub settings_error: Option<text::Text>,
 }
 
+/// What is said of [`Restoration::behind_links`].
+pub const BEHIND_LINKS: &str = N_(
+    "these files stayed in the game, as their folder is a link now; Restore finishes once it is a folder again: %s",
+);
+
+impl Restoration {
+    /// The files left behind a folder that is a link now, as a list to read;
+    /// empty when there are none.
+    #[must_use]
+    pub fn behind_links(&self) -> String {
+        self.files
+            .iter()
+            .filter_map(|o| match o {
+                transaction::FileOutcome::Unreachable(path) => Some(path.display().to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 /// Remove everything Big Game Mode placed in `target`, restoring originals —
 /// files, and the game's own settings Apply switched on — then the cached
 /// releases no game uses any more. The files are put back even when the
@@ -1528,8 +1544,12 @@ fn versions_in_use(state: &Path) -> Vec<String> {
 
 /// Drop from the download cache what no game needs (see
 /// [`optiscaler::prune_cache`]). Run after every change to what is
-/// installed; a release fetched in the last day stays for the next Apply.
+/// installed; a release fetched in the last day stays for the next Apply. While
+/// another change uses the cache nothing goes: that one tidies after itself.
 fn tidy_cache(state: &Path, cache: &Path) {
+    let Some(_alone) = optiscaler::hold_alone(cache) else {
+        return;
+    };
     let freed = optiscaler::prune_cache(
         cache,
         &versions_in_use(state),
@@ -1583,7 +1603,8 @@ pub fn installed_with_anti_cheat() -> Vec<(String, String)> {
         let Ok(Some(m)) = manifest::Manifest::load(&state, &key) else {
             continue;
         };
-        if m.state != manifest::State::Installed || !m.install_root.is_dir() {
+        if m.state != manifest::State::Installed || m.entries.is_empty() || !m.install_root.is_dir()
+        {
             continue;
         }
         let scanned = scan::scan(&m.install_root, m.process.as_deref());
@@ -1598,7 +1619,8 @@ pub fn installed_with_anti_cheat() -> Vec<(String, String)> {
 
 /// Restore every game AI Graphics changed ([`restore`]), as before removing
 /// Big Game Mode: each game's title and how it went, an error when anything
-/// of Big Game Mode's is left, the game's own setting included. An apply that
+/// of Big Game Mode's is left, a file behind a link and the game's own setting
+/// included. An apply that
 /// did not finish is undone too. A game that runs is left as it is (and
 /// said), and so is a record that does not load, or does not name its game's
 /// process and folder the way its key does. Empty only when no game has a
@@ -1606,6 +1628,17 @@ pub fn installed_with_anti_cheat() -> Vec<(String, String)> {
 #[must_use]
 pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
     restore_all_in(&state_dir(), &restore)
+}
+
+/// The manifest of `key`, read again after any change under way when there is
+/// none: an update takes the files out and records the new ones a moment
+/// later.
+fn settled_manifest(state: &Path, key: &str) -> anyhow::Result<Option<manifest::Manifest>> {
+    if let Some(m) = manifest::Manifest::load(state, key)? {
+        return Ok(Some(m));
+    }
+    let _lock = transaction::lock(state, key)?;
+    manifest::Manifest::load(state, key)
 }
 
 fn restore_all_in(
@@ -1621,11 +1654,12 @@ fn restore_all_in(
         .flatten()
         .filter(|d| d.path().is_dir())
         .map(|d| d.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with('.'))
         .collect();
     keys.sort();
     let mut out = Vec::new();
     for key in keys {
-        let m = match manifest::Manifest::load(state, &key) {
+        let m = match settled_manifest(state, &key) {
             Ok(Some(m)) => m,
             Ok(None) => continue,
             Err(e) => {
@@ -1659,7 +1693,7 @@ fn restore_all_in(
             out.push((target.name, Err(not_named(&key).into())));
             continue;
         }
-        let done = restore(&target).and_then(settings_put_back);
+        let done = restore(&target).and_then(nothing_left);
         out.push((target.name, done));
     }
     out
@@ -1670,7 +1704,8 @@ fn restore_all_in(
 /// not.
 ///
 /// # Errors
-/// As [`restore`], and when the game's own settings could not be put back.
+/// As [`restore`], and when a file behind a link or the game's own settings
+/// are left.
 pub fn remove(target: &Target) -> anyhow::Result<Vec<transaction::FileOutcome>> {
     let state = state_dir();
     let done = locked(&state, target, || remove_in(&state, &is_running, target));
@@ -1683,11 +1718,16 @@ fn remove_in(
     running: Running<'_>,
     target: &Target,
 ) -> anyhow::Result<Vec<transaction::FileOutcome>> {
-    Ok(settings_put_back(restore_in(state, running, target)?)?.files)
+    Ok(nothing_left(restore_in(state, running, target)?)?.files)
 }
 
-/// `done`, or an error when the game's own settings are still to put back.
-fn settings_put_back(done: Restoration) -> anyhow::Result<Restoration> {
+/// `done`, or an error when a file or the game's own settings are still to put
+/// back.
+fn nothing_left(done: Restoration) -> anyhow::Result<Restoration> {
+    let behind_links = done.behind_links();
+    if !behind_links.is_empty() {
+        return Err(UserError::with(BEHIND_LINKS, [behind_links]).into());
+    }
     if let Some(why) = done.settings_error {
         return Err(UserError::with(
             N_("the game's files were put back, but its own setting could not be (%s); Restore tries it again"),
@@ -1707,18 +1747,7 @@ fn settings_put_back(done: Restoration) -> anyhow::Result<Restoration> {
 /// Returns an error if nothing is installed, the game is running or may not
 /// be injected into now, or a file cannot be restored.
 pub fn repair(target: &Target) -> anyhow::Result<Vec<PathBuf>> {
-    let state = state_dir();
-    locked(&state, target, || {
-        repair_in(
-            &Env {
-                state: &state,
-                cache: &optiscaler::cache_dir(),
-                db: &gamedb::GameDb::load(),
-                running: &is_running,
-            },
-            target,
-        )
-    })
+    change(target, |env| repair_in(env, target))
 }
 
 fn repair_in(env: &Env, target: &Target) -> anyhow::Result<Vec<PathBuf>> {
@@ -2325,6 +2354,15 @@ mod tests {
         assert_eq!(record_key(&s.state, &other), other.key());
         let fresh = other_game(&s, "fresh/Game");
         assert_eq!(record_key(&s.state, &fresh), fresh.key());
+        // Nor does one left with a gone game's settings alone.
+        let mut settings_only = manifest::Manifest::load(&s.state, &s.game.key())
+            .unwrap()
+            .unwrap();
+        settings_only.game_key = "gone".into();
+        settings_only.install_root = game.install_root.with_file_name("Gone");
+        settings_only.entries.clear();
+        settings_only.save(&s.state).unwrap();
+        assert_eq!(record_key(&s.state, &fresh), fresh.key());
 
         // A second Apply finds what is installed, and does not take it for
         // the game's own.
@@ -2347,6 +2385,26 @@ mod tests {
         for key in [game.key(), moved.key()] {
             assert!(manifest::Manifest::load(&s.state, &key).unwrap().is_none());
         }
+    }
+
+    /// Map `file` into this process, as Wine maps a program, for as long as
+    /// the tests run.
+    fn map_here(file: &Path) {
+        use std::os::fd::AsRawFd;
+        let f = std::fs::File::open(file).unwrap();
+        // SAFETY: a new read-only mapping of an open file, at an address the
+        // kernel chooses; nothing reads it.
+        let at = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                1,
+                libc::PROT_READ,
+                libc::MAP_PRIVATE,
+                f.as_raw_fd(),
+                0,
+            )
+        };
+        assert_ne!(at, libc::MAP_FAILED);
     }
 
     fn identity(process: &str) -> crate::running::GameIdentity {
@@ -2386,9 +2444,21 @@ mod tests {
         }
         s.install(&game).unwrap();
         assert!(bin.join("dxgi.dll").is_file());
+        // The launcher's record of it can name either.
+        let by_the_other = Target {
+            process: "Proj-Win64-Shipping.exe".into(),
+            ..game.clone()
+        };
+        assert_eq!(record_key(&s.state, &by_the_other), game.key());
+        // A game of that name with no file of this one's is another game.
+        assert_eq!(
+            status_running_in(&s.state, &identity("Game.exe"), &nowhere),
+            None
+        );
+        map_here(&bin.join("Proj-Win64-Shipping.exe"));
         let settings = s.state.with_file_name("settings");
         for name in ["Game.exe", "proj-win64-shipping.exe"] {
-            // This process has not mapped it.
+            // This process has not mapped OptiScaler's file.
             assert!(
                 matches!(
                     status_running_in(&s.state, &identity(name), &nowhere),
@@ -2479,6 +2549,57 @@ mod tests {
         // Nothing has a record: nothing to say.
         let none = s.state.with_file_name("none");
         assert!(restore_all_in(&none, &|_| unreachable!()).is_empty());
+    }
+
+    #[test]
+    fn a_file_behind_a_link_is_not_called_restored() {
+        let done = |files| Restoration {
+            files,
+            ..Restoration::default()
+        };
+        let behind = transaction::FileOutcome::Unreachable("bin/dxgi.dll".into());
+        let err = nothing_left(done(vec![behind])).unwrap_err();
+        assert!(err.to_string().contains("bin/dxgi.dll"), "{err}");
+        let kept = transaction::FileOutcome::KeptChanged("dxgi.dll".into());
+        assert!(nothing_left(done(vec![kept])).is_ok());
+    }
+
+    #[test]
+    fn a_game_between_two_versions_is_not_passed_over() {
+        let s = installed_game();
+        let key = s.game.key();
+        let m = manifest::Manifest::load(&s.state, &key).unwrap().unwrap();
+        manifest::Manifest::delete(&s.state, &key).unwrap();
+        // An update holds the lock with the old files out and the new ones not
+        // recorded yet.
+        let lock = transaction::lock(&s.state, &key).unwrap();
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| settled_manifest(&s.state, &key).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            m.save(&s.state).unwrap();
+            drop(lock);
+            assert!(read.join().unwrap().is_some());
+        });
+    }
+
+    #[test]
+    fn a_release_a_change_is_using_stays_in_the_cache() {
+        let s = installed_game();
+        cached_release(&s.cache, "2.0.0");
+        let held = optiscaler::hold(&s.cache).unwrap();
+        tidy_cache(&s.state, &s.cache);
+        assert!(s.cache.join("2.0.0").is_dir());
+        drop(held);
+        // A process another test starts can share the lock for an instant.
+        for _ in 0..200 {
+            tidy_cache(&s.state, &s.cache);
+            if !s.cache.join("2.0.0").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!s.cache.join("2.0.0").exists());
+        assert!(s.cache.join("1.0.0").is_dir());
     }
 
     #[test]
@@ -2623,7 +2744,7 @@ mod tests {
         let left = manifest::Manifest::load(&s.state, &key).unwrap().unwrap();
         assert!(left.settings_only(), "the setting keeps its record");
         assert_eq!(
-            runtime::status(Some(&left), None, &|_| None, &|_, _| None),
+            runtime::status(Some(&left), None, &|_, _| false, &|_, _| None),
             runtime::Status::SettingsLeft
         );
         // The one-result form says so instead of claiming success.

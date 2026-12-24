@@ -493,10 +493,12 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         }
         let b = b.clone();
         glib::spawn_future_local(async move {
-            let text = if crate::game_info::update_library().await {
-                i18n("Asking the sources again…")
-            } else {
-                i18n("No games found")
+            let why = crate::game_info::why_not();
+            let asked = crate::game_info::update_library().await;
+            let text = match why {
+                Some(why) => why,
+                None if asked => i18n("Asking the sources again…"),
+                None => i18n("No games found"),
             };
             crate::widgets::toast::show(&b, &text);
         });
@@ -558,26 +560,73 @@ fn restore_all_graphics_row() -> adw::ActionRow {
                     .await
                     .unwrap_or_default();
                 anchor.set_sensitive(true);
-                let failed: Vec<String> = results
-                    .iter()
-                    .filter(|(_, r)| r.is_err())
-                    .map(|(game, _)| game.clone())
-                    .collect();
-                let text = if results.is_empty() {
-                    i18n("No game has files from AI Graphics")
-                } else if failed.is_empty() {
-                    i18n("Every game's graphics were restored")
-                } else {
-                    i18n("Not restored (close them and try again): %s")
-                        .replace("%s", &failed.join(", "))
-                };
-                crate::widgets::toast::show(&anchor, &text);
+                if results.is_empty() {
+                    let none = i18n("No game has files from AI Graphics");
+                    crate::widgets::toast::show(&anchor, &none);
+                    return;
+                }
+                show_restored(&anchor, results);
             });
         });
         dialog.present(Some(button));
     });
     row.add_suffix(&button);
     row
+}
+
+/// Say how each game's restore went. One that left something in the game, or
+/// kept a copy of a file, is listed with what and where.
+fn show_restored(
+    anchor: &gtk4::Button,
+    results: Vec<(String, anyhow::Result<bigame_core::graphics::Restoration>)>,
+) {
+    use bigame_core::graphics::transaction::FileOutcome;
+    let whole = |o: &FileOutcome| {
+        matches!(
+            o,
+            FileOutcome::Removed(_) | FileOutcome::Restored(_) | FileOutcome::WasMissing(_)
+        )
+    };
+    let all_back = results.iter().all(|(_, r)| r.is_ok());
+    let to_say: Vec<(String, String)> = results
+        .into_iter()
+        .filter(|(_, r)| !r.as_ref().is_ok_and(|done| done.files.iter().all(whole)))
+        .map(|(game, r)| (game, super::ai_graphics::restoration_text(Ok(r))))
+        .collect();
+    let heading = if all_back {
+        i18n("Every game's graphics were restored")
+    } else {
+        i18n("Some games were not restored")
+    };
+    if to_say.is_empty() {
+        crate::widgets::toast::show(anchor, &heading);
+        return;
+    }
+    let list = gtk4::ListBox::builder()
+        .selection_mode(gtk4::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for (game, text) in to_say {
+        let row = adw::ActionRow::builder()
+            .title(game)
+            .subtitle(text)
+            .use_markup(false)
+            .subtitle_selectable(true)
+            .build();
+        list.append(&row);
+    }
+    let scroller = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(360)
+        .child(&list)
+        .build();
+    let dialog = adw::AlertDialog::builder()
+        .heading(heading)
+        .extra_child(&scroller)
+        .build();
+    dialog.add_response("close", &i18n("Close"));
+    dialog.present(Some(anchor));
 }
 
 /// Whether `text` is an IP address or can be a host's name. One whose last
