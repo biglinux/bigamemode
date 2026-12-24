@@ -545,8 +545,10 @@ pub fn parse_journal(output: &str) -> (Vec<Entry>, Option<String>) {
             .and_then(serde_json::Value::as_str)
             .and_then(|t| t.parse().ok())
             .unwrap_or(0);
+        let problem =
+            priority.is_some_and(|p| p <= 3) || classify(None, &message) >= Level::Warning;
         let (level, message) = match tracing_level(&message) {
-            _ if scheduler_chatter(source, &message) => (Level::Debug, message),
+            _ if !problem && scheduler_chatter(source, &message) => (Level::Debug, message),
             // An ordinary line can still report a confirmation.
             Some((Level::Info, text)) => {
                 let level = if classify(None, text) == Level::Success {
@@ -1667,6 +1669,26 @@ mod tests {
         ));
         // Another source's indented line is not a scheduler's.
         assert!(!scheduler_chatter(Source::Falcond, "    verbose: 0,"));
+    }
+
+    #[test]
+    fn a_problem_a_scheduler_reports_is_never_start_up_chatter() {
+        let level = |priority: u8, message: &str| {
+            let record = serde_json::json!({
+                "_SYSTEMD_UNIT": "scx_loader.service",
+                "PRIORITY": priority.to_string(),
+                "MESSAGE": message,
+            });
+            parse_journal(&record.to_string()).0[0].level
+        };
+        assert_eq!(level(3, "  cannot attach"), Level::Error);
+        assert_eq!(level(6, "  ERROR scx_lavd: cannot attach"), Level::Error);
+        assert_eq!(level(6, "  WARN scx_lavd: slow"), Level::Warning);
+        assert_eq!(
+            level(6, "libbpf: struct_ops lavd_ops: failed to load"),
+            Level::Error
+        );
+        assert_eq!(level(6, "    verbose: 0,"), Level::Debug);
     }
 
     #[test]
