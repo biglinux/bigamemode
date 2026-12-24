@@ -1100,7 +1100,40 @@ pub fn delete(name: &str) -> Result<Deleted> {
 
     Helper.remove(name)?;
     forget_frame_generation(&process);
-    Ok(remove_from_launchers(&process))
+    Ok(delete_from_launchers(&process))
+}
+
+/// [`remove_from_launchers`] for a game whose profile is gone: what no one
+/// will ask for again is owed, or said to be still there.
+pub(crate) fn delete_from_launchers(process: &str) -> Deleted {
+    use crate::graphics::fsr4_upgrade::Applied as Fsr4;
+
+    let mut deleted = remove_from_launchers(process);
+    if deleted
+        .fsr4
+        .iter()
+        .any(|r| matches!(r, Ok(Fsr4::SteamRunning)))
+    {
+        let owed = crate::game_settings::change(process, |s| s.steam_fsr4_owed_off = true);
+        deleted.settings = deleted.settings.or(owed.err());
+    }
+    let recorded = crate::game_settings::load(process).unwrap_or_default();
+    let has_segment = recorded.steam_gamescope.is_some()
+        && matches!(
+            deleted.steam_launch,
+            Some(Ok(crate::steam_gamescope::Applied::NotSteam))
+        );
+    let has_fsr4 = deleted.fsr4.is_empty()
+        && recorded
+            .steam_fsr4_upgrade
+            .is_some_and(|added| !added.is_empty());
+    if has_segment || has_fsr4 {
+        deleted.steam_launch = Some(Err(UserError::plain(N_(
+            "Big Game Mode could not tell which Steam game this profile was for. If the game is still in Steam, look at its launch options and take out gamescope and FSR4_UPGRADE=1, if they are there",
+        ))
+        .into()));
+    }
+    deleted
 }
 
 /// Take out lsfg-vk's entry of `process`, whose profile is gone already: a

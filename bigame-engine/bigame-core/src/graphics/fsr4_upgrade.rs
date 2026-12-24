@@ -47,6 +47,10 @@ pub struct Added {
     /// its `userdata` id, which stands for that id's account in every Steam
     /// install (the native and the Flatpak each have their own).
     pub account: String,
+    /// The Steam app; unset in a record from before this was kept, which
+    /// stands for any app of the process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
     /// `%command%` went in with the variable: the options had none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command: bool,
@@ -175,7 +179,10 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
     turn.make(LauncherChange {
         own: vec![OwnFile::changed(
             crate::game_settings::path(process)?,
-            |settings: &mut GameSettings| settings.steam_fsr4_upgrade = record,
+            |settings: &mut GameSettings| {
+                settings.steam_fsr4_upgrade = record;
+                settings.steam_fsr4_owed_off = false;
+            },
         )?],
         steam,
         ..LauncherChange::default()
@@ -186,11 +193,33 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
     Ok(Applied::SteamLaunchOptions(last))
 }
 
+/// Take the upgrade out for every game whose profile was deleted while Steam
+/// was open. With Steam still open nothing is written and the game says so
+/// ([`Applied::SteamRunning`]), to be tried again.
+#[must_use]
+pub fn sync_deleted() -> Vec<(String, Result<Applied>)> {
+    let mut out = Vec::new();
+    for process in crate::game_settings::names() {
+        if !crate::game_settings::load(&process).is_ok_and(|s| s.steam_fsr4_owed_off) {
+            continue;
+        }
+        match crate::steam_gamescope::written_apps(&process) {
+            Ok(apps) => out.extend(
+                apps.iter()
+                    .map(|app| (process.clone(), apply(&process, Some(app), false))),
+            ),
+            Err(e) => out.push((process, Err(e))),
+        }
+    }
+    out
+}
+
 impl Added {
-    /// Whether this record is of the account `id` whose configuration is
-    /// `config`.
-    fn names(&self, id: &str, config: &std::path::Path) -> bool {
-        self.account == id || std::path::Path::new(&self.account) == config
+    /// Whether this record is of `app` in the account `id` whose
+    /// configuration is `config`.
+    fn names(&self, id: &str, config: &std::path::Path, app: &str) -> bool {
+        (self.account == id || std::path::Path::new(&self.account) == config)
+            && self.app.as_deref().is_none_or(|of| of == app)
     }
 }
 
@@ -229,7 +258,7 @@ fn switch(
         (false, None) => accounts.iter().collect(),
         (false, Some(list)) => accounts
             .iter()
-            .filter(|(id, config)| list.iter().any(|a| a.names(id, config)))
+            .filter(|(id, config)| list.iter().any(|a| a.names(id, config, app)))
             .collect(),
     };
     let mut steam = Vec::new();
@@ -242,6 +271,7 @@ fn switch(
                 Some((options, command)) => {
                     now_added.push(Added {
                         account: config.to_string_lossy().into_owned(),
+                        app: Some(app.to_owned()),
                         command,
                     });
                     options
@@ -249,8 +279,8 @@ fn switch(
                 None => current.clone(),
             }
         } else {
-            let command =
-                added.is_some_and(|list| list.iter().any(|a| a.names(id, config) && a.command));
+            let command = added
+                .is_some_and(|list| list.iter().any(|a| a.names(id, config, app) && a.command));
             without_upgrade(&current, command)
         };
         if wanted != current {
@@ -270,7 +300,11 @@ fn switch(
             let mut all: Vec<Added> = added
                 .unwrap_or_default()
                 .iter()
-                .filter(|a| !now_added.iter().any(|n| n.account == a.account))
+                .filter(|a| {
+                    !now_added
+                        .iter()
+                        .any(|n| n.account == a.account && (a.app.is_none() || a.app == n.app))
+                })
                 .cloned()
                 .collect();
             all.extend(now_added);
@@ -282,7 +316,7 @@ fn switch(
             added
                 .unwrap_or_default()
                 .iter()
-                .filter(|a| !accounts.iter().any(|(id, config)| a.names(id, config)))
+                .filter(|a| !accounts.iter().any(|(id, config)| a.names(id, config, app)))
                 .cloned()
                 .collect(),
         )
@@ -434,6 +468,7 @@ mod tests {
             record,
             Some(vec![Added {
                 account: "a".into(),
+                app: Some("10".into()),
                 command: true
             }])
         );
@@ -493,6 +528,7 @@ mod tests {
             record,
             Some(vec![Added {
                 account: "/native".into(),
+                app: Some("10".into()),
                 command: true
             }])
         );
@@ -512,6 +548,7 @@ mod tests {
         .unwrap();
         let old = [Added {
             account: "1234".into(),
+            app: None,
             command: false,
         }];
         switched(&accounts, false, Some(&old), &read, &write).unwrap();
@@ -529,6 +566,7 @@ mod tests {
         };
         let added = |account: &str| Added {
             account: account.into(),
+            app: Some("10".into()),
             command: true,
         };
         let both = [added("a"), added("b")];

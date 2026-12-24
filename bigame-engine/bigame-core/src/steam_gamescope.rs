@@ -265,6 +265,13 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
         && settings.steam_env == wanted.env
         && settings.steam_wine_fsr_off == wanted.wine_fsr_off
     {
+        if settings.steam_gamescope.is_some() && settings.steam_gamescope_apps.is_empty() {
+            let settings = GameSettings {
+                steam_gamescope_apps: apps,
+                ..settings
+            };
+            crate::game_settings::save_to(&crate::game_settings::dir(), process, &settings)?;
+        }
         return Ok(Applied::Unchanged);
     }
     if crate::steam::is_running() {
@@ -304,6 +311,11 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
             OwnFile::changed(
                 crate::game_settings::path(process)?,
                 |settings: &mut GameSettings| {
+                    settings.steam_gamescope_apps = if gamescope.is_some() {
+                        apps
+                    } else {
+                        Vec::new()
+                    };
                     settings.steam_gamescope = gamescope;
                     settings.steam_env = wanted.env;
                     settings.steam_wine_fsr_off = wanted.wine_fsr_off;
@@ -455,7 +467,8 @@ pub(crate) fn steam_apps(process: &str) -> Vec<String> {
 /// The app ids of the Steam games whose launch options hold what was written
 /// for `process`: the games known by it or, when there is none (the game's
 /// program was renamed, or the game is gone), those recorded for it that no
-/// other profile has written to since.
+/// other profile has written to since. Never one whose options only read the
+/// same: the user can have typed them.
 ///
 /// # Errors
 /// Returns an error when a record or the game's settings cannot be read.
@@ -467,17 +480,13 @@ pub(crate) fn written_apps(process: &str) -> Result<Vec<String>> {
     let records: EnvRecords = crate::mangohud::read_record(&env_record_path())?;
     let mut recorded = crate::mangohud::recorded_apps(process)?;
     recorded.extend(records.get(process).into_iter().flat_map(app_ids));
-    let segment = crate::game_settings::load(process)?.steam_gamescope;
-    let users = crate::steam::users(&crate::paths::home_dir());
-    let holds_segment = |app: &str| {
-        let Some(segment) = segment.as_deref().map(option_words) else {
-            return false;
-        };
-        users
-            .iter()
-            .filter_map(|user| crate::steam::launch_options(&user.config, app))
-            .any(|options| holds(&option_words(&options), &segment))
-    };
+    let settings = crate::game_settings::load(process)?;
+    recorded.extend(settings.steam_gamescope_apps);
+    let fsr4 = settings.steam_fsr4_upgrade.unwrap_or_default();
+    recorded.extend(fsr4.into_iter().filter_map(|added| added.app));
+    if recorded.is_empty() {
+        return Ok(Vec::new());
+    }
     for game in crate::games::detect_all() {
         let Some(app) = game
             .app_id
@@ -491,8 +500,6 @@ pub(crate) fn written_apps(process: &str) -> Result<Vec<String>> {
         });
         if is_anothers {
             recorded.remove(app);
-        } else if holds_segment(app) {
-            recorded.insert(app.clone());
         }
     }
     Ok(recorded.into_iter().collect())

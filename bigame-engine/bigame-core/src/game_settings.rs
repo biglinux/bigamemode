@@ -30,6 +30,10 @@ pub struct GameSettings {
     /// (`crate::steam_gamescope`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steam_gamescope: Option<String>,
+    /// The Steam apps that wrapper went into: how it is found once no game is
+    /// known by this process. Empty in a file from before this was recorded.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steam_gamescope_apps: Vec<String>,
     /// Big Game Mode put `WINE_FULLSCREEN_FSR=0` into the game's Steam launch
     /// options: `OptiScaler` upscales it, and Wine FSR would be a second
     /// upscaler (`crate::steam_gamescope::set_wine_fsr_off`).
@@ -59,6 +63,11 @@ pub struct GameSettings {
     /// whose variable is taken out wherever it is, and nothing else.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steam_fsr4_upgrade: Option<Vec<crate::graphics::fsr4_upgrade::Added>>,
+    /// The profile was deleted while Steam was open: the upgrade is still to
+    /// come out of the launch options
+    /// (`crate::graphics::fsr4_upgrade::sync_deleted`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub steam_fsr4_owed_off: bool,
     /// What Big Game Mode wrote into the game's settings in Heroic, one entry
     /// per settings file, so it can replace or remove exactly that
     /// (`crate::heroic_launch`).
@@ -78,6 +87,19 @@ impl GameSettings {
 #[must_use]
 pub fn dir() -> PathBuf {
     crate::paths::config_home().join("bigame-mode/games")
+}
+
+/// The processes that have settings here, in order.
+pub(crate) fn names() -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(dir()) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = files
+        .flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".toml")?.to_owned()))
+        .collect();
+    names.sort();
+    names
 }
 
 /// Whether `name` can be a file name here: the same characters a profile name
@@ -342,6 +364,7 @@ mod tests {
         let mut s = GameSettings {
             steam_fsr4_upgrade: Some(vec![crate::graphics::fsr4_upgrade::Added {
                 account: "1234".into(),
+                app: Some("10".into()),
                 command: true,
             }]),
             ..GameSettings::default()

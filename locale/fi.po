@@ -235,7 +235,7 @@ msgstr ""
 msgid "%s could not be opened again"
 msgstr "Ohjelmaa %s ei voitu avata uudelleen"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "%s could not be removed"
 msgstr ""
 
@@ -741,7 +741,7 @@ msgstr "Profiili jokaiselle pelille"
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "Profiili näytetään käytössä olevana vain, kun falcond vahvistaa sen, ja Etusivu, ilmoitusalue ja Tiedot ovat aina yhtä mieltä"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
 msgstr ""
 
@@ -1366,6 +1366,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode ei voi käynnistää tätä peliä, eikä sen käynnistysohjelma ota vastaan käynnistysasetuksia Big Game Modelta: se saa Säätö-sivun Wine FSR:n istunnon ympäristöstä, mutta ei vkBasaltia, joka tavoittaa vain pelit, jotka Steam tai Big Game Mode käynnistää."
+
+#: bigame-core/src/profiles.rs
+msgid "Big Game Mode could not tell which Steam game this profile was for. If the game is still in Steam, look at its launch options and take out gamescope and FSR4_UPGRADE=1, if they are there"
+msgstr ""
 
 #: bigame-ui/src/views/logs.rs
 msgid "Big Game Mode failed while reading it"
@@ -2124,7 +2128,7 @@ msgstr "Luo ohjatusti"
 msgid "Custom profile"
 msgstr "Mukautettu profiili"
 
-#: bigame-engine/bigame-core/src/profiles.rs:249
+#: bigame-core/src/profiles.rs:249
 msgid "Custom sched-ext flags set but no scheduler selected"
 msgstr "Mukautetut sched-ext-liput asetettu, mutta ajoitinta ei ole valittu"
 
@@ -2999,7 +3003,7 @@ msgstr "Gamescope on päällä tälle pelille"
 msgid "Gamescope options this build accepts"
 msgstr "Tämän koontiversion hyväksymät Gamescope-valinnat"
 
-#: bigame-engine/bigame-core/src/profiles.rs:265
+#: bigame-core/src/profiles.rs:265
 msgid "Gamescope output resolution needs both width and height"
 msgstr "Gamescopen ulostulotarkkuus tarvitsee sekä leveyden että korkeuden"
 
@@ -3007,7 +3011,7 @@ msgstr "Gamescopen ulostulotarkkuus tarvitsee sekä leveyden että korkeuden"
 msgid "Gamescope provides an isolated compositor for the game, enabling resolution scaling, framerate limiting, and FidelityFX Super Resolution (FSR)."
 msgstr "Gamescope tarjoaa pelille eristetyn kompositorin, joka mahdollistaa tarkkuuden skaalauksen, kuvanopeuden rajoituksen ja FidelityFX Super Resolutionin (FSR)."
 
-#: bigame-engine/bigame-core/src/profiles.rs:260
+#: bigame-core/src/profiles.rs:260
 msgid "Gamescope render resolution needs both width and height"
 msgstr "Gamescopen piirtotarkkuus tarvitsee sekä leveyden että korkeuden"
 
@@ -3015,7 +3019,7 @@ msgstr "Gamescopen piirtotarkkuus tarvitsee sekä leveyden että korkeuden"
 msgid "Gamescope renders below its output and OptiScaler upscales too: two upscalers in series. Set Gamescope's render size to 0 in Tuning, or turn Gamescope off for this game."
 msgstr "Gamescope piirtää ulostuloaan pienemmällä tarkkuudella ja OptiScaler myös ylösskaalaa: kaksi ylösskaalainta peräkkäin. Aseta Gamescopen piirtokooksi 0 Säätö-sivulla tai kytke Gamescope pois päältä tälle pelille."
 
-#: bigame-engine/bigame-core/src/profiles.rs:303
+#: bigame-core/src/profiles.rs:303
 msgid "Gamescope resolution needs both width and height"
 msgstr "Gamescopen tarkkuus tarvitsee sekä leveyden että korkeuden"
 
@@ -5424,13 +5428,13 @@ msgstr "Profiili pelille %s"
 msgid "Profile imported"
 msgstr "Profiili tuotu"
 
-#: bigame-engine/bigame-core/src/profiles.rs:241
-#: bigame-engine/bigame-core/src/profiles.rs:297
+#: bigame-core/src/profiles.rs:241
+#: bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
 msgstr "Profiilin nimessä on virheellisiä polkumerkkejä"
 
-#: bigame-engine/bigame-core/src/profiles.rs:238
-#: bigame-engine/bigame-core/src/profiles.rs:294
+#: bigame-core/src/profiles.rs:238
+#: bigame-core/src/profiles.rs:294
 msgid "Profile name is required"
 msgstr "Profiilin nimi vaaditaan"
 
@@ -6120,7 +6124,7 @@ msgstr "Ajoitin käynnistyksessä"
 msgid "Scheduler mode"
 msgstr "Ajoittimen tila"
 
-#: bigame-engine/bigame-core/src/profiles.rs:245
+#: bigame-core/src/profiles.rs:245
 msgid "Scheduler mode set but no scheduler selected"
 msgstr "Ajoittimen tila asetettu, mutta ajoitinta ei ole valittu"
 
@@ -6364,7 +6368,7 @@ msgstr "Käynnistä taustalla kirjautuessa"
 msgid "Start one from Steam, Heroic, Lutris, the application menu or Games."
 msgstr "Käynnistä peli Steamista, Heroicista, Lutrisista, sovellusvalikosta tai Pelit-sivulta."
 
-#: bigame-engine/bigame-core/src/profiles.rs:274
+#: bigame-core/src/profiles.rs:274
 msgid "Start script should be an absolute path"
 msgstr "Käynnistysskriptin tulee olla absoluuttinen polku"
 
@@ -6541,7 +6545,7 @@ msgstr "Vielä palauttamatta: %s"
 msgid "Stop measuring"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs:279
+#: bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "Pysäytysskriptin tulee olla absoluuttinen polku"
 
@@ -6751,7 +6755,7 @@ msgstr "Tiedosto, johon Heroic tallentaa tämän pelin asetukset. Kun tallennat,
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "Tiedosto sellaisena kuin jätit sen, tai vkBasaltin esimerkki, jos tiedostoa ei ole. Sen valitseminen ulkoasun jälkeen palauttaa tiedostosi."
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
 msgstr ""
 
@@ -7230,11 +7234,11 @@ msgstr "Tämä vaatii AMD X3D -suorittimen (5800X3D, 7800X3D, 9800X3D…). Ei to
 msgid "This profile cannot be opened"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was changed after it was opened here"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was deleted after it was opened here"
 msgstr ""
 
@@ -8203,7 +8207,7 @@ msgstr "Kyllä, Säätö-sivun mukaan"
 msgid "Yes, by the game's profile (Always)"
 msgstr "Kyllä, pelin profiilin mukaan (Aina)"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "You already have a profile for %s"
 msgstr ""
 
@@ -8526,7 +8530,7 @@ msgstr "falcond pyytää scx_loaderia, kun peli käynnistyy; epäonnistuminen n�
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
@@ -9313,7 +9317,7 @@ msgstr[1] "%n tunnin ajalta; ei Steamin tilasto."
 msgid "overlay not shown"
 msgstr "overlayta ei näytetä"
 
-#: bigame-engine/bigame-core/src/profiles.rs:832
+#: bigame-core/src/profiles.rs:832
 msgid "parse imported profile TOML"
 msgstr "tuodun profiilin TOML-jäsennys"
 
@@ -9357,7 +9361,7 @@ msgstr "läsnä; peliprofiilit voivat suosia välimuisti-CCD:tä"
 msgid "press Apply"
 msgstr "paina Käytä"
 
-#: bigame-engine/bigame-core/src/profiles.rs:661
+#: bigame-core/src/profiles.rs:661
 msgid "profile not found: %s"
 msgstr "profiilia ei löytynyt: %s"
 
