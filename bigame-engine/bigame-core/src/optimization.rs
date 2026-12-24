@@ -670,6 +670,16 @@ impl GameOptimization {
         }
     }
 
+    /// Whether the person set something here otherwise than in `other`: where
+    /// each came from, or what is saved of it, is no difference.
+    #[must_use]
+    pub fn differs_from(&self, other: &Self) -> bool {
+        self.profile != other.profile
+            || self.launch != other.launch
+            || self.frame_generation != other.frame_generation
+            || self.mangohud != other.mangohud
+    }
+
     /// Warnings a save should mention, and errors that stop it (marked for
     /// translation).
     #[must_use]
@@ -1257,6 +1267,35 @@ mod tests {
             scx_sched_props: mode.into(),
             vcache_mode: vcache.into(),
             ..GameProfile::default()
+        }
+    }
+
+    #[test]
+    fn each_changed_part_is_a_difference() {
+        type Change = fn(&mut GameOptimization);
+        let opened = GameOptimization::new("game.exe");
+        let mut saved = opened.clone();
+        saved.opened = Some(Opened {
+            stem: "game.exe".into(),
+            process: "game.exe".into(),
+            users: true,
+        });
+        saved.saved_launch = None;
+        assert!(
+            !saved.differs_from(&opened),
+            "only what is known of its file"
+        );
+        let changes: [(&str, Change); 5] = [
+            ("name", |g| g.profile.name = "other.exe".into()),
+            ("switch", |g| g.profile.idle_inhibit = true),
+            ("launch", |g| g.launch.vkbasalt = Some(true)),
+            ("frames", |g| g.frame_generation.multiplier = 2),
+            ("overlay", |g| g.mangohud = crate::mangohud::Mode::Forced),
+        ];
+        for (part, change) in changes {
+            let mut edited = opened.clone();
+            change(&mut edited);
+            assert!(edited.differs_from(&opened), "{part}");
         }
     }
 

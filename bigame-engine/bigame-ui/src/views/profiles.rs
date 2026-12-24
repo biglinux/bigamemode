@@ -869,7 +869,12 @@ fn fill_editor(
                 let content = editor(&page, g, card.as_ref(), is_new, &m, game);
                 page.set_child(Some(&content));
                 // What had the focus, if the page was filled before, is gone.
-                if page.is_mapped() {
+                let in_front = page
+                    .ancestor(adw::NavigationView::static_type())
+                    .and_downcast::<adw::NavigationView>()
+                    .and_then(|nav| nav.visible_page())
+                    .is_some_and(|visible| visible == page);
+                if page.is_mapped() && in_front {
                     content.child_focus(gtk4::DirectionType::TabForward);
                 }
             }
@@ -975,49 +980,32 @@ fn editor(
     bar.append(&save_hint);
     bar.append(&save_btn);
 
-    let editor = Editor {
-        page: nav_page.downgrade(),
-        saved: Rc::new(RefCell::new(g)),
-        card: card.cloned(),
-        is_new,
-        save_btn: save_btn.downgrade(),
-    };
-    // What the page shows now, as a profile, or why it cannot be saved.
-    let edited: Rc<dyn Fn() -> Result<GameOptimization, String>> = {
-        let (saved, fields) = (Rc::clone(&editor.saved), Rc::clone(&fields));
+    let saved = Rc::new(RefCell::new(g));
+    let shown: Rc<dyn Fn() -> GameOptimization> = {
+        let (saved, fields) = (Rc::clone(&saved), Rc::clone(&fields));
         Rc::new(move || {
             let mut g = saved.borrow().clone();
             name_row.text().trim().clone_into(&mut g.profile.name);
             fields.apply(&mut g);
-            let (errors, _) = g.problems();
-            if errors.is_empty() {
-                Ok(g)
-            } else {
-                Err(errors
-                    .iter()
-                    .map(|e| i18n(e))
-                    .collect::<Vec<_>>()
-                    .join("\n"))
-            }
+            g
         })
     };
+    // As the rows give it back, so that only what is changed in them differs.
+    let opened = shown();
+    saved.replace(opened);
+    let editor = Editor {
+        page: nav_page.downgrade(),
+        saved,
+        shown,
+        card: card.cloned(),
+        is_new,
+        save_btn: save_btn.downgrade(),
+    };
     {
-        let (editor, edited) = (editor.clone(), Rc::clone(&edited));
-        save_btn.connect_clicked(move |btn| {
-            let g = match edited() {
-                Ok(g) => g,
-                Err(errors) => {
-                    crate::widgets::toast::error(btn, &i18n("The profile was not saved"), &errors);
-                    return;
-                }
-            };
-            let (_, warnings) = g.problems();
-            if !warnings.is_empty() {
-                let soft: Vec<String> = warnings.iter().map(|w| i18n(w)).collect();
-                toast::show(btn, &format!("⚠ {}", soft.join("; ")));
-            }
+        let editor = editor.clone();
+        save_btn.connect_clicked(move |_| {
             let editor = editor.clone();
-            glib::spawn_future_local(async move { editor.save(g).await });
+            glib::spawn_future_local(async move { editor.save_shown().await });
         });
     }
 
@@ -1028,7 +1016,7 @@ fn editor(
     // Start the game from here, with Turbo and this profile: the same launch
     // as the card's "Launch (Turbo)".
     if let Some(entry) = card.filter(|c| c.launch.is_some()) {
-        detail_header.pack_end(&launch_button(entry.clone(), &editor, &edited));
+        detail_header.pack_end(&launch_button(entry.clone(), &editor));
     }
     if let Some(stem) = editor.saved.borrow().stem() {
         detail_header.pack_end(&export_button(stem));
@@ -1039,15 +1027,50 @@ fn editor(
     toolbar.add_top_bar(&detail_header);
     toolbar.set_content(Some(page.widget()));
     toolbar.add_bottom_bar(&bar);
+    let leave = gio::SimpleAction::new("leave", None);
+    // The view's own ways back do not ask: each one is given again here.
+    nav_page.set_can_pop(false);
+    detail_header.pack_start(
+        &gtk4::Button::builder()
+            .icon_name("go-previous-symbolic")
+            .tooltip_text(i18n("Back"))
+            .action_name("editor.leave")
+            .build(),
+    );
+    add_ways_back(&toolbar, &leave);
+    leave.connect_activate(move |_, _| {
+        let editor = editor.clone();
+        glib::spawn_future_local(async move { editor.leave().await });
+    });
     toolbar
+}
+
+/// Run `leave` as `editor.leave` in `content`, by the keys and the mouse
+/// button that go back in a navigation view too.
+fn add_ways_back(content: &adw::ToolbarView, leave: &gio::SimpleAction) {
+    let actions = gio::SimpleActionGroup::new();
+    actions.add_action(leave);
+    content.insert_action_group("editor", Some(&actions));
+    let keys = gtk4::ShortcutController::new();
+    keys.add_shortcut(gtk4::Shortcut::new(
+        gtk4::ShortcutTrigger::parse_string("Escape|<Alt>Left|Back"),
+        Some(gtk4::NamedAction::new("editor.leave")),
+    ));
+    content.add_controller(keys);
+    let mouse = gtk4::GestureClick::builder().button(8).build();
+    let leave = leave.clone();
+    mouse.connect_pressed(move |_, _, _, _| leave.activate(None));
+    content.add_controller(mouse);
 }
 
 /// A profile's open editor.
 #[derive(Clone)]
 struct Editor {
     page: glib::WeakRef<adw::NavigationPage>,
-    /// The profile as it is on disk.
+    /// The profile as opened or last saved.
     saved: Rc<RefCell<GameOptimization>>,
+    /// The profile as the page shows it now.
+    shown: Rc<dyn Fn() -> GameOptimization>,
     /// The game's card, when the editor was opened from one.
     card: Option<game_card::Entry>,
     /// Never saved yet.
@@ -1065,6 +1088,64 @@ impl Editor {
             .and_downcast()
     }
 
+    fn unsaved(&self) -> bool {
+        (self.shown)().differs_from(&self.saved.borrow())
+    }
+
+    /// The profile as the page shows it, or why it cannot be saved.
+    fn edited(&self) -> Result<GameOptimization, String> {
+        let g = (self.shown)();
+        let (errors, _) = g.problems();
+        if errors.is_empty() {
+            return Ok(g);
+        }
+        let errors: Vec<String> = errors.iter().map(|e| i18n(e)).collect();
+        Err(errors.join("\n"))
+    }
+
+    /// Go back, asking first what becomes of changes that are not saved.
+    /// Does nothing while a save runs: it may yet be refused.
+    async fn leave(&self) {
+        let saving = self.save_btn.upgrade().is_some_and(|b| !b.is_sensitive());
+        let Some(nav) = self.nav().filter(|_| !saving) else {
+            return;
+        };
+        if self.unsaved() {
+            match ui::ask_unsaved(&nav).await.as_str() {
+                "save" => {
+                    if !self.save_shown().await {
+                        return;
+                    }
+                }
+                "discard" => {}
+                _ => return,
+            }
+        }
+        if nav.visible_page() == self.page.upgrade() {
+            nav.pop();
+        }
+    }
+
+    /// [`Self::save`] what the page shows, or say why it cannot be saved.
+    async fn save_shown(&self) -> bool {
+        let Some(nav) = self.nav() else {
+            return false;
+        };
+        let g = match self.edited() {
+            Ok(g) => g,
+            Err(errors) => {
+                toast::error(&nav, &i18n("The profile was not saved"), &errors);
+                return false;
+            }
+        };
+        let (_, warnings) = g.problems();
+        if !warnings.is_empty() {
+            let soft: Vec<String> = warnings.iter().map(|w| i18n(w)).collect();
+            toast::show(&nav, &format!("⚠ {}", soft.join("; ")));
+        }
+        self.save(g).await
+    }
+
     fn set_saving(&self, saving: bool) {
         if let Some(btn) = self.save_btn.upgrade() {
             btn.set_sensitive(!saving);
@@ -1073,6 +1154,9 @@ impl Editor {
             } else {
                 i18n("Save Profile")
             });
+            if !saving && let Some(page) = self.page.upgrade() {
+                ui::refocus(&btn, &page);
+            }
         }
     }
 
@@ -1146,11 +1230,7 @@ async fn ask_rename(parent: &impl IsA<gtk4::Widget>, old: &str, new: &str) -> gl
 /// It checks the profile, offers to save what is not saved yet (a profile
 /// that is not saved does not apply), switches Turbo on through Home's
 /// `app.turbo` when it is off, and starts the game as its card does.
-fn launch_button(
-    entry: game_card::Entry,
-    editor: &Editor,
-    edited: &Rc<dyn Fn() -> Result<GameOptimization, String>>,
-) -> gtk4::Button {
+fn launch_button(entry: game_card::Entry, editor: &Editor) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .child(
             &adw::ButtonContent::builder()
@@ -1161,9 +1241,9 @@ fn launch_button(
         .tooltip_text(i18n("Start this game with Turbo on and this profile"))
         .css_classes(["suggested-action"])
         .build();
-    let (editor, edited) = (editor.clone(), Rc::clone(edited));
+    let editor = editor.clone();
     button.connect_clicked(move |btn| {
-        let g = match edited() {
+        let g = match editor.edited() {
             Ok(g) => g,
             Err(errors) => {
                 crate::widgets::toast::error(
@@ -1176,8 +1256,7 @@ fn launch_button(
         };
         let anchor: gtk4::Widget = btn.clone().upcast();
         let entry = entry.clone();
-        let is_saved = !editor.is_new && g == *editor.saved.borrow();
-        if is_saved {
+        if !editor.is_new && !editor.unsaved() {
             with_turbo(&anchor, entry);
             return;
         }

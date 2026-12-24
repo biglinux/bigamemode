@@ -57,14 +57,18 @@ pub fn with_action(
 }
 
 /// Say that something failed: a short toast with the message, and a
-/// *Details* button that shows the technical text. The full error also goes
-/// to the log.
+/// *Details* button that shows the technical text. It does not wait for the
+/// toasts already there. The full error also goes to the log.
 pub fn error(widget: &impl IsA<gtk4::Widget>, message: &str, details: &str) {
     tracing::warn!(message, details, "shown to the user");
     let Some(overlay) = find_overlay(widget) else {
         return;
     };
-    let toast = adw::Toast::builder().title(message).timeout(8).build();
+    let toast = adw::Toast::builder()
+        .title(message)
+        .timeout(8)
+        .priority(adw::ToastPriority::High)
+        .build();
     if !details.is_empty() {
         toast.set_button_label(Some(&crate::i18n::i18n("Details")));
         let (heading, body) = (message.to_owned(), details.to_owned());

@@ -737,6 +737,32 @@ pub async fn save_or_ask<T: Send + 'static>(
     }
 }
 
+/// Give `button` the focus again when nothing in `page` has it: a button that
+/// was pressed by keyboard loses it when it is disabled for the save.
+pub fn refocus(button: &gtk4::Button, page: &impl IsA<gtk4::Widget>) {
+    let focus = button.root().and_then(|root| root.focus());
+    if focus.is_none_or(|f| !f.is_ancestor(page)) {
+        button.grab_focus();
+    }
+}
+
+/// Ask, over a page being left with changes, whether they are saved (`save`)
+/// or not (`discard`).
+pub async fn ask_unsaved(parent: &impl IsA<gtk4::Widget>) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(i18n("Save your changes?"))
+        .body(i18n("The profile has changes that are not saved."))
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("discard", &i18n("Discard"));
+    dialog.add_response("save", &i18n("Save Profile"));
+    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("save"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
+}
+
 /// Ask whether a new profile replaces the one there (`replace`), or that one
 /// is opened (`open`).
 async fn ask_to_replace(parent: &impl IsA<gtk4::Widget>, refused: &anyhow::Error) -> glib::GString {
