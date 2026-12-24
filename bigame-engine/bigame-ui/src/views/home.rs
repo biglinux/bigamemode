@@ -57,6 +57,11 @@ enum Event {
 /// it to open it there (`true`).
 pub type ShowReport = Rc<dyn Fn(&Report, bool)>;
 
+/// Turn Turbo off, or put back what an earlier Turbo off left; told how
+/// Turbo stands at the end.
+pub type TurnOff = Rc<dyn Fn(Ended)>;
+type Ended = Box<dyn FnOnce(&State)>;
+
 /// How often the live readings refresh with no game running.
 const TILE_REFRESH: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -86,7 +91,7 @@ pub fn build(
     app: &adw::Application,
     show_report: ShowReport,
     launcher_notice: Rc<LauncherNotice>,
-) -> gtk4::Widget {
+) -> (gtk4::Widget, TurnOff) {
     let button = BoosterButton::new();
     let last_report: Rc<RefCell<Option<Report>>> = Rc::new(RefCell::new(Report::load_last()));
 
@@ -194,11 +199,26 @@ pub fn build(
         Rc::new(move || {
             let state = button.state();
             turbo_action.set_state(&state.is_on().to_variant());
-            turbo_action.set_enabled(state.is_interactive() && !switching.get());
+            turbo_action.set_enabled(
+                state.is_interactive() && !switching.get() && !crate::standing::held(),
+            );
             preset_action.set_state(&presets.shown().id().to_variant());
             preset_action.set_enabled(presets.is_open());
         })
     };
+    // Nothing here switches Turbo while a measurement does.
+    {
+        let (button, presets, publish) =
+            (Rc::clone(&button), Rc::clone(&presets), Rc::clone(&publish));
+        crate::standing::connect_held(move |held| {
+            let state = button.state();
+            button
+                .widget()
+                .set_sensitive(!held && state.is_interactive());
+            presets.set_mode(if held { Mode::Locked } else { mode_in(&state) });
+            publish();
+        });
+    }
 
     // With Turbo off a pick is for when it is switched on; with Turbo on it
     // changes the preset in force. Nothing is picked while either switches.
@@ -209,15 +229,15 @@ pub fn build(
             Rc::clone(&publish),
         );
         button.connect_state_changed(move |state| {
-            let mode = if !state.is_interactive() || switching.get() {
+            let mode = if switching.get() {
                 Mode::Locked
-            } else if state.is_on() {
+            } else {
+                mode_in(state)
+            };
+            if mode == Mode::Live {
                 // The one in force is the one shown.
                 presets.show(turbo_preset::active());
-                Mode::Live
-            } else {
-                Mode::Next
-            };
+            }
             presets.set_mode(mode);
             publish();
         });
@@ -285,13 +305,7 @@ pub fn build(
                 }
                 // What is in force, read back.
                 presets.show(turbo_preset::active());
-                presets.set_mode(if !state.is_interactive() {
-                    Mode::Locked
-                } else if state.is_on() {
-                    Mode::Live
-                } else {
-                    Mode::Next
-                });
+                presets.set_mode(mode_in(&state));
                 card.show_again();
                 card.refresh_preset();
                 publish();
@@ -325,7 +339,7 @@ pub fn build(
     });
 
     // ── Activation: the button, or `app.turbo` from the tray ────────────
-    let start: Rc<dyn Fn(bool)> = {
+    let start: Rc<dyn Fn(bool, Ended)> = {
         let button = Rc::clone(&button);
         let last = Rc::clone(&last_report);
         let show = Rc::clone(&show_report);
@@ -334,8 +348,9 @@ pub fn build(
         let card = card.clone();
         let notice = Rc::clone(&launcher_notice);
         let switching = Rc::clone(&switching_preset);
-        Rc::new(move |turning_off| {
-            if !button.state().is_interactive() || switching.get() {
+        Rc::new(move |turning_off, ended| {
+            if !button.state().is_interactive() || switching.get() || crate::standing::held() {
+                ended(&button.state());
                 return;
             }
             let working = if turning_off {
@@ -353,6 +368,7 @@ pub fn build(
             // Quit waits for the transition: half of Turbo on (or off) is a
             // state no surface describes. Released when the result is in.
             let busy = std::cell::RefCell::new(Some(crate::app::Busy::hold()));
+            let ended = Cell::new(Some(ended));
 
             let button = Rc::clone(&button);
             let last = Rc::clone(&last);
@@ -362,6 +378,11 @@ pub fn build(
             let card = card.clone();
             let notice = Rc::clone(&notice);
             glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
+                let end = || {
+                    if let Some(ended) = ended.take() {
+                        ended(&button.state());
+                    }
+                };
                 loop {
                     let event = match rx.try_recv() {
                         Ok(event) => event,
@@ -375,6 +396,7 @@ pub fn build(
                                     "The change stopped without an answer. Open Logs to see why.",
                                 ),
                             });
+                            end();
                             return glib::ControlFlow::Break;
                         }
                     };
@@ -407,11 +429,13 @@ pub fn build(
                             if let Some(r) = last.borrow().as_ref() {
                                 show(r, false);
                             }
+                            end();
                             return glib::ControlFlow::Break;
                         }
                         Event::Failed(detail) => {
                             busy.borrow_mut().take();
                             button.set_state(&State::Error { detail });
+                            end();
                             return glib::ControlFlow::Break;
                         }
                     }
@@ -427,13 +451,17 @@ pub fn build(
     let toggle: Rc<dyn Fn()> = {
         let button = Rc::clone(&button);
         let switching = Rc::clone(&switching_preset);
+        let start = Rc::clone(&start);
         Rc::new(move || {
             let state = button.state();
             if !state.is_interactive() || switching.get() {
                 return;
             }
             if !matches!(state, State::Error { .. }) {
-                start(state.is_on() || matches!(state, State::NotRestored { .. }));
+                start(
+                    state.is_on() || matches!(state, State::NotRestored { .. }),
+                    Box::new(|_| {}),
+                );
                 return;
             }
             let start = Rc::clone(&start);
@@ -441,7 +469,24 @@ pub fn build(
                 let left = gio::spawn_blocking(turbo::something_left_blocking)
                     .await
                     .unwrap_or(true);
-                start(left);
+                start(left, Box::new(|_| {}));
+            });
+        })
+    };
+    let turn_off: TurnOff = {
+        let button = Rc::clone(&button);
+        Rc::new(move |ended| {
+            let (state, start) = (button.state(), Rc::clone(&start));
+            glib::spawn_future_local(async move {
+                let left = state.is_on()
+                    || gio::spawn_blocking(turbo::something_left_blocking)
+                        .await
+                        .unwrap_or(true);
+                if left {
+                    start(true, ended);
+                } else {
+                    ended(&State::Off);
+                }
             });
         })
     };
@@ -637,7 +682,18 @@ pub fn build(
         });
     }
 
-    home_root.upcast()
+    (home_root.upcast(), turn_off)
+}
+
+/// What picking a preset does while the button shows `state`.
+fn mode_in(state: &State) -> Mode {
+    if !state.is_interactive() {
+        Mode::Locked
+    } else if state.is_on() {
+        Mode::Live
+    } else {
+        Mode::Next
+    }
 }
 
 /// One thing outside Big Game Mode that makes games smoother, in a line
@@ -803,6 +859,9 @@ fn shown(standing: &Standing, attempt: Option<&Report>) -> State {
             detail: crate::standing::still_to_restore(&not_restored(r)),
         },
         _ if !standing.on => State::Off,
+        (_, Some(r)) if !r.turned_on && failed > 0 => State::Partial {
+            detail: still_on(r),
+        },
         (Headline::Partial(_), _) => State::Partial { detail },
         (_, Some(r)) if r.turned_on && failed > 0 => State::Partial {
             detail: ni18n(
@@ -812,6 +871,19 @@ fn shown(standing: &Standing, attempt: Option<&Report>) -> State {
             ),
         },
         _ => State::On { detail },
+    }
+}
+
+/// Why Turbo is on after a Turbo off.
+fn still_on(report: &Report) -> String {
+    let why = report
+        .items
+        .iter()
+        .find(|i| i.section == Section::Failed && i.kind == turbo::Kind::GameBackend)
+        .map(|i| i.text.as_ref().map_or_else(|| i.detail.clone(), tr));
+    match why {
+        Some(why) => i18n("Turbo could not be turned off: %s").replace("%s", &why),
+        None => i18n("Turbo could not be turned off"),
     }
 }
 

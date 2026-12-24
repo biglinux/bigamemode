@@ -29,8 +29,11 @@ pub struct PresetPicker {
     /// Told of every preset picked, by a click or by [`Self::select`].
     picked: std::cell::RefCell<Vec<Picked>>,
     mode: std::cell::Cell<Mode>,
-    /// Another preset was picked while the game open now was running.
-    game_is_behind: std::cell::Cell<bool>,
+    /// The process running now and the preset it was started with; without
+    /// Turbo, the one that sets nothing.
+    started_with: std::cell::Cell<Option<(u32, Preset)>>,
+    /// The focus was on a tile when a switch began.
+    refocus: std::cell::Cell<bool>,
     /// Set while the buttons are moved to show a preset, not picked.
     quiet: std::cell::Cell<bool>,
 }
@@ -158,17 +161,13 @@ impl PresetPicker {
             buttons.push((preset, button));
         }
 
-        // Two lines on the page; the whole text as a tooltip.
         let not_read_yet = FrameGenerators::default();
         let description = gtk4::Label::new(Some(&describe(chosen, None, &not_read_yet)));
         description.add_css_class("dim-label");
         description.add_css_class("caption");
         description.set_wrap(true);
-        description.set_lines(2);
-        description.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         description.set_xalign(0.0);
         description.set_width_chars(1);
-        description.set_tooltip_text(Some(&describe(chosen, None, &not_read_yet)));
 
         let note = gtk4::Label::new(None);
         note.add_css_class("caption");
@@ -200,7 +199,8 @@ impl PresetPicker {
             generating: std::cell::RefCell::new(FrameGenerators::default()),
             picked: std::cell::RefCell::new(Vec::new()),
             mode: std::cell::Cell::new(Mode::Locked),
-            game_is_behind: std::cell::Cell::new(false),
+            started_with: std::cell::Cell::new(None),
+            refocus: std::cell::Cell::new(false),
             quiet: std::cell::Cell::new(false),
         });
         {
@@ -209,8 +209,10 @@ impl PresetPicker {
                 let Some(me) = weak.upgrade() else {
                     return gtk4::glib::ControlFlow::Break;
                 };
-                if game.is_none() {
-                    me.game_is_behind.set(false);
+                let before = me.started_with.get();
+                if game.map(|g| g.pid) != before.map(|(pid, _)| pid) {
+                    me.started_with
+                        .set(game.map(|g| (g.pid, turbo_preset::active())));
                     me.show_note();
                 }
                 gtk4::glib::ControlFlow::Continue
@@ -252,8 +254,6 @@ impl PresetPicker {
                 };
                 me.refresh();
                 if !me.quiet.get() {
-                    me.game_is_behind
-                        .set(crate::game_watch::current().is_some());
                     for f in me.picked.borrow().iter() {
                         f(preset);
                     }
@@ -266,7 +266,6 @@ impl PresetPicker {
     fn refresh(&self) {
         let text = describe(self.shown(), self.machine.get(), &self.generating.borrow());
         self.description.set_label(&text);
-        self.description.set_tooltip_text(Some(&text));
     }
 
     /// The widget.
@@ -311,8 +310,20 @@ impl PresetPicker {
 
     /// Say what a pick does now, and let one be made only when it can be.
     pub fn set_mode(&self, mode: Mode) {
+        let locked = mode == Mode::Locked;
+        if locked && self.buttons.iter().any(|(_, b)| b.has_focus()) {
+            self.refocus.set(true);
+        }
         for (_, b) in &self.buttons {
-            b.set_sensitive(mode != Mode::Locked);
+            b.set_sensitive(!locked);
+        }
+        // Back where the keyboard was, unless it went elsewhere meanwhile.
+        if !locked
+            && self.refocus.replace(false)
+            && self.root.root().is_some_and(|r| r.focus().is_none())
+            && let Some((_, b)) = self.buttons.iter().find(|(_, b)| b.is_active())
+        {
+            b.grab_focus();
         }
         self.mode.set(mode);
         self.show_note();
@@ -321,7 +332,12 @@ impl PresetPicker {
     fn show_note(&self) {
         let note = match self.mode.get() {
             Mode::Next => Some(i18n("Used when Turbo is switched on.")),
-            Mode::Live if self.game_is_behind.get() => {
+            Mode::Live
+                if self
+                    .started_with
+                    .get()
+                    .is_some_and(|(_, preset)| preset != self.shown()) =>
+            {
                 Some(i18n("Close and reopen your game to see the change."))
             }
             Mode::Live | Mode::Locked => None,

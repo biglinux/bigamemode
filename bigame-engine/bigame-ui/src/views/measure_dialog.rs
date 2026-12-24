@@ -5,7 +5,8 @@
 //! Big Game Mode starts itself: a launcher hands the game to a process of its
 //! own, whose runs could be neither ended nor told apart.
 
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -27,7 +28,7 @@ const OVERHEAD_SECONDS: u32 = 10;
 /// What the worker sends back.
 enum Event {
     Progress(MeasureProgress),
-    Done(Box<anyhow::Result<Measurement>>),
+    Done(Box<anyhow::Result<Option<Measurement>>>),
 }
 
 /// Ask how to measure `title`, whose profile is kept under `process`, and do
@@ -114,50 +115,33 @@ fn explanation(title: &str, plan: &MeasurementPlan) -> String {
     .replace("%m", &minutes.to_string())
 }
 
-/// Neither Home nor the tray switches Turbo or its preset, or follows either,
-/// while a measurement does.
-struct TurboHeld {
-    /// The actions that were there to use.
-    actions: Vec<gio::SimpleAction>,
-    _hold: crate::standing::Hold,
-}
-
-impl TurboHeld {
-    fn hold() -> Self {
-        let app = gio::Application::default().and_downcast::<gtk4::Application>();
-        let actions: Vec<gio::SimpleAction> = ["turbo", "turbo-preset"]
-            .into_iter()
-            .filter_map(|name| app.as_ref()?.lookup_action(name)?.downcast().ok())
-            .filter(gio::SimpleAction::is_enabled)
-            .collect();
-        for action in &actions {
-            action.set_enabled(false);
-        }
-        Self {
-            actions,
-            _hold: crate::standing::Hold::new(),
-        }
-    }
-}
-
-impl Drop for TurboHeld {
-    fn drop(&mut self) {
-        for action in &self.actions {
-            action.set_enabled(true);
-        }
-    }
-}
-
 /// Run the measurement, showing progress and then the result.
 fn run(parent: &gtk4::Widget, title: &str, plan: MeasurementPlan) {
-    // No cancel response: Turbo is put back only when the runs end or fail.
+    // It stays until Turbo is back: Stop ends the run in progress, and the
+    // dialog closes once the worker answers.
     let progress = adw::AlertDialog::new(Some(&i18n("Measuring…")), Some(&i18n("Starting")));
+    progress.set_can_close(false);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_button = gtk4::Button::builder()
+        .label(i18n("Stop measuring"))
+        .halign(gtk4::Align::Center)
+        .css_classes(["pill"])
+        .build();
+    {
+        let stop = Arc::clone(&stop);
+        stop_button.connect_clicked(move |b| {
+            stop.store(true, Ordering::Relaxed);
+            b.set_label(&i18n("Stopping…"));
+            b.set_sensitive(false);
+        });
+    }
+    progress.set_extra_child(Some(&stop_button));
     progress.present(Some(parent));
 
     let (tx, rx) = mpsc::channel::<Event>();
-    spawn_worker(tx, plan);
-    // Quit waits for Turbo to be back: held until the answer comes.
-    let held = (crate::app::Busy::hold(), TurboHeld::hold());
+    spawn_worker(tx, plan, stop);
+    // Quit waits for Turbo to be back, and nothing else switches it.
+    let held = (crate::app::Busy::hold(), crate::standing::Hold::new());
 
     let parent = parent.clone();
     let title = title.to_owned();
@@ -167,9 +151,10 @@ fn run(parent: &gtk4::Widget, title: &str, plan: MeasurementPlan) {
                 Ok(Event::Progress(stage)) => progress.set_body(&describe(&stage)),
                 Ok(Event::Done(result)) => {
                     let _ = &held;
-                    progress.close();
+                    progress.force_close();
                     match *result {
-                        Ok(measurement) => show_result(&parent, &title, &measurement),
+                        Ok(Some(measurement)) => show_result(&parent, &title, &measurement),
+                        Ok(None) => {}
                         Err(e) => show_failure(&parent, &error_text(&e)),
                     }
                     return glib::ControlFlow::Break;
@@ -177,7 +162,7 @@ fn run(parent: &gtk4::Widget, title: &str, plan: MeasurementPlan) {
                 Err(mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
                 // The worker ended without an answer (it panicked).
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    progress.close();
+                    progress.force_close();
                     show_failure(
                         &parent,
                         &i18n("The measurement stopped without an answer. Open Logs to see why."),
@@ -189,7 +174,7 @@ fn run(parent: &gtk4::Widget, title: &str, plan: MeasurementPlan) {
     });
 }
 
-fn spawn_worker(tx: mpsc::Sender<Event>, plan: MeasurementPlan) {
+fn spawn_worker(tx: mpsc::Sender<Event>, plan: MeasurementPlan, stop: Arc<AtomicBool>) {
     let log_dir = bigame_core::paths::cache_home()
         .join("bigame-mode")
         .join("benchmark");
@@ -201,7 +186,7 @@ fn spawn_worker(tx: mpsc::Sender<Event>, plan: MeasurementPlan) {
                 .build()
                 .map_err(anyhow::Error::from)
                 .and_then(|runtime| {
-                    runtime.block_on(measure::run(&plan, &log_dir, |stage| {
+                    runtime.block_on(measure::run(&plan, &log_dir, &stop, |stage| {
                         // The window may be gone; the runs still end in order.
                         let _ = tx.send(Event::Progress(stage));
                     }))
