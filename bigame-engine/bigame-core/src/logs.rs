@@ -1202,15 +1202,21 @@ fn connected_to_journal(fd: libc::c_int) -> bool {
 /// Mask personal data in text meant to leave the machine.
 ///
 /// The home directory becomes `~`, the user name `<user>`, and the host name
-/// `<host>`. A name of one or two letters, which ordinary words hold, is
-/// masked only where it is a whole folder of a path. Applied to exports, not
-/// to what is shown on screen.
+/// `<host>`. The home folder's own name counts as the user's. A name of one or
+/// two letters, which ordinary words hold, is masked only where it is a whole
+/// folder of a path. Applied to exports, not to what is shown on screen.
 #[must_use]
 pub fn redact(text: &str, home: &str, user: &str, host: &str) -> String {
     let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
     // The root folder, a service's home, is in every path.
     let home = home.trim_end_matches('/');
-    let mut masks = [(home, "~"), (user, "<user>"), (host, "<host>")];
+    let folder = home.rsplit('/').next().unwrap_or_default();
+    let mut masks = [
+        (home, "~"),
+        (user, "<user>"),
+        (folder, "<user>"),
+        (host, "<host>"),
+    ];
     // One name can hold another.
     masks.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
     let mut out = String::with_capacity(text.len());
@@ -1220,11 +1226,11 @@ pub fn redact(text: &str, home: &str, user: &str, host: &str) -> String {
             let Some(after) = text[at..].strip_prefix(value) else {
                 return false;
             };
-            let ends = !after.starts_with(in_name);
             match value.len() {
                 0 => false,
-                _ if *value == home => ends,
-                1 | 2 => ends && text[..at].ends_with('/'),
+                // A copy beside it (`/home/ana-old`) starts with its name.
+                _ if *value == home => !after.starts_with(char::is_alphanumeric),
+                1 | 2 => !after.starts_with(in_name) && text[..at].ends_with(['/', '\\']),
                 _ => true,
             }
         });
@@ -1878,6 +1884,21 @@ mod tests {
         assert_eq!(
             redact("/mnt/jo/x /jo", "/home/jo", "jo", ""),
             "/mnt/<user>/x /<user>"
+        );
+        // A copy of the home folder beside it.
+        assert_eq!(
+            redact("/home/jo-old /home/jo_bak/x", "/home/jo", "", ""),
+            "~-old ~_bak/x"
+        );
+        // The folder's name is the person's when USER is unset or another.
+        assert_eq!(
+            redact("/srv/maria.souza2/x", "/home/maria.souza", "maria", ""),
+            "/srv/<user>2/x"
+        );
+        // As Wine writes it.
+        assert_eq!(
+            redact(r"Z:\\home\\jo\\x Z:\home\jo\x", "/home/jo", "jo", ""),
+            r"Z:\\home\\<user>\\x Z:\home\<user>\x"
         );
         // A home that is the root folder is in every path.
         assert_eq!(redact("/usr/bin", "/", "", ""), "/usr/bin");
