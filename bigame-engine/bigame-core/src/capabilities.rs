@@ -356,12 +356,11 @@ pub fn in_repositories(package: &str) -> bool {
 /// [`detect_gamescope`], run once per installed binary: the answer is kept
 /// with the binary's path and modification time, so pages that open often
 /// do not start `gamescope --help` each time, and an update or a new install
-/// is seen at once.
+/// is seen at once. An answer that lists no options is asked for again.
 #[must_use]
 pub fn gamescope_cached() -> Option<GamescopeCaps> {
     type Key = (PathBuf, Option<std::time::SystemTime>);
-    static CACHE: std::sync::Mutex<Option<(Key, Option<GamescopeCaps>)>> =
-        std::sync::Mutex::new(None);
+    static CACHE: std::sync::Mutex<Option<(Key, GamescopeCaps)>> = std::sync::Mutex::new(None);
     let path = which("gamescope")?;
     let key = (
         path.clone(),
@@ -373,11 +372,13 @@ pub fn gamescope_cached() -> Option<GamescopeCaps> {
     if let Some((k, caps)) = cache.as_ref()
         && *k == key
     {
-        return caps.clone();
+        return Some(caps.clone());
     }
-    let caps = detect_gamescope();
-    *cache = Some((key, caps.clone()));
-    caps
+    let caps = detect_gamescope()?;
+    if !caps.flags.is_empty() {
+        *cache = Some((key, caps.clone()));
+    }
+    Some(caps)
 }
 
 /// The installed Gamescope's version and options (`gamescope --help`), or
