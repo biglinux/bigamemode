@@ -160,9 +160,9 @@ const KERNEL_KEYWORDS: &[&str] = &[
 /// in; `UNIT` is what systemd itself says about a unit (started, stopped,
 /// failed, restarted) — a crash of a dependency is often only there.
 ///
-/// Left out on purpose: `NetworkManager` and systemd-resolved (Big Game Mode
-/// never configures the network; the DNS comparison reads
-/// `/etc/resolv.conf` and sends queries), screensaver inhibition (falcond
+/// Left out on purpose: `NetworkManager` and systemd-resolved (the DNS is
+/// changed only on request, and a change `NetworkManager` refuses is told
+/// there, with its reason), screensaver inhibition (falcond
 /// does it, and its calls log under falcond's unit), and Heroic or Lutris
 /// (Big Game Mode hands them a launch URL; they keep their own logs).
 pub const JOURNAL_MATCHES: &[&str] = &[
