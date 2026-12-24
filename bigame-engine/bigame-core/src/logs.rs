@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read as _, Seek as _};
 use std::path::{Component, Path, PathBuf};
 
+use anyhow::Context as _;
 use serde::Serialize;
 
 /// Where an entry came from.
@@ -573,12 +574,24 @@ pub fn parse_journal(output: &str) -> (Vec<Entry>, Option<String>) {
 /// One `journalctl` process per call.
 ///
 /// # Errors
-/// Returns an error if `journalctl` cannot be run.
+/// Returns an error if `journalctl` cannot be run or reports a failure.
 pub fn read(lines: u32, cursor: Option<&str>) -> anyhow::Result<(Vec<Entry>, Option<String>)> {
-    let output = std::process::Command::new("journalctl")
-        .args(journal_args(lines, cursor))
-        .output()?;
-    Ok(parse_journal(&String::from_utf8_lossy(&output.stdout)))
+    let output =
+        journal_output(std::process::Command::new("journalctl").args(journal_args(lines, cursor)))?;
+    Ok(parse_journal(&output))
+}
+
+/// What `journalctl` printed, or why it failed.
+fn journal_output(journalctl: &mut std::process::Command) -> anyhow::Result<String> {
+    let output = journalctl.output().context("run journalctl")?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    match reason.trim() {
+        "" => anyhow::bail!("journalctl: {}", output.status),
+        reason => anyhow::bail!("journalctl: {reason}"),
+    }
 }
 
 // ── Log files ───────────────────────────────────────────────────────────────
@@ -894,8 +907,8 @@ impl Reader {
     /// on the first — oldest first.
     ///
     /// # Errors
-    /// Returns an error if `journalctl` cannot be run. A log file that
-    /// cannot be read is skipped.
+    /// Returns an error if `journalctl` cannot be run or reports a failure. A
+    /// log file that cannot be read is skipped.
     pub fn read(&mut self, lines: u32) -> anyhow::Result<Vec<Entry>> {
         let (mut entries, cursor) = read(lines, self.cursor.as_deref())?;
         if cursor.is_some() {
@@ -1453,6 +1466,24 @@ mod tests {
         };
         assert_eq!(of(None), (true, false));
         assert_eq!(of(Some("s=abc")), (false, true));
+    }
+
+    #[test]
+    fn a_failed_journalctl_is_an_error_with_its_reason() {
+        let run = |script: &str| {
+            journal_output(std::process::Command::new("sh").args(["-c", script]))
+                .map_err(|e| format!("{e:#}"))
+        };
+        assert_eq!(run("echo '{}'; echo hint >&2"), Ok("{}\n".to_owned()));
+        assert_eq!(
+            run("echo '{}'; echo 'No journal files were opened' >&2; exit 1"),
+            Err("journalctl: No journal files were opened".to_owned())
+        );
+        assert_eq!(
+            run("exit 1"),
+            Err("journalctl: exit status: 1".to_owned()),
+            "one that gives no reason"
+        );
     }
 
     #[test]
