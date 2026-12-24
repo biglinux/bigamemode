@@ -304,20 +304,27 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
 
 /// Run `apply` with each state `row` is switched to. When it fails, say why
 /// and put the switch back: it never shows a choice that is not kept.
+///
+/// Not within the notification: the row and the switch in it, still telling
+/// each other of the change, would then switch back and forth for ever.
 fn on_switch(row: &adw::SwitchRow, apply: impl Fn(bool) -> Result<(), String> + 'static) {
     let reverting = std::rc::Rc::new(std::cell::Cell::new(false));
     row.connect_active_notify(move |row| {
         if reverting.get() {
             return;
         }
-        if let Err(e) = apply(row.is_active()) {
+        let on = row.is_active();
+        if let Err(e) = apply(on) {
             crate::widgets::toast::show(
                 row,
                 &crate::i18n::labelled(&i18n("Could not change it"), &e),
             );
-            reverting.set(true);
-            row.set_active(!row.is_active());
-            reverting.set(false);
+            let (row, reverting) = (row.clone(), std::rc::Rc::clone(&reverting));
+            glib::idle_add_local_once(move || {
+                reverting.set(true);
+                row.set_active(!on);
+                reverting.set(false);
+            });
         }
     });
 }
