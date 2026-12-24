@@ -76,15 +76,19 @@ pub struct Ownership {
 }
 
 impl Ownership {
-    /// The record, or `None` when there is none. A record that cannot be read
-    /// is an error, not "none": treated as absent, the backend could never be
-    /// released, and it would never be re-recorded either.
-    fn load() -> anyhow::Result<Option<Self>> {
-        match std::fs::read_to_string(OWNERSHIP_RECORD) {
-            Ok(text) => Ok(Some(serde_json::from_str(&text)?)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
-        }
+    /// The record in `path`, or `None` when there is none.
+    ///
+    /// # Errors
+    /// `InvalidData` when it is damaged, or the error that kept it from being
+    /// read: a release that took either for "none" would restore nothing.
+    fn load_from(path: &Path) -> std::io::Result<Option<Self>> {
+        let bytes = match std::fs::read(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            read => read?,
+        };
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 }
 
@@ -111,9 +115,38 @@ pub async fn state(connection: &zbus::Connection) -> zbus::Result<UnitState> {
     bigame_core::systemd::unit_state(connection, UNIT).await
 }
 
+/// Whether the state the unit is in has to be recorded in `path` before Turbo
+/// is switched on (`enabled`) or off. A damaged record is set aside; switching
+/// off then records nothing, since what is in force is Turbo's own doing.
+///
+/// # Errors
+/// Returns an error when the record cannot be read, or set aside, to switch
+/// on. Switching off goes on without it.
+fn is_record_due(path: &Path, enabled: bool) -> anyhow::Result<bool> {
+    let error = match Ownership::load_from(path) {
+        Ok(record) => return Ok(record.is_none()),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => match crate::set_aside(path) {
+            Ok(kept) => {
+                warn!(error = %e, kept = %kept.display(), "the record of falcond's state before Big Game Mode is damaged; it was set aside");
+                return Ok(enabled);
+            }
+            Err(e) => e,
+        },
+        Err(e) => e,
+    };
+    let error = anyhow::Error::from(error).context(
+        "the record of falcond's state before Big Game Mode could not be read or set aside",
+    );
+    if enabled {
+        return Err(error);
+    }
+    warn!("{error:#}");
+    Ok(false)
+}
+
 /// Record what the unit looks like, once, before the first change.
-async fn take_ownership(connection: &zbus::Connection) -> anyhow::Result<()> {
-    if Ownership::load()?.is_some() {
+async fn take_ownership(connection: &zbus::Connection, enabled: bool) -> anyhow::Result<()> {
+    if !is_record_due(Path::new(OWNERSHIP_RECORD), enabled)? {
         return Ok(());
     }
     let found = state(connection).await?;
@@ -293,7 +326,7 @@ pub async fn set_enabled(
     }
     // Also when nothing changes below: this is how control is taken back
     // after a hand-back, by asking for the state falcond is already in.
-    take_ownership(connection).await?;
+    take_ownership(connection, enabled).await?;
 
     // A build that crashed on this processor crashes again, the same way.
     if enabled && bigame_core::falcond_compat::crashes_here() {
@@ -470,7 +503,7 @@ pub async fn release(
 ) -> anyhow::Result<Option<Ownership>> {
     // falcond is no longer Big Game Mode's to restart when the game ends.
     held.restart_awaits = None;
-    let Some(record) = Ownership::load()? else {
+    let Some(record) = Ownership::load_from(Path::new(OWNERSHIP_RECORD))? else {
         return Ok(None);
     };
     let before = state(connection).await?;
@@ -921,6 +954,31 @@ mod tests {
             "/etc/systemd/system/multi-user.target.wants/falcond.service".into(),
             String::new(),
         )]));
+    }
+
+    #[test]
+    fn a_damaged_record_blocks_neither_on_nor_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join("game-backend.json");
+        let kept = dir.path().join("game-backend.unusable.json");
+        assert!(is_record_due(&record, true).unwrap());
+        for damaged in ["", "{\"taken_at\": 1", "{}"] {
+            for enabled in [true, false] {
+                std::fs::write(&record, damaged).unwrap();
+                assert_eq!(is_record_due(&record, enabled).unwrap(), enabled);
+                assert!(!record.exists());
+                assert_eq!(std::fs::read_to_string(&kept).unwrap(), damaged);
+            }
+        }
+        let good = r#"{"taken_at": 1, "unit_file_state": "disabled", "was_active": false}"#;
+        std::fs::write(&record, good).unwrap();
+        assert!(!is_record_due(&record, true).unwrap());
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), good);
+        // One that cannot be read stops the way in, not the way out.
+        std::fs::remove_file(&record).unwrap();
+        std::fs::create_dir(&record).unwrap();
+        is_record_due(&record, true).unwrap_err();
+        assert!(!is_record_due(&record, false).unwrap());
     }
 
     #[test]
