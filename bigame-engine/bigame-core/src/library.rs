@@ -54,7 +54,8 @@ pub fn scan() -> Library {
 /// A game matches the first profile named after any of its candidate
 /// executables, in rank order, so a profile the user keyed on the second
 /// candidate still counts. A game with no executable found matches on its
-/// title, which is what its key would fall back to.
+/// title, which is what its key would fall back to, or on the script that
+/// starts it: the program a script starts often has its name.
 #[must_use]
 pub fn assemble(games: Vec<DetectedGame>, profiles: Vec<ProfileRef>) -> Library {
     let mut matched = vec![false; profiles.len()];
@@ -64,7 +65,8 @@ pub fn assemble(games: Vec<DetectedGame>, profiles: Vec<ProfileRef>) -> Library 
             let keys: Vec<&str> = if game.has_real_executable() {
                 game.executables.iter().map(String::as_str).collect()
             } else {
-                vec![game.name.as_str()]
+                let title = std::iter::once(game.name.as_str());
+                title.chain(game.menu_script()).collect()
             };
             let found = keys
                 .iter()
@@ -174,6 +176,18 @@ mod tests {
             vec![profile("Some Game", "Some Game", false)],
         );
         assert!(library.games[0].profile.is_some());
+    }
+
+    #[test]
+    fn a_profile_named_after_a_menu_games_script_stays_with_it() {
+        let menu = DetectedGame {
+            source: Source::Native,
+            launch_file: Some("/usr/bin/mygame".into()),
+            ..game("My Game", &[])
+        };
+        let library = assemble(vec![menu], vec![profile("mygame", "mygame", false)]);
+        assert_eq!(library.games[0].key(), "mygame");
+        assert!(library.unmatched_profiles.is_empty());
     }
 
     #[test]

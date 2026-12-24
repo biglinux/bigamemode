@@ -2988,7 +2988,7 @@ fn take_out(page: &Rc<Page>) {
         };
         let target = page.target.clone();
         let result = gio::spawn_blocking(move || graphics::restore(&target, changed)).await;
-        let is_done = matches!(&result, Ok(Ok(_)));
+        let is_done = matches!(&result, Ok(Ok(done)) if done.is_complete());
         let text = restoration_text(result);
         finish(&page, if is_done { Ok(text) } else { Err(text) });
     });

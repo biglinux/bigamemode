@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bigame-mode\n"
 "Report-Msgid-Bugs-To: https://github.com/biglinux/bigamemode/issues\n"
-"POT-Creation-Date: 2026-12-24 17:05-0300\n"
+"POT-Creation-Date: 2026-12-24 17:18-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1366,6 +1366,10 @@ msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:108
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs:1131
+msgid "Big Game Mode could not tell which Steam game this profile was for. If the game is still in Steam, look at its launch options and take out gamescope and FSR4_UPGRADE=1, if they are there"
 msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/logs.rs:297
@@ -5820,7 +5824,7 @@ msgstr ""
 msgid "Repair puts missing files back, and asks before it replaces one another program changed"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1900
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1906
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr ""
 
@@ -6472,7 +6476,7 @@ msgstr ""
 msgid "Steam did not close within a minute"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/fsr4_upgrade.rs:156
+#: bigame-engine/bigame-core/src/graphics/fsr4_upgrade.rs:160
 msgid "Steam has no account on this computer yet: open Steam and sign in first"
 msgstr ""
 
@@ -6524,7 +6528,7 @@ msgstr ""
 msgid "Steam → Settings → Storage: move the games you play most to an SSD"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/steam_gamescope.rs:279
+#: bigame-engine/bigame-core/src/steam_gamescope.rs:286
 msgid "Steam's Flatpak finds Gamescope only in Flathub's Gamescope extension, which is not installed, and this game would not start with it. Nothing was written. Install it and restart Steam: %s"
 msgstr ""
 
@@ -8965,7 +8969,7 @@ msgstr ""
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1789
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1795
 msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
 msgstr ""
 
@@ -9346,7 +9350,7 @@ msgstr[1] ""
 msgid "overlay not shown"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs:1278
+#: bigame-engine/bigame-core/src/profiles.rs:1311
 msgid "parse imported profile TOML"
 msgstr ""
 
@@ -9707,7 +9711,7 @@ msgstr ""
 msgid "the game's executable was not found"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/graphics/mod.rs:1847
+#: bigame-engine/bigame-core/src/graphics/mod.rs:1853
 msgid "the game's files were put back, but its own setting could not be (%s); Restore tries it again"
 msgstr ""
 

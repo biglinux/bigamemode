@@ -218,7 +218,7 @@ msgstr ""
 msgid "%s could not be opened again"
 msgstr "%s을(를) 다시 열 수 없습니다"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "%s could not be removed"
 msgstr ""
 
@@ -724,7 +724,7 @@ msgstr "게임마다 프로필"
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "프로필은 falcond가 확인한 경우에만 적용됨으로 표시되며, 홈, 트레이, 세부 정보는 항상 일치합니다"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
 msgstr ""
 
@@ -1349,6 +1349,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode는 이 게임을 시작할 수 없으며, 이 게임의 런처는 Big Game Mode에서 실행 설정을 받지 않습니다. 조정의 Wine FSR은 세션 환경에서 받지만, Steam 또는 Big Game Mode가 시작하는 게임에만 적용되는 vkBasalt는 받지 않습니다."
+
+#: bigame-core/src/profiles.rs
+msgid "Big Game Mode could not tell which Steam game this profile was for. If the game is still in Steam, look at its launch options and take out gamescope and FSR4_UPGRADE=1, if they are there"
+msgstr ""
 
 #: bigame-ui/src/views/logs.rs
 msgid "Big Game Mode failed while reading it"
@@ -2106,7 +2110,7 @@ msgstr "마법사로 만들기"
 msgid "Custom profile"
 msgstr "사용자 지정 프로필"
 
-#: bigame-engine/bigame-core/src/profiles.rs:249
+#: bigame-core/src/profiles.rs:249
 msgid "Custom sched-ext flags set but no scheduler selected"
 msgstr "사용자 지정 sched-ext 플래그가 설정되었지만 스케줄러가 선택되지 않았습니다"
 
@@ -2981,7 +2985,7 @@ msgstr "이 게임은 Gamescope가 켜져 있습니다"
 msgid "Gamescope options this build accepts"
 msgstr "이 빌드가 허용하는 Gamescope 옵션"
 
-#: bigame-engine/bigame-core/src/profiles.rs:265
+#: bigame-core/src/profiles.rs:265
 msgid "Gamescope output resolution needs both width and height"
 msgstr "Gamescope 출력 해상도에는 너비와 높이가 모두 필요합니다"
 
@@ -2989,7 +2993,7 @@ msgstr "Gamescope 출력 해상도에는 너비와 높이가 모두 필요합니
 msgid "Gamescope provides an isolated compositor for the game, enabling resolution scaling, framerate limiting, and FidelityFX Super Resolution (FSR)."
 msgstr "Gamescope는 게임을 위한 독립된 컴포지터를 제공하여 해상도 스케일링, 프레임률 제한, FidelityFX Super Resolution(FSR)을 사용할 수 있게 합니다."
 
-#: bigame-engine/bigame-core/src/profiles.rs:260
+#: bigame-core/src/profiles.rs:260
 msgid "Gamescope render resolution needs both width and height"
 msgstr "Gamescope 렌더링 해상도에는 너비와 높이가 모두 필요합니다"
 
@@ -2997,7 +3001,7 @@ msgstr "Gamescope 렌더링 해상도에는 너비와 높이가 모두 필요합
 msgid "Gamescope renders below its output and OptiScaler upscales too: two upscalers in series. Set Gamescope's render size to 0 in Tuning, or turn Gamescope off for this game."
 msgstr "Gamescope가 출력보다 낮은 해상도로 렌더링하고 OptiScaler도 업스케일링합니다: 업스케일러 두 개가 직렬로 동작합니다. 조정에서 Gamescope 렌더링 크기를 0으로 설정하거나 이 게임의 Gamescope를 끄세요."
 
-#: bigame-engine/bigame-core/src/profiles.rs:303
+#: bigame-core/src/profiles.rs:303
 msgid "Gamescope resolution needs both width and height"
 msgstr "Gamescope 해상도에는 너비와 높이가 모두 필요합니다"
 
@@ -5406,13 +5410,13 @@ msgstr "%s 프로필"
 msgid "Profile imported"
 msgstr "프로필 가져오기 완료"
 
-#: bigame-engine/bigame-core/src/profiles.rs:241
-#: bigame-engine/bigame-core/src/profiles.rs:297
+#: bigame-core/src/profiles.rs:241
+#: bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
 msgstr "프로필 이름에 경로로 사용할 수 없는 문자가 있습니다"
 
-#: bigame-engine/bigame-core/src/profiles.rs:238
-#: bigame-engine/bigame-core/src/profiles.rs:294
+#: bigame-core/src/profiles.rs:238
+#: bigame-core/src/profiles.rs:294
 msgid "Profile name is required"
 msgstr "프로필 이름이 필요합니다"
 
@@ -6102,7 +6106,7 @@ msgstr "부팅 시 스케줄러"
 msgid "Scheduler mode"
 msgstr "스케줄러 모드"
 
-#: bigame-engine/bigame-core/src/profiles.rs:245
+#: bigame-core/src/profiles.rs:245
 msgid "Scheduler mode set but no scheduler selected"
 msgstr "스케줄러 모드가 설정되었지만 스케줄러가 선택되지 않았습니다"
 
@@ -6346,7 +6350,7 @@ msgstr "로그인 시 백그라운드에서 시작"
 msgid "Start one from Steam, Heroic, Lutris, the application menu or Games."
 msgstr "Steam, Heroic, Lutris, 애플리케이션 메뉴 또는 ‘게임’에서 시작하세요."
 
-#: bigame-engine/bigame-core/src/profiles.rs:274
+#: bigame-core/src/profiles.rs:274
 msgid "Start script should be an absolute path"
 msgstr "시작 스크립트는 절대 경로여야 합니다"
 
@@ -6523,7 +6527,7 @@ msgstr "아직 복원되지 않음: %s"
 msgid "Stop measuring"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs:279
+#: bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "중지 스크립트는 절대 경로여야 합니다"
 
@@ -6733,7 +6737,7 @@ msgstr "Heroic이 이 게임의 설정을 보관하는 파일입니다. 저장�
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "사용자가 남겨 둔 그대로의 파일, 없으면 vkBasalt의 예제 파일입니다. 스타일을 고른 뒤 이것을 선택하면 내 파일이 돌아옵니다."
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
 msgstr ""
 
@@ -7210,11 +7214,11 @@ msgstr "AMD X3D 프로세서(5800X3D, 7800X3D, 9800X3D…)가 필요합니다. �
 msgid "This profile cannot be opened"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was changed after it was opened here"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was deleted after it was opened here"
 msgstr ""
 
@@ -8182,7 +8186,7 @@ msgstr "예, 조정에 따름"
 msgid "Yes, by the game's profile (Always)"
 msgstr "예, 게임 프로필에 따름 (항상)"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "You already have a profile for %s"
 msgstr ""
 
@@ -8505,7 +8509,7 @@ msgstr "falcond는 게임이 시작될 때 scx_loader에 요청합니다. 실패
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
@@ -9290,7 +9294,7 @@ msgstr[0] "%n시간 동안의 수치이며, Steam의 기록이 아닙니다."
 msgid "overlay not shown"
 msgstr "오버레이 표시 안 됨"
 
-#: bigame-engine/bigame-core/src/profiles.rs:832
+#: bigame-core/src/profiles.rs:832
 msgid "parse imported profile TOML"
 msgstr "가져온 프로필 TOML 구문 분석"
 
@@ -9334,7 +9338,7 @@ msgstr "있음. 게임 프로필이 캐시 CCD를 선호하도록 할 수 있습
 msgid "press Apply"
 msgstr "적용을 누르세요"
 
-#: bigame-engine/bigame-core/src/profiles.rs:661
+#: bigame-core/src/profiles.rs:661
 msgid "profile not found: %s"
 msgstr "프로필을 찾을 수 없습니다: %s"
 

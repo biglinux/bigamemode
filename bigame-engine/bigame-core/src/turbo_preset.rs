@@ -678,17 +678,22 @@ fn follow_in_launchers() {
         crate::optimization::refresh_steam_gamescope,
         crate::optimization::refresh_heroic,
     );
-    // MangoHud a deleted profile left in Steam's options while it was open.
+    // What a deleted profile left in Steam's options while it was open.
+    let mangohud = crate::mangohud::sync_turned_off()
+        .into_iter()
+        .map(|(game, r)| (game, r.map(|a| a == crate::mangohud::Applied::SteamRunning)));
+    let fsr4 = crate::graphics::fsr4_upgrade::sync_deleted()
+        .into_iter()
+        .map(|(game, r)| {
+            let is_waiting = |a| a == crate::graphics::fsr4_upgrade::Applied::SteamRunning;
+            (game, r.map(is_waiting))
+        });
     let mut owed = false;
-    for (game, result) in crate::mangohud::sync_turned_off() {
-        match result {
-            Ok(crate::mangohud::Applied::SteamRunning) => owed = true,
-            Ok(_) => {}
-            Err(e) => {
-                owed = true;
-                tracing::warn!(%game, error = %format!("{e:#}"), "MangoHud is still in the game's launch options");
-            }
-        }
+    for (game, is_waiting) in mangohud.chain(fsr4) {
+        owed |= is_waiting.unwrap_or_else(|e| {
+            tracing::warn!(%game, error = %format!("{e:#}"), "MangoHud or the FSR 4 upgrade is still in the game's launch options");
+            true
+        });
     }
     if followed && owed {
         mark_launchers_owed();

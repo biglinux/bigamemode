@@ -1581,6 +1581,12 @@ pub const BEHIND_LINKS: &str = N_(
 );
 
 impl Restoration {
+    /// Whether nothing is left for another Restore.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.settings_error.is_none() && self.behind_links().is_empty()
+    }
+
     /// The files left behind a folder that is a link now, as a list to read;
     /// empty when there are none.
     #[must_use]
@@ -2775,6 +2781,7 @@ mod tests {
         };
         let behind = transaction::FileOutcome::Unreachable("bin/dxgi.dll".into());
         let copied = transaction::FileOutcome::EditedCopyKept("a.ini".into(), "/kept/a.ini".into());
+        assert!(!done(vec![behind.clone()]).is_complete());
         let err = nothing_left(done(vec![behind, copied])).unwrap_err();
         assert!(err.to_string().contains("bin/dxgi.dll"), "{err}");
         assert!(err.to_string().contains("/kept/a.ini"), "{err}");
@@ -2969,6 +2976,7 @@ mod tests {
         m.save(&s.state).unwrap();
         let done = restore_in(&s.state, &closed, &s.game, Changed::Leave).unwrap();
         assert!(done.settings_error.is_some());
+        assert!(!done.is_complete());
         assert!(
             !s.game.install_root.join("dxgi.dll").exists(),
             "files put back"

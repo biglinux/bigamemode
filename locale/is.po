@@ -235,7 +235,7 @@ msgstr ""
 msgid "%s could not be opened again"
 msgstr "Ekki tókst að opna %s aftur"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "%s could not be removed"
 msgstr ""
 
@@ -741,7 +741,7 @@ msgstr "Snið fyrir hvern leik"
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "Snið er aðeins sýnt sem virkt þegar falcond staðfestir það, og Heim, kerfisbakkinn og Nánar eru alltaf sammála"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
 msgstr ""
 
@@ -1366,6 +1366,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode getur ekki ræst þennan leik og ræsiforrit hans tekur engar ræsistillingar frá Big Game Mode: það fær Wine FSR Fínstillingar úr umhverfi setunnar, og ekkert vkBasalt, sem nær aðeins til leikja sem Steam eða Big Game Mode ræsir."
+
+#: bigame-core/src/profiles.rs
+msgid "Big Game Mode could not tell which Steam game this profile was for. If the game is still in Steam, look at its launch options and take out gamescope and FSR4_UPGRADE=1, if they are there"
+msgstr ""
 
 #: bigame-ui/src/views/logs.rs
 msgid "Big Game Mode failed while reading it"
@@ -2124,7 +2128,7 @@ msgstr "Búa til með leiðsögn"
 msgid "Custom profile"
 msgstr "Sérsniðið snið"
 
-#: bigame-engine/bigame-core/src/profiles.rs:249
+#: bigame-core/src/profiles.rs:249
 msgid "Custom sched-ext flags set but no scheduler selected"
 msgstr "Sérsniðin sched-ext-flögg stillt en enginn verkstjóri valinn"
 
@@ -2999,7 +3003,7 @@ msgstr "Kveikt er á Gamescope fyrir þennan leik"
 msgid "Gamescope options this build accepts"
 msgstr "Gamescope-valkostir sem þessi útgáfa styður"
 
-#: bigame-engine/bigame-core/src/profiles.rs:265
+#: bigame-core/src/profiles.rs:265
 msgid "Gamescope output resolution needs both width and height"
 msgstr "Úttaksupplausn Gamescope þarf bæði breidd og hæð"
 
@@ -3007,7 +3011,7 @@ msgstr "Úttaksupplausn Gamescope þarf bæði breidd og hæð"
 msgid "Gamescope provides an isolated compositor for the game, enabling resolution scaling, framerate limiting, and FidelityFX Super Resolution (FSR)."
 msgstr "Gamescope býður upp á einangrað samsetningarforrit fyrir leikinn, sem gerir kleift að skala upplausn, takmarka myndhraða og nota FidelityFX Super Resolution (FSR)."
 
-#: bigame-engine/bigame-core/src/profiles.rs:260
+#: bigame-core/src/profiles.rs:260
 msgid "Gamescope render resolution needs both width and height"
 msgstr "Teikniupplausn Gamescope þarf bæði breidd og hæð"
 
@@ -3015,7 +3019,7 @@ msgstr "Teikniupplausn Gamescope þarf bæði breidd og hæð"
 msgid "Gamescope renders below its output and OptiScaler upscales too: two upscalers in series. Set Gamescope's render size to 0 in Tuning, or turn Gamescope off for this game."
 msgstr "Gamescope teiknar undir úttaki sínu og OptiScaler uppskalar líka: tveir uppskalarar í röð. Stilltu teiknistærð Gamescope á 0 í Fínstilling, eða slökktu á Gamescope fyrir þennan leik."
 
-#: bigame-engine/bigame-core/src/profiles.rs:303
+#: bigame-core/src/profiles.rs:303
 msgid "Gamescope resolution needs both width and height"
 msgstr "Upplausn Gamescope þarf bæði breidd og hæð"
 
@@ -5424,13 +5428,13 @@ msgstr "Snið fyrir %s"
 msgid "Profile imported"
 msgstr "Snið flutt inn"
 
-#: bigame-engine/bigame-core/src/profiles.rs:241
-#: bigame-engine/bigame-core/src/profiles.rs:297
+#: bigame-core/src/profiles.rs:241
+#: bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
 msgstr "Heiti sniðs inniheldur ógilda slóðastafi"
 
-#: bigame-engine/bigame-core/src/profiles.rs:238
-#: bigame-engine/bigame-core/src/profiles.rs:294
+#: bigame-core/src/profiles.rs:238
+#: bigame-core/src/profiles.rs:294
 msgid "Profile name is required"
 msgstr "Heiti sniðs er nauðsynlegt"
 
@@ -6120,7 +6124,7 @@ msgstr "Verkstjóri við ræsingu"
 msgid "Scheduler mode"
 msgstr "Verkstjórnarhamur"
 
-#: bigame-engine/bigame-core/src/profiles.rs:245
+#: bigame-core/src/profiles.rs:245
 msgid "Scheduler mode set but no scheduler selected"
 msgstr "Verkstjórnarhamur stilltur en enginn verkstjóri valinn"
 
@@ -6364,7 +6368,7 @@ msgstr "Ræsa í bakgrunni við innskráningu"
 msgid "Start one from Steam, Heroic, Lutris, the application menu or Games."
 msgstr "Ræstu einn úr Steam, Heroic, Lutris, forritavalmyndinni eða Leikir."
 
-#: bigame-engine/bigame-core/src/profiles.rs:274
+#: bigame-core/src/profiles.rs:274
 msgid "Start script should be an absolute path"
 msgstr "Ræsiskrifta ætti að vera algild slóð"
 
@@ -6541,7 +6545,7 @@ msgstr "Á eftir að endurheimta: %s"
 msgid "Stop measuring"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs:279
+#: bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "Stöðvunarskrifta ætti að vera algild slóð"
 
@@ -6751,7 +6755,7 @@ msgstr "Skráin sem Heroic geymir stillingar þessa leiks í. Þegar þú vistar
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "Skráin eins og þú skildir við hana, eða dæmi vkBasalt ef engin er til. Að velja hana eftir stíl setur skrána þína aftur á sinn stað."
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
 msgstr ""
 
@@ -7230,11 +7234,11 @@ msgstr "Þetta þarf AMD X3D örgjörva (5800X3D, 7800X3D, 9800X3D…). Ekkert a
 msgid "This profile cannot be opened"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was changed after it was opened here"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was deleted after it was opened here"
 msgstr ""
 
@@ -8203,7 +8207,7 @@ msgstr "Já, samkvæmt Fínstillingu"
 msgid "Yes, by the game's profile (Always)"
 msgstr "Já, samkvæmt sniði leiksins (Alltaf)"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "You already have a profile for %s"
 msgstr ""
 
@@ -8526,7 +8530,7 @@ msgstr "falcond spyr scx_loader þegar leikurinn ræsist; bilun sést í Annálu
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
@@ -9313,7 +9317,7 @@ msgstr[1] "yfir %n klukkustundir; ekki skráning frá Steam."
 msgid "overlay not shown"
 msgstr "yfirlag ekki sýnt"
 
-#: bigame-engine/bigame-core/src/profiles.rs:832
+#: bigame-core/src/profiles.rs:832
 msgid "parse imported profile TOML"
 msgstr "þáttun TOML innflutta sniðsins"
 
@@ -9357,7 +9361,7 @@ msgstr "til staðar; leikjasnið geta kosið CCD-eininguna með skyndiminninu"
 msgid "press Apply"
 msgstr "ýttu á Virkja"
 
-#: bigame-engine/bigame-core/src/profiles.rs:661
+#: bigame-core/src/profiles.rs:661
 msgid "profile not found: %s"
 msgstr "snið fannst ekki: %s"
 

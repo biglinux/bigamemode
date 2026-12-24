@@ -19,10 +19,16 @@ use anyhow::{Context, Result};
 /// game, where a sync can wait seconds for a disk busy with a download.
 ///
 /// # Errors
-/// Returns an error when the folder or the file cannot be written; the file
-/// is then as it was.
+/// Returns an error when the folder or the file cannot be written, or the
+/// file there cannot be read; it is then as it was.
 pub fn save(path: &Path, content: impl AsRef<[u8]>) -> Result<()> {
     let dir = path.parent().context("path has no parent folder")?;
+    // Its reader went on with defaults, which must not replace it.
+    if let Err(e) = std::fs::File::open(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e).with_context(|| format!("read {}", path.display()));
+    }
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     replace(path, content.as_ref(), false, path)
 }
@@ -227,6 +233,23 @@ mod tests {
         let last = std::fs::read_to_string(&file).unwrap();
         assert!(last.trim().parse::<u32>().unwrap() < 8);
         assert_eq!(names(file.parent().unwrap()), ["settings.toml"]);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.toml");
+        save(&file, "theirs\n").unwrap();
+        let mode = |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode));
+        mode(0o000).unwrap();
+        if std::fs::File::open(&file).is_ok() {
+            return; // root reads everything
+        }
+        assert_eq!(read(&file, str::parse::<toml::Table>), None);
+        let refused = save(&file, "defaults\n");
+        mode(0o600).unwrap();
+        refused.unwrap_err();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
     }
 
     #[test]

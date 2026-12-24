@@ -845,13 +845,11 @@ fn native_games_from(
     };
     for game in library {
         let names: Vec<&str> = match game.source {
-            // A script is no profile key, but the program it starts often has
-            // its name.
             Source::Native | Source::Flatpak => game
                 .executables
                 .first()
                 .map(String::as_str)
-                .or_else(|| game.launch_file.as_deref()?.file_name()?.to_str())
+                .or_else(|| game.menu_script())
                 .into_iter()
                 .collect(),
             Source::Lutris | Source::Heroic | Source::Faugus if game.launch_command.is_some() => {

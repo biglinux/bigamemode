@@ -218,7 +218,7 @@ msgstr ""
 msgid "%s could not be opened again"
 msgstr "無法重新開啟 %s"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "%s could not be removed"
 msgstr ""
 
@@ -724,7 +724,7 @@ msgstr "每個遊戲一個設定檔"
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "只有在 falcond 確認後，設定檔才會顯示為已套用；首頁、系統匣和詳情顯示的狀態始終一致"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
 msgstr ""
 
@@ -1349,6 +1349,10 @@ msgstr ""
 #: bigame-engine/bigame-ui/src/widgets/game_fields.rs:99
 msgid "Big Game Mode cannot start this game, and its launcher takes no launch settings from Big Game Mode: it gets Tuning's Wine FSR from the session environment, and no vkBasalt, which reaches only the games Steam or Big Game Mode starts."
 msgstr "Big Game Mode 無法啟動此遊戲，其啟動器也不從 Big Game Mode 獲取啟動設定：它從工作階段環境中獲得“調校”的 Wine FSR，但不會獲得 vkBasalt——vkBasalt 只作用於由 Steam 或 Big Game Mode 啟動的遊戲。"
+
+#: bigame-core/src/profiles.rs
+msgid "Big Game Mode could not tell which Steam game this profile was for. If the game is still in Steam, look at its launch options and take out gamescope and FSR4_UPGRADE=1, if they are there"
+msgstr ""
 
 #: bigame-ui/src/views/logs.rs
 msgid "Big Game Mode failed while reading it"
@@ -2106,7 +2110,7 @@ msgstr "使用向導建立"
 msgid "Custom profile"
 msgstr "自訂設定檔"
 
-#: bigame-engine/bigame-core/src/profiles.rs:249
+#: bigame-core/src/profiles.rs:249
 msgid "Custom sched-ext flags set but no scheduler selected"
 msgstr "已設定自訂 sched-ext 參數，但未選擇排程器"
 
@@ -2981,7 +2985,7 @@ msgstr "此遊戲已開啟 Gamescope"
 msgid "Gamescope options this build accepts"
 msgstr "此版本支援的 Gamescope 選項"
 
-#: bigame-engine/bigame-core/src/profiles.rs:265
+#: bigame-core/src/profiles.rs:265
 msgid "Gamescope output resolution needs both width and height"
 msgstr "Gamescope 輸出解析度需要同時設定寬度和高度"
 
@@ -2989,7 +2993,7 @@ msgstr "Gamescope 輸出解析度需要同時設定寬度和高度"
 msgid "Gamescope provides an isolated compositor for the game, enabling resolution scaling, framerate limiting, and FidelityFX Super Resolution (FSR)."
 msgstr "Gamescope 為遊戲提供一個獨立的合成器，支援解析度縮放、影格率限制和 FidelityFX Super Resolution (FSR)。"
 
-#: bigame-engine/bigame-core/src/profiles.rs:260
+#: bigame-core/src/profiles.rs:260
 msgid "Gamescope render resolution needs both width and height"
 msgstr "Gamescope 算繪解析度需要同時設定寬度和高度"
 
@@ -2997,7 +3001,7 @@ msgstr "Gamescope 算繪解析度需要同時設定寬度和高度"
 msgid "Gamescope renders below its output and OptiScaler upscales too: two upscalers in series. Set Gamescope's render size to 0 in Tuning, or turn Gamescope off for this game."
 msgstr "Gamescope 以低於輸出的解析度算繪，而 OptiScaler 也在進行超解析度：兩個超解析度工具串聯。請在“調校”中將 Gamescope 的算繪尺寸設為 0，或為此遊戲關閉 Gamescope。"
 
-#: bigame-engine/bigame-core/src/profiles.rs:303
+#: bigame-core/src/profiles.rs:303
 msgid "Gamescope resolution needs both width and height"
 msgstr "Gamescope 解析度需要同時設定寬度和高度"
 
@@ -5406,13 +5410,13 @@ msgstr "%s 的設定檔"
 msgid "Profile imported"
 msgstr "設定檔已匯入"
 
-#: bigame-engine/bigame-core/src/profiles.rs:241
-#: bigame-engine/bigame-core/src/profiles.rs:297
+#: bigame-core/src/profiles.rs:241
+#: bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
 msgstr "設定檔名稱包含無效的路徑字元"
 
-#: bigame-engine/bigame-core/src/profiles.rs:238
-#: bigame-engine/bigame-core/src/profiles.rs:294
+#: bigame-core/src/profiles.rs:238
+#: bigame-core/src/profiles.rs:294
 msgid "Profile name is required"
 msgstr "必須填寫設定檔名稱"
 
@@ -6102,7 +6106,7 @@ msgstr "開機時的排程器"
 msgid "Scheduler mode"
 msgstr "排程器模式"
 
-#: bigame-engine/bigame-core/src/profiles.rs:245
+#: bigame-core/src/profiles.rs:245
 msgid "Scheduler mode set but no scheduler selected"
 msgstr "已設定排程器模式，但未選擇排程器"
 
@@ -6346,7 +6350,7 @@ msgstr "登入時在背景啟動"
 msgid "Start one from Steam, Heroic, Lutris, the application menu or Games."
 msgstr "可從 Steam、Heroic、Lutris、應用程式選單或“遊戲”啟動。"
 
-#: bigame-engine/bigame-core/src/profiles.rs:274
+#: bigame-core/src/profiles.rs:274
 msgid "Start script should be an absolute path"
 msgstr "啟動指令碼應為絕對路徑"
 
@@ -6523,7 +6527,7 @@ msgstr "仍待還原：%s"
 msgid "Stop measuring"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs:279
+#: bigame-core/src/profiles.rs:279
 msgid "Stop script should be an absolute path"
 msgstr "停止指令碼應為絕對路徑"
 
@@ -6733,7 +6737,7 @@ msgstr "Heroic 用來儲存此遊戲設定的檔案。儲存時，Big Game Mode 
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "你保留的檔案，如果沒有，則為 vkBasalt 的示例。在選擇某個外觀後再選擇它，會還原你的檔案。"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
 msgstr ""
 
@@ -7210,11 +7214,11 @@ msgstr "這需要 AMD X3D 處理器（5800X3D、7800X3D、9800X3D…）。無需
 msgid "This profile cannot be opened"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was changed after it was opened here"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "This profile was deleted after it was opened here"
 msgstr ""
 
@@ -8182,7 +8186,7 @@ msgstr "是，由“調校”決定"
 msgid "Yes, by the game's profile (Always)"
 msgstr "是，由遊戲的設定檔決定（始終）"
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "You already have a profile for %s"
 msgstr ""
 
@@ -8505,7 +8509,7 @@ msgstr "falcond 在遊戲啟動時向 scx_loader 發出請求；失敗資訊見�
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
 msgstr ""
 
-#: bigame-engine/bigame-core/src/profiles.rs
+#: bigame-core/src/profiles.rs
 msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
@@ -9290,7 +9294,7 @@ msgstr[0] "時間跨度 %n 小時，並非 Steam 的記錄。"
 msgid "overlay not shown"
 msgstr "未顯示疊加層"
 
-#: bigame-engine/bigame-core/src/profiles.rs:832
+#: bigame-core/src/profiles.rs:832
 msgid "parse imported profile TOML"
 msgstr "解析匯入的設定檔 TOML"
 
@@ -9334,7 +9338,7 @@ msgstr "存在；遊戲設定檔可以優先使用快取 CCD"
 msgid "press Apply"
 msgstr "按下“套用”"
 
-#: bigame-engine/bigame-core/src/profiles.rs:661
+#: bigame-core/src/profiles.rs:661
 msgid "profile not found: %s"
 msgstr "未找到設定檔：%s"
 

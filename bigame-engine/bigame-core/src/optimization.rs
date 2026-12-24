@@ -927,13 +927,22 @@ impl GameOptimization {
 fn move_in_launchers(old: &str, had: &crate::game_settings::GameSettings, name: &str) -> Deleted {
     use crate::graphics::fsr4_upgrade;
 
+    let apps = crate::steam_gamescope::steam_apps(name);
+    let mut unnamed = Ok(());
+    if had.steam_gamescope.is_some() && had.steam_gamescope_apps.is_empty() {
+        // Written before the apps were recorded: they are the renamed game's.
+        unnamed = crate::game_settings::change(old, |settings| {
+            settings.steam_gamescope_apps.clone_from(&apps);
+        });
+    }
     let mut out = crate::profiles::remove_from_launchers(old);
+    out.settings = out.settings.or(unnamed.err());
     let had_fsr4 = had.steam_fsr4_upgrade.as_ref();
     if had_fsr4.is_some_and(|added| !added.is_empty()) {
-        // That record names no app: with no game known as `old`, it is the
-        // renamed one's.
+        // An older record names no app, and one that does can be `name`'s
+        // already: with no game known as `old`, it is the renamed one's.
         let is_left = out.fsr4.is_empty();
-        for app in crate::steam_gamescope::steam_apps(name) {
+        for app in apps {
             if is_left {
                 out.fsr4.push(fsr4_upgrade::apply(old, Some(&app), false));
             }
@@ -1004,24 +1013,11 @@ fn save_settings(
 /// left alone. Each result says what happened for that game.
 #[must_use]
 pub fn refresh_steam_gamescope() -> Vec<(String, anyhow::Result<crate::steam_gamescope::Applied>)> {
-    let Ok(dir) = std::fs::read_dir(crate::game_settings::dir()) else {
-        return Vec::new();
-    };
     let mut out = Vec::new();
-    let mut names: Vec<String> = dir
-        .flatten()
-        .filter_map(|e| {
-            e.file_name()
-                .to_str()
-                .and_then(|n| n.strip_suffix(".toml"))
-                .map(str::to_owned)
-        })
-        .collect();
-    names.sort();
     // Read once: a game with launch settings of its own and nothing written
     // yet is looked at only if Steam starts it.
     let mut steam_games: Option<std::collections::HashSet<String>> = None;
-    for name in names {
+    for name in crate::game_settings::names() {
         let Ok(settings) = crate::game_settings::load(&name) else {
             continue;
         };
@@ -1305,22 +1301,9 @@ pub(crate) fn set_heroic_mangohud(
 /// happened for that game.
 #[must_use]
 pub fn refresh_heroic() -> Vec<(String, anyhow::Result<crate::heroic_launch::Applied>)> {
-    let Ok(dir) = std::fs::read_dir(crate::game_settings::dir()) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = dir
-        .flatten()
-        .filter_map(|e| {
-            e.file_name()
-                .to_str()
-                .and_then(|n| n.strip_suffix(".toml"))
-                .map(str::to_owned)
-        })
-        .collect();
-    names.sort();
     let mut heroic_games: Option<std::collections::HashSet<String>> = None;
     let mut out = Vec::new();
-    for name in names {
+    for name in crate::game_settings::names() {
         let Ok(settings) = crate::game_settings::load(&name) else {
             continue;
         };
@@ -1806,6 +1789,7 @@ mod tests {
             settings.steam_gamescope = Some("gamescope -f --".into());
             settings.steam_fsr4_upgrade = Some(vec![crate::graphics::fsr4_upgrade::Added {
                 account,
+                app: None,
                 command: false,
             }]);
         })
@@ -1846,6 +1830,75 @@ mod tests {
             crate::profiles::remove_from_launchers("Old.exe");
             assert_eq!(options_of_the_game(home), WRITTEN_AS_OLD);
         });
+    }
+
+    const GAMESCOPE_AND_FSR4: &str = "MANGOHUD=1 FSR4_UPGRADE=1 gamescope -f -- %command%";
+
+    /// Records Gamescope and the FSR 4 upgrade as written for `Gone.exe`, a
+    /// program no game has now, into `app` when the record names one.
+    fn record_for_gone_exe(home: &Path, app: Option<&str>) {
+        let account = crate::steam::users(home)[0].config.display().to_string();
+        crate::game_settings::change("Gone.exe", |settings| {
+            settings.steam_gamescope = Some("gamescope -f --".into());
+            settings.steam_gamescope_apps = app.iter().map(ToString::to_string).collect();
+            settings.steam_fsr4_upgrade = Some(vec![crate::graphics::fsr4_upgrade::Added {
+                account,
+                app: app.map(str::to_owned),
+                command: false,
+            }]);
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_gone_programs_options_come_out() {
+        with_a_steam_game(
+            "a_gone_programs_options_come_out",
+            GAMESCOPE_AND_FSR4,
+            |home| {
+                record_for_gone_exe(home, Some("7"));
+                let deleted = crate::profiles::delete_from_launchers("Gone.exe");
+                assert!(deleted.complete(), "{deleted:?}");
+                assert_eq!(options_of_the_game(home), "MANGOHUD=1 %command%");
+            },
+        );
+    }
+
+    #[test]
+    fn typed_options_outlive_another_games_profile() {
+        with_a_steam_game(
+            "typed_options_outlive_another_games_profile",
+            GAMESCOPE_AND_FSR4,
+            |home| {
+                record_for_gone_exe(home, None);
+                crate::game_settings::change("Gone.exe", |settings| {
+                    settings.mangohud = crate::mangohud::Mode::On;
+                })
+                .unwrap();
+                let deleted = crate::profiles::delete_from_launchers("Gone.exe");
+                assert_eq!(options_of_the_game(home), GAMESCOPE_AND_FSR4);
+                assert_eq!(deleted.errors().len(), 1, "{deleted:?}");
+            },
+        );
+    }
+
+    #[test]
+    fn an_owed_fsr4_upgrade_comes_out() {
+        with_a_steam_game(
+            "an_owed_fsr4_upgrade_comes_out",
+            GAMESCOPE_AND_FSR4,
+            |home| {
+                record_for_gone_exe(home, Some("7"));
+                assert!(crate::graphics::fsr4_upgrade::sync_deleted().is_empty());
+                crate::game_settings::change("Gone.exe", |s| s.steam_fsr4_owed_off = true).unwrap();
+                assert_eq!(crate::graphics::fsr4_upgrade::sync_deleted().len(), 1);
+                assert_eq!(
+                    options_of_the_game(home),
+                    "MANGOHUD=1 gamescope -f -- %command%"
+                );
+                assert!(crate::graphics::fsr4_upgrade::sync_deleted().is_empty());
+            },
+        );
     }
 
     #[test]
