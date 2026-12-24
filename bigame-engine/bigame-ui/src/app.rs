@@ -77,6 +77,11 @@ impl Busy {
         BUSY.with(|b| b.set(b.get() + 1));
         Self(())
     }
+
+    /// Whether any work holds one.
+    pub fn is_held() -> bool {
+        BUSY.with(std::cell::Cell::get) > 0
+    }
 }
 
 /// Take back *Quit When Finished*: the work ended in something the person has
@@ -124,7 +129,7 @@ fn request_quit(app: &adw::Application) {
 /// Whether no work is running that quitting would cut short; otherwise ask
 /// whether to quit once it has finished.
 async fn may_leave_work(app: &adw::Application) -> bool {
-    if BUSY.with(std::cell::Cell::get) == 0 {
+    if !Busy::is_held() {
         return true;
     }
     let Some(win) = crate::profile_offer::show_window(app) else {
@@ -145,7 +150,7 @@ async fn may_leave_work(app: &adw::Application) -> bool {
         stay_open();
         return false;
     }
-    let is_done = BUSY.with(std::cell::Cell::get) == 0;
+    let is_done = !Busy::is_held();
     QUIT_WHEN_DONE.with(|q| q.set(!is_done));
     is_done
 }
@@ -314,15 +319,25 @@ pub fn run() -> adw::glib::ExitCode {
         }
     });
 
-    // Quitting (the tray's Quit, Ctrl+Q) resumes what Details paused: the
-    // Resume button goes away with the window, so the programs must not
-    // stay behind frozen.
-    app.connect_shutdown(|_| match bigame_core::processes::resume_all() {
-        0 => {}
-        n => tracing::info!(target: "processes", resumed = n, "paused programs resumed on quit"),
-    });
+    app.connect_shutdown(leave);
 
     app.run_with_args(&args)
+}
+
+/// What quitting (the tray's Quit, Ctrl+Q) still has to do.
+fn leave(app: &adw::Application) {
+    // A window that was closed was saved then.
+    for window in app.windows().iter().filter(|w| w.is_visible()) {
+        if let Some(window) = window.downcast_ref::<adw::ApplicationWindow>() {
+            crate::window::save_geometry(window);
+        }
+    }
+    // The Resume button of Details goes away with the window, so the programs
+    // it paused must not stay behind frozen.
+    match bigame_core::processes::resume_all() {
+        0 => {}
+        n => tracing::info!(target: "processes", resumed = n, "paused programs resumed on quit"),
+    }
 }
 
 /// Ask a running instance whose program was replaced on disk to quit, and
@@ -455,22 +470,56 @@ fn follow_turbo(app: &adw::Application, tray_handle: &std::rc::Rc<tray::TrayHand
 }
 
 /// What the launch settings ask for and the system does not have.
+#[derive(Clone)]
 struct MissingRuntime {
     packages: Vec<String>,
     /// How to install `packages`, worked out on the worker: asking
     /// whether the repositories have them runs pacman.
     install: Option<Vec<String>>,
     install_shell_command: Option<String>,
+    asked: std::time::SystemTime,
 }
 
 impl MissingRuntime {
-    fn read() -> Self {
+    /// Read what is missing. pacman is asked again only about other packages
+    /// than in `last`, or once its package lists were updated.
+    fn read(last: Option<Self>) -> Self {
         let packages = detect_missing_runtime_packages();
-        Self {
-            install: install_missing_packages_action(&packages),
-            install_shell_command: install_missing_packages_shell_command(&packages),
-            packages,
+        if let Some(last) = last
+            && last.packages == packages
+            && last.outlives_the_lists()
+        {
+            return last;
         }
+        // Offered only when every package installs from this system's
+        // repositories.
+        let available = !packages.is_empty()
+            && packages
+                .iter()
+                .all(|p| bigame_core::capabilities::in_repositories(p));
+        Self {
+            install: available
+                .then(|| install_missing_packages_action(&packages))
+                .flatten(),
+            install_shell_command: available
+                .then(|| install_missing_packages_shell_command(&packages))
+                .flatten(),
+            packages,
+            asked: std::time::SystemTime::now(),
+        }
+    }
+
+    /// Whether pacman's package lists are as they were when it was asked.
+    /// `in_repositories` keeps a "no" for a minute, so an answer from the
+    /// minute after an update may be older than it.
+    fn outlives_the_lists(&self) -> bool {
+        std::fs::metadata("/var/lib/pacman/sync")
+            .and_then(|lists| lists.modified())
+            .is_ok_and(|updated| {
+                self.asked
+                    .duration_since(updated)
+                    .is_ok_and(|since| since.as_secs() > 60)
+            })
     }
 }
 
@@ -482,17 +531,22 @@ fn follow_problems(
 ) {
     {
         let error_indicator = std::rc::Rc::clone(error_indicator);
+        let last = std::rc::Rc::new(std::cell::RefCell::new(None));
         crate::standing::subscribe(move |_| {
-            let (tray_handle, error_indicator) = (
+            let (tray_handle, error_indicator, last) = (
                 std::rc::Rc::clone(&tray_handle),
                 std::rc::Rc::clone(&error_indicator),
+                std::rc::Rc::clone(&last),
             );
             glib::spawn_future_local(async move {
-                let missing = gtk4::gio::spawn_blocking(MissingRuntime::read).await;
+                let before: Option<MissingRuntime> = last.borrow().clone();
+                let read = move || MissingRuntime::read(before);
+                let missing = gtk4::gio::spawn_blocking(read).await;
                 // The last standing, which may be newer than the one that
                 // started this reading.
                 if let (Ok(missing), Some(standing)) = (missing, crate::standing::current()) {
                     show_problems(&standing, &missing, &tray_handle, &error_indicator);
+                    last.replace(Some(missing));
                 }
             });
         });
@@ -633,10 +687,8 @@ fn detect_missing_runtime_packages() -> Vec<String> {
 fn install_missing_packages_hint(missing: &[String], runs: Option<String>) -> String {
     if let Some(cmd) = runs {
         return format!(
-            "{}\n1) {}\n2) {}\n3) {}\n\n{}\n{}",
-            i18n("Troubleshooting"),
+            "1) {}\n2) {}\n\n{}\n{}",
             i18n("Install missing packages"),
-            i18n("Restart Big Game Mode"),
             i18n("Open Optimization after starting a game to see what it really got"),
             i18n("Command"),
             cmd
@@ -644,11 +696,11 @@ fn install_missing_packages_hint(missing: &[String], runs: Option<String>) -> St
     }
 
     format!(
-        "{}\n1) {}\n2) {}\n3) {}\n\n{}: {}",
-        i18n("Troubleshooting"),
-        i18n("Install missing packages with your package manager"),
-        i18n("Restart Big Game Mode"),
-        i18n("Open Optimization after starting a game to see what it really got"),
+        "{}\n\n{}\n\n{}: {}",
+        i18n(
+            "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR"
+        ),
+        i18n("Or switch off, in Optimization → Tuning, the setting that needs it."),
         i18n("Missing packages"),
         missing.join(", ")
     )
@@ -656,15 +708,6 @@ fn install_missing_packages_hint(missing: &[String], runs: Option<String>) -> St
 
 #[must_use]
 fn install_missing_packages_action(missing: &[String]) -> Option<Vec<String>> {
-    // Offered only when every package installs from this system's
-    // repositories: otherwise the user is told to use their package manager.
-    if missing.is_empty()
-        || !missing
-            .iter()
-            .all(|p| bigame_core::capabilities::in_repositories(p))
-    {
-        return None;
-    }
     // Prefer pamac-installer (full GUI window with graphical polkit auth).
     if bigame_core::capabilities::which("pamac-installer").is_some() {
         let mut argv = vec!["pamac-installer".to_string()];
@@ -688,15 +731,6 @@ fn install_missing_packages_action(missing: &[String]) -> Option<Vec<String>> {
 
 #[must_use]
 fn install_missing_packages_shell_command(missing: &[String]) -> Option<String> {
-    // Offered only when every package installs from this system's
-    // repositories: otherwise the user is told to use their package manager.
-    if missing.is_empty()
-        || !missing
-            .iter()
-            .all(|p| bigame_core::capabilities::in_repositories(p))
-    {
-        return None;
-    }
     if bigame_core::capabilities::which("pamac-installer").is_some() {
         return Some(format!("pamac-installer {}", missing.join(" ")));
     }
