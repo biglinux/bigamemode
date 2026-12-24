@@ -44,8 +44,8 @@ pub const FALCOND_FIELDS: &[&str] = &[
     "disable_split_lock",
 ];
 
-/// What falcond runs with a game. The helper refuses a profile that has
-/// them, so a file whose owner added one is not migrated.
+/// What falcond runs with a game. The helper takes them only as the file it
+/// replaces has them, so a profile with one keeps its file name.
 const SCRIPT_FIELDS: &[&str] = &["start_script", "stop_script"];
 
 /// Fields only an older Big Game Mode wrote, which nothing applies: their
@@ -168,10 +168,13 @@ pub fn plan_file(file: &Path, content: &str, installed: &[DetectedGame]) -> Acti
             reason: "falcond fields only: nothing to migrate".into(),
         };
     }
-    if pairs
+    let scripts: Vec<&(String, String)> = pairs
         .iter()
-        .any(|(k, v)| SCRIPT_FIELDS.contains(&k.as_str()) && !v.trim_matches('"').is_empty())
-    {
+        .filter(|(k, v)| SCRIPT_FIELDS.contains(&k.as_str()) && !v.trim_matches('"').is_empty())
+        .collect();
+    let process = looks_like_process(&name, installed);
+    let same_file = process && stem(file) == name;
+    if !same_file && !scripts.is_empty() {
         return Action::ByHand {
             file: file.to_path_buf(),
             why: Text::with(
@@ -180,10 +183,14 @@ pub fn plan_file(file: &Path, content: &str, installed: &[DetectedGame]) -> Acti
             ),
         };
     }
-    if looks_like_process(&name, installed) {
+    if process {
+        let mut content = falcond_only(content, &name);
+        for (k, v) in scripts {
+            let _ = writeln!(content, "{k} = {v}");
+        }
         return Action::Clean {
             file: file.to_path_buf(),
-            content: falcond_only(content, &name),
+            content,
             name,
         };
     }
@@ -210,24 +217,29 @@ pub fn plan(user_dir: &Path, installed: &[DetectedGame]) -> Vec<Action> {
     let Ok(entries) = std::fs::read_dir(user_dir) else {
         return Vec::new();
     };
-    let mut files: Vec<PathBuf> = entries
+    let mut files: Vec<(PathBuf, Vec<u8>)> = entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "conf"))
-        .collect();
-    files.sort();
-    let read: Vec<(PathBuf, String)> = files
-        .into_iter()
-        .filter_map(|f| {
-            let content = std::fs::read_to_string(&f).ok()?;
-            Some((f, content))
+        .map(|p| {
+            let content = std::fs::read(&p).unwrap_or_default();
+            (p, content)
         })
         .collect();
-    let planned = read
+    files.sort();
+    let planned = files
         .iter()
-        .map(|(f, content)| plan_file(f, content, installed))
+        .filter_map(|(f, content)| {
+            let content = std::str::from_utf8(content).ok()?;
+            Some(plan_file(f, content, installed))
+        })
         .collect();
-    without_collisions(planned, &read)
+    // One that is not text is not migrated, and still not written over.
+    let present: Vec<(PathBuf, String)> = files
+        .into_iter()
+        .map(|(f, content)| (f, String::from_utf8_lossy(&content).into_owned()))
+        .collect();
+    without_collisions(planned, &present)
 }
 
 /// `actions` without those that would land on another profile. falcond
@@ -292,23 +304,26 @@ pub fn backup(user_dir: &Path, backup_root: &Path) -> anyhow::Result<PathBuf> {
     Ok(dest)
 }
 
-/// Carry out `plan` through the helper, after backing up `user_dir`.
-///
-/// Returns the backup directory and one sentence per profile changed or
-/// refused; a refused one is left as it was.
+/// What [`apply`] did.
+#[derive(Debug, Default)]
+pub struct Migrated {
+    /// One sentence per profile changed, refused or left to its owner.
+    pub said: Vec<Text>,
+    /// Whether one that should have changed did not, or only in part.
+    pub failed: bool,
+}
+
+/// Carry out `plan` through the helper, after backing up `user_dir`. A
+/// profile refused is left as it was.
 ///
 /// # Errors
 /// Returns an error if the backup fails, in which case nothing was changed,
 /// or if the helper cannot be used, in which case the backup holds everything
 /// as it was.
-pub fn apply(
-    plan: &[Action],
-    user_dir: &Path,
-    backup_root: &Path,
-) -> anyhow::Result<(PathBuf, Vec<Text>)> {
+pub fn apply(plan: &[Action], user_dir: &Path, backup_root: &Path) -> anyhow::Result<Migrated> {
     let dest = backup(user_dir, backup_root)?;
     let proxy = crate::dbus_client::daemon_proxy_blocking()?;
-    let mut said = Vec::new();
+    let mut done = Migrated::default();
     for action in plan {
         let (file, name, content, changed) = match action {
             Action::Rekey {
@@ -327,32 +342,41 @@ pub fn apply(
                 content,
                 Text::with(N_("%s: removed fields falcond ignores"), [name]),
             ),
-            Action::Keep { .. } | Action::ByHand { .. } | Action::Unresolved { .. } => continue,
+            Action::ByHand { why, .. } => {
+                done.said.push(why.clone());
+                continue;
+            }
+            Action::Keep { .. } | Action::Unresolved { .. } => continue,
         };
         // Saved under the process it matches, as the helper requires, and
         // the old file deleted only then: a failure leaves both, not neither.
         let old = stem(file);
-        let result = proxy.save_profile(name, content).and_then(|()| {
-            if old == *name {
-                Ok(())
-            } else {
-                proxy.delete_profile(&old)
+        let failure = match proxy.save_profile(name, content) {
+            Err(e) => Some((N_("%s could not be fixed: %s"), vec![old], e)),
+            Ok(()) if old == *name => None,
+            Ok(()) => proxy.delete_profile(&old).err().map(|e| {
+                (
+                    N_("%s was saved as %s, but the old profile could not be removed: %s"),
+                    vec![old, name.clone()],
+                    e,
+                )
+            }),
+        };
+        match failure {
+            None => done.said.push(changed),
+            Some((_, _, e)) if crate::dbus_client::helper_failure(&e).is_some() => {
+                return Err(e.into());
             }
-        });
-        match result {
-            Ok(()) => said.push(changed),
-            Err(e) if crate::dbus_client::helper_failure(&e).is_some() => return Err(e.into()),
-            Err(e) => {
+            Some((said, mut names, e)) => {
                 tracing::warn!(profile = %file.display(), error = %e, "profile not migrated");
-                said.push(Text::with(
-                    N_("%s could not be fixed: %s"),
-                    [old, e.to_string()],
-                ));
+                names.push(e.to_string());
+                done.said.push(Text::with(said, names));
+                done.failed = true;
             }
         }
     }
-    tracing::info!(backup = %dest.display(), profiles = said.len(), "profiles migrated");
-    Ok((dest, said))
+    tracing::info!(backup = %dest.display(), profiles = done.said.len(), "profiles migrated");
+    Ok(done)
 }
 
 #[cfg(test)]
@@ -471,6 +495,41 @@ mod tests {
             panic!("an empty script is none");
         };
         assert!(!content.contains("start_script"), "{content}");
+    }
+
+    #[test]
+    fn a_script_stays_in_its_own_file() {
+        let content = "name = \"cs2\"\nstart_script = \"/home/u/go.sh\"\nenabled = false\n";
+        let installed = [game("Counter-Strike 2", "cs2")];
+        let planned = |file: &str| plan_file(Path::new(file), content, &installed);
+        let Action::Clean { content, .. } = planned("/p/u/cs2.conf") else {
+            panic!("expected clean");
+        };
+        assert_eq!(
+            content,
+            "name = \"cs2\"\nstart_script = \"/home/u/go.sh\"\n"
+        );
+        assert!(matches!(
+            planned("/p/u/Counter-Strike.conf"),
+            Action::ByHand { .. }
+        ));
+    }
+
+    #[test]
+    fn a_profile_that_is_not_text_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Arc Raiders.conf"), ARC).unwrap();
+        std::fs::write(
+            dir.path().join("PioneerGame.exe.conf"),
+            b"# caf\xe9\nname = \"PioneerGame.exe\"\n",
+        )
+        .unwrap();
+        let installed = [game("ARC Raiders", "PioneerGame.exe")];
+        let actions = plan(dir.path(), &installed);
+        assert!(
+            matches!(actions[..], [Action::ByHand { .. }]),
+            "{actions:?}"
+        );
     }
 
     #[test]

@@ -48,12 +48,14 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::error::UserError;
 use crate::game_launch::Size;
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{self, Begun, For, HeroicFile, LauncherChange, OwnFile, Turn};
 use crate::launchers::Launcher;
 use crate::text::N_;
 
@@ -709,15 +711,6 @@ pub enum Applied {
     Written,
 }
 
-/// One settings file's change, worked out before anything is written.
-struct Plan<'a> {
-    target: &'a Target,
-    file: PathBuf,
-    current: String,
-    next: String,
-    written: Written,
-}
-
 /// Write what `wanted` gives each Heroic game whose process is `process`
 /// into its settings, taking out what Big Game Mode wrote there before.
 ///
@@ -730,8 +723,18 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
     if targets.is_empty() {
         return Ok(Applied::NotHeroic);
     }
+    let running = |launcher| Applied::HeroicRunning {
+        launcher,
+        game_running: crate::launchers::ensure_launcher_idle(launcher).is_err(),
+    };
+    let begun = Turn::begin(For::Heroic)?;
+    let turn = match begun {
+        Begun::Ready(turn) => turn,
+        Begun::Open(launcher) => return Ok(running(launcher)),
+    };
     let settings = crate::game_settings::load(process)?;
-    let mut plans = Vec::new();
+    let mut heroic = Vec::new();
+    let mut records = settings.heroic.clone();
     for target in &targets {
         let file = target.file();
         let key = file.to_string_lossy().into_owned();
@@ -741,80 +744,49 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
             .find(|w| w.file == key)
             .cloned()
             .unwrap_or_default();
-        let current = match std::fs::read_to_string(&file) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
-        };
+        let before = launcher_change::read(&file)?;
+        let current = before.as_deref().unwrap_or_default();
         let (next, mut written) = transform(
-            &current,
+            current,
             &target.app_name,
             &previous,
             &wanted(target),
             &Defaults::read(&target.config_dir),
         )?;
         written.file = key;
-        plans.push(Plan {
-            target,
-            file,
-            current,
-            next,
-            written,
-        });
-    }
-    let changed = plans.iter().any(|p| p.next != p.current);
-    for p in plans.iter().filter(|p| p.next != p.current) {
-        let launcher = p.target.launcher;
-        if crate::launchers::is_open(launcher) {
-            return Ok(Applied::HeroicRunning {
-                launcher,
-                game_running: crate::launchers::ensure_launcher_idle(launcher).is_err(),
+        records.retain(|w| w.file != written.file);
+        if !written.is_empty() {
+            records.push(written);
+        }
+        if next != current {
+            heroic.push(HeroicFile {
+                launcher: target.launcher,
+                file,
+                before,
+                after: next,
             });
         }
     }
-    let files: Vec<&str> = plans.iter().map(|p| p.written.file.as_str()).collect();
-    let records: Vec<Written> = settings
-        .heroic
+    if let Some(open) = heroic
         .iter()
-        .filter(|w| !files.contains(&w.file.as_str()))
-        .chain(plans.iter().map(|p| &p.written).filter(|w| !w.is_empty()))
-        .cloned()
-        .collect();
-    let recorded = crate::game_settings::GameSettings {
-        heroic: records,
-        ..settings.clone()
-    };
-    crate::game_settings::save_for(process, &settings, &recorded, || {
-        write_all(&plans, &crate::mangohud::write_keeping_backup)
+        .find(|h| crate::launchers::is_open(h.launcher))
+    {
+        return Ok(running(open.launcher));
+    }
+    let changed = !heroic.is_empty();
+    turn.make(LauncherChange {
+        own: vec![OwnFile::changed(
+            crate::game_settings::path(process)?,
+            |settings: &mut GameSettings| settings.heroic = records,
+        )?],
+        heroic,
+        ..LauncherChange::default()
     })?;
     Ok(if changed {
         Applied::Written
     } else {
         Applied::Unchanged
     })
-}
-
-/// Write every changed file, or none: one that cannot be written puts back
-/// those written before it.
-fn write_all(plans: &[Plan], write: &dyn Fn(&Path, &str) -> Result<()>) -> Result<()> {
-    let changed: Vec<&Plan> = plans.iter().filter(|p| p.next != p.current).collect();
-    for (done, plan) in changed.iter().enumerate() {
-        if let Err(e) = write(&plan.file, &plan.next) {
-            for p in &changed[..done] {
-                let undone = if p.current.is_empty() {
-                    std::fs::remove_file(&p.file).map_err(anyhow::Error::from)
-                } else {
-                    write(&p.file, &p.current)
-                };
-                if let Err(undo) = undone {
-                    tracing::warn!(target: "launch", file = %p.file.display(), error = %format!("{undo:#}"),
-                        "a game's settings in Heroic could not be put back");
-                }
-            }
-            return Err(e);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -1311,31 +1283,5 @@ mod tests {
         // A record written by an older version reads.
         let old: Written = serde_json::from_str(r#"{"file": "x", "keys": []}"#).unwrap();
         assert!(old.wrappers.is_empty());
-    }
-
-    #[test]
-    fn a_write_that_fails_undoes_those_before_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = Target {
-            app_name: "a".to_owned(),
-            config_dir: dir.path().to_owned(),
-            launcher: Launcher::Heroic { flatpak: false },
-        };
-        let plan = |name: &str, current: &str| Plan {
-            target: &target,
-            file: dir.path().join(name),
-            current: current.to_owned(),
-            next: "new".to_owned(),
-            written: Written::default(),
-        };
-        let plans = [plan("a", "old"), plan("b", ""), plan("c", "old")];
-        std::fs::write(&plans[0].file, "old").unwrap();
-        let write = |path: &Path, text: &str| {
-            anyhow::ensure!(!path.ends_with("c"), "not written");
-            Ok(std::fs::write(path, text)?)
-        };
-        write_all(&plans, &write).unwrap_err();
-        assert_eq!(std::fs::read_to_string(&plans[0].file).unwrap(), "old");
-        assert!(!plans[1].file.exists());
     }
 }

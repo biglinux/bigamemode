@@ -368,6 +368,12 @@ apply → verify → report → restore**.
   (`env DISABLE_VKBASALT=1 gamescope … -- env -u DISABLE_VKBASALT
   ENABLE_VKBASALT=1 %command%`) and in Heroic (a recorded `wrapperOptions`
   entry), as in Big Game Mode's own launches.
+- **A change to Steam or Heroic is whole or not made** (`launcher_change.rs`):
+  what is about to be written is noted first
+  (`~/.local/state/bigame-mode/{steam,heroic}/unfinished.toml`), then Big Game
+  Mode's record and settings, then the launcher's files. A note left by a
+  program that ended half-way is taken back at the next start or before the
+  next change, once that launcher is closed.
 - **Steam's launch options** are split as the shell splits them (quotes kept;
   any word containing `%command%` is the command), read and written in
   Steam's escapes, and never get a second Gamescope inside one the user

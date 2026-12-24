@@ -28,6 +28,8 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{Begun, For, LauncherChange, OwnFile, Turn};
 use crate::steam::{COMMAND, is_command, option_words};
 
 /// The variable Valve's Proton and Proton-EM read.
@@ -148,22 +150,29 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
             .into_iter()
             .map(|u| (u.id, u.config))
             .collect();
+    let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
+        return Ok(Applied::SteamRunning);
+    };
     let settings = crate::game_settings::load(process)?;
-    let last = apply_to_accounts(
+    let Switch {
+        steam,
+        record,
+        last,
+    } = switch(
         &accounts,
+        app,
         on,
         settings.steam_fsr4_upgrade.as_deref(),
         &|config| crate::steam::launch_options(config, app),
-        &|config, value| crate::steam::set_launch_options(config, app, value),
-        &|record| {
-            if record == settings.steam_fsr4_upgrade {
-                return Ok(());
-            }
-            let mut settings = settings.clone();
-            settings.steam_fsr4_upgrade = record;
-            crate::game_settings::save(process, &settings)
-        },
-    )?;
+    );
+    turn.make(LauncherChange {
+        own: vec![OwnFile::changed(
+            crate::game_settings::path(process)?,
+            |settings: &mut GameSettings| settings.steam_fsr4_upgrade = record,
+        )?],
+        steam,
+        ..LauncherChange::default()
+    })?;
     // The rest of the user's launch options stays out of the journal, which
     // Logs and the support report export.
     tracing::info!(target: "graphics", app, on, "FSR 4 upgrade launch option written");
@@ -178,11 +187,17 @@ impl Added {
     }
 }
 
-/// The launch option switched in every account it belongs in, as one
-/// change: every account's new options are worked out before any is
-/// written, `save` gets what to record of what was added once all are, and an
-/// account that cannot be written, or a record that cannot be saved, puts back
-/// what was written before it. Returns the last account's options.
+/// The launch option switched in every account it belongs in.
+struct Switch {
+    /// The accounts whose options change.
+    steam: Vec<crate::steam::Change>,
+    /// What to record of what was added.
+    record: Option<Vec<Added>>,
+    /// The last account's options.
+    last: String,
+}
+
+/// Work out the switch for the game `app`.
 ///
 /// On goes to the accounts that have launch options for the game — the ones
 /// that play it — or, when none has any yet, to every account (Steam keeps
@@ -192,14 +207,13 @@ impl Added {
 /// nothing recorded (a game set up before this was
 /// kept), the variable this module writes is taken out wherever it is, and
 /// a leading `%command%` stays: it may be the user's.
-fn apply_to_accounts(
+fn switch(
     accounts: &[(String, std::path::PathBuf)],
+    app: &str,
     on: bool,
     added: Option<&[Added]>,
     read: &dyn Fn(&std::path::Path) -> Option<String>,
-    write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
-    save: &dyn Fn(Option<Vec<Added>>) -> Result<()>,
-) -> Result<String> {
+) -> Switch {
     let playing: Vec<&(String, std::path::PathBuf)> =
         accounts.iter().filter(|(_, c)| read(c).is_some()).collect();
     let targets: Vec<&(String, std::path::PathBuf)> = match (on, added) {
@@ -211,8 +225,7 @@ fn apply_to_accounts(
             .filter(|(id, config)| list.iter().any(|a| a.names(id, config)))
             .collect(),
     };
-    // Every account's new options first.
-    let mut changes: Vec<(&std::path::Path, String, String)> = Vec::new();
+    let mut steam = Vec::new();
     let mut now_added: Vec<Added> = Vec::new();
     let mut last = String::new();
     for (id, config) in targets {
@@ -234,7 +247,12 @@ fn apply_to_accounts(
             without_upgrade(&current, command)
         };
         if wanted != current {
-            changes.push((config, current, wanted.clone()));
+            steam.push(crate::steam::Change {
+                config: config.clone(),
+                app: app.to_owned(),
+                before: current,
+                after: wanted.clone(),
+            });
         }
         last = wanted;
     }
@@ -262,25 +280,11 @@ fn apply_to_accounts(
                 .collect(),
         )
     };
-    let mut written: Vec<(&std::path::Path, &str)> = Vec::new();
-    let done = changes
-        .iter()
-        .try_for_each(|(config, before, wanted)| {
-            write(config, wanted)?;
-            written.push((config, before));
-            Ok(())
-        })
-        .and_then(|()| save(record));
-    if let Err(e) = done {
-        for (config, before) in written.iter().rev() {
-            if let Err(undo) = write(config, before) {
-                tracing::warn!(target: "graphics", error = %format!("{undo:#}"),
-                    "a Steam account's launch options could not be put back");
-            }
-        }
-        return Err(e);
+    Switch {
+        steam,
+        record,
+        last,
     }
-    Ok(last)
 }
 
 /// Whether the Steam game `app_id` has the upgrade in its launch options in
@@ -389,7 +393,7 @@ mod tests {
             .collect()
     }
 
-    /// [`apply_to_accounts`] with the record it saves.
+    /// Switch the option and write it, with the record to save.
     fn switched(
         accounts: &[(String, std::path::PathBuf)],
         on: bool,
@@ -397,12 +401,11 @@ mod tests {
         read: &dyn Fn(&std::path::Path) -> Option<String>,
         write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
     ) -> Result<(String, Option<Vec<Added>>)> {
-        let saved = std::cell::RefCell::new(None);
-        let last = apply_to_accounts(accounts, on, added, read, write, &|record| {
-            *saved.borrow_mut() = record;
-            Ok(())
-        })?;
-        Ok((last, saved.into_inner()))
+        let switch = switch(accounts, "10", on, added, read);
+        for c in &switch.steam {
+            write(&c.config, &c.after)?;
+        }
+        Ok((switch.last, switch.record))
     }
 
     #[test]
@@ -507,36 +510,6 @@ mod tests {
         switched(&accounts, false, Some(&old), &read, &write).unwrap();
         assert_eq!(store.get("/native").as_deref(), Some("%command% -x"));
         assert_eq!(store.get("/flatpak").as_deref(), Some("%command%"));
-    }
-
-    #[test]
-    fn an_account_that_cannot_be_written_puts_back_the_ones_before_it() {
-        let store = Accounts::new(&[("a", "-x"), ("b", "-y")]);
-        let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
-        let write = |c: &std::path::Path, v: &str| {
-            anyhow::ensure!(
-                c != std::path::Path::new("b") || !v.contains(VARIABLE),
-                "read-only"
-            );
-            store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
-            Ok(())
-        };
-        assert!(switched(&ids(&["a", "b"]), true, None, &read, &write).is_err());
-        assert_eq!(store.get("a").as_deref(), Some("-x"), "put back");
-        assert_eq!(store.get("b").as_deref(), Some("-y"));
-    }
-
-    #[test]
-    fn a_record_that_cannot_be_saved_changes_no_account() {
-        let store = Accounts::new(&[("a", "-x")]);
-        let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
-        let write = |c: &std::path::Path, v: &str| {
-            store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
-            Ok(())
-        };
-        let full = |_: Option<Vec<Added>>| anyhow::bail!("disk full");
-        assert!(apply_to_accounts(&ids(&["a"]), true, None, &read, &write, &full).is_err());
-        assert_eq!(store.get("a").as_deref(), Some("-x"));
     }
 
     #[test]
