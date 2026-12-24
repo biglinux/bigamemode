@@ -162,7 +162,8 @@ fn queueing(shown: &str) -> Option<&str> {
         };
         match words.nth(1) {
             Some("root") => root = Some(name),
-            Some("parent") => queues.push(name),
+            // `clsact` and `ingress` filter packets; none wait in them.
+            Some("parent") if words.next() != Some("ffff:fff1") => queues.push(name),
             _ => {}
         }
     }
@@ -432,7 +433,8 @@ mod tests {
     fn the_queues_under_mq_are_judged() {
         let mq = "qdisc mq 0: root \n\
                   qdisc fq_codel 0: parent :2 limit 10240p flows 1024 quantum 1514\n\
-                  qdisc fq_codel 0: parent :1 limit 10240p flows 1024 quantum 1514\n";
+                  qdisc fq_codel 0: parent :1 limit 10240p flows 1024 quantum 1514\n\
+                  qdisc clsact ffff: parent ffff:fff1 \n";
         assert_eq!(queueing(mq), Some("fq_codel"));
         let one_plain = mq.replacen("fq_codel", "pfifo_fast", 1);
         assert_eq!(queueing(&one_plain), Some("pfifo_fast"));
