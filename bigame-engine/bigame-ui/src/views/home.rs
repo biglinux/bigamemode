@@ -916,6 +916,8 @@ struct InfoCard {
     flags: adw::WrapBox,
     details: gtk4::Button,
     create: gtk4::Button,
+    /// Opens the game's own profile, which falcond is not applying.
+    edit: gtk4::Button,
     /// Opens where the state is explained.
     explain: gtk4::Button,
     open_games: gtk4::Button,
@@ -1023,6 +1025,16 @@ impl InfoCard {
         // none, but without a target of the right type GTK rejects the
         // button on every update ("parameter type mismatch").
         create.set_action_target_value(Some(&glib::variant::ToVariant::to_variant("")));
+        let edit = gtk4::Button::builder()
+            .label(i18n("Edit profile"))
+            .css_classes(["pill"])
+            .visible(false)
+            .build();
+        edit.connect_clicked(|_| {
+            if let Some(missed) = crate::standing::current().and_then(|s| s.profile_not_applied) {
+                glib::spawn_future_local(super::profiles::open_for(missed.name));
+            }
+        });
         let open_games = gtk4::Button::builder()
             .label(i18n("Open Games"))
             .css_classes(["pill"])
@@ -1053,6 +1065,7 @@ impl InfoCard {
         actions.set_align(0.5);
         actions.set_margin_top(6);
         actions.append(&create);
+        actions.append(&edit);
         actions.append(&explain);
         actions.append(&open_games);
         actions.append(&details);
@@ -1093,6 +1106,7 @@ impl InfoCard {
             flags,
             details,
             create,
+            edit,
             explain,
             open_games,
             game: Rc::new(RefCell::new(None)),
@@ -1121,6 +1135,11 @@ impl InfoCard {
 
     fn widget(&self) -> &gtk4::Box {
         &self.root
+    }
+
+    fn offer(&self, offer: ProfileOffer) {
+        self.create.set_visible(offer == ProfileOffer::Create);
+        self.edit.set_visible(offer == ProfileOffer::Edit);
     }
 
     fn set_flags(&self, flags: &[Flag]) {
@@ -1173,7 +1192,7 @@ impl InfoCard {
             self.cover_frame.set_visible(false);
             self.cover.set_paintable(None::<&gtk4::gdk::Paintable>);
             self.icon.set_visible(true);
-            self.create.set_visible(false);
+            self.offer(ProfileOffer::Nothing);
             self.open_games.set_visible(true);
             self.running.set_visible(false);
             self.tags.set_visible(false);
@@ -1217,6 +1236,7 @@ impl InfoCard {
             return;
         }
         // Another game: nothing of the one before stays on the card.
+        self.offer(ProfileOffer::Nothing);
         self.launcher.set(None);
         *self.badges.borrow_mut() = None;
         while let Some(child) = self.tags.first_child() {
@@ -1394,12 +1414,11 @@ impl InfoCard {
             fsr4_cache.set(Some((pid, applies)));
             let flags = game_flags(&snap, native_fsr4, turbo_on);
             me.set_flags(&flags);
-            let offer = turbo_on
-                && matches!(
-                    snap.standing.profile,
-                    AppliedProfile::None | AppliedProfile::GenericProton
-                );
-            me.create.set_visible(offer);
+            me.offer(if turbo_on {
+                profile_offer(&snap.standing)
+            } else {
+                ProfileOffer::Nothing
+            });
         });
     }
 }
@@ -1420,18 +1439,60 @@ fn runtime_facts(g: &GameIdentity, launcher: Option<&str>) -> String {
     facts.join(" · ")
 }
 
+/// What the card's button does for the running game's profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProfileOffer {
+    Nothing,
+    Create,
+    Edit,
+}
+
+/// With Turbo on: a profile is created only where falcond has none for the
+/// game and the helper would take one under its process name.
+fn profile_offer(standing: &Standing) -> ProfileOffer {
+    if standing.profile_not_applied.is_some() {
+        return match standing.headline() {
+            Headline::ProfileNotApplied => ProfileOffer::Edit,
+            _ => ProfileOffer::Nothing,
+        };
+    }
+    let nameable = standing
+        .game
+        .as_ref()
+        .is_some_and(|g| bigame_core::profiles::valid_name(&g.process_name));
+    match standing.profile {
+        AppliedProfile::None | AppliedProfile::GenericProton if nameable => ProfileOffer::Create,
+        _ => ProfileOffer::Nothing,
+    }
+}
+
+/// The flag of the running game's profile, with Turbo on.
+fn profile_flag(standing: &Standing) -> Flag {
+    if let Some(missed) = &standing.profile_not_applied {
+        return if standing.headline() == Headline::ProfileNotApplied {
+            Flag::new(
+                Fact::NotDetected,
+                i18n("%s: not applied").replace("%s", &missed.name),
+            )
+        } else {
+            Flag::new(Fact::Waiting, missed.name.clone())
+        };
+    }
+    match &standing.profile {
+        AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
+            Flag::new(Fact::Active, name.clone())
+        }
+        AppliedProfile::GenericProton => Flag::new(Fact::Active, i18n("Proton (general)")),
+        AppliedProfile::None => Flag::new(Fact::NotDetected, i18n("No profile")),
+    }
+}
+
 /// One flag per feature for the running game, from what Details reads.
 fn game_flags(snap: &Snapshot, native_fsr4: Option<bool>, turbo: bool) -> Vec<Flag> {
     use crate::views::details::overview::{frame_generation_summary, upscaling_summary};
     let mut flags = Vec::new();
     if turbo {
-        flags.push(match &snap.standing.profile {
-            AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
-                Flag::new(Fact::Active, name.clone())
-            }
-            AppliedProfile::GenericProton => Flag::new(Fact::Active, i18n("Proton (general)")),
-            AppliedProfile::None => Flag::new(Fact::NotDetected, i18n("No profile")),
-        });
+        flags.push(profile_flag(&snap.standing));
         let sched = snap.scheduler.loaded.clone().or_else(|| {
             (!snap.scheduler.requested.is_empty() && snap.scheduler.requested != "none")
                 .then(|| snap.scheduler.requested.clone())
@@ -1627,6 +1688,62 @@ mod tests {
         assert_eq!(short_cpu(&cpu), "AMD processor");
         cpu.vendor = bigame_core::hardware::CpuVendor::Other;
         assert_eq!(short_cpu(&cpu), "Unknown CPU");
+    }
+
+    /// A game running with Turbo on, its process named `process`.
+    fn playing(process: &str) -> Standing {
+        Standing {
+            on: true,
+            service: Service::Running,
+            falcond: Some(bigame_core::status::FalcondStatus::default()),
+            game: Some(GameIdentity {
+                pid: 1,
+                process_name: process.into(),
+                display_name: process.into(),
+                steam_app_id: None,
+                install_path: None,
+                compatdata_path: None,
+                executable: process.into(),
+                runtime: bigame_core::running::Runtime::Native,
+                graphics: bigame_core::running::Graphics::Unknown,
+                render_card: None,
+                tree: Vec::new(),
+            }),
+            ..Standing::default()
+        }
+    }
+
+    #[test]
+    fn a_profile_not_applied_is_opened() {
+        let mut s = playing("Game.exe");
+        s.profile_not_applied = Some(bigame_core::standing::ProfileNotApplied {
+            name: "Game.exe".into(),
+            renamed_to: None,
+            falcond_misses_renamed: false,
+        });
+        for applied in [AppliedProfile::None, AppliedProfile::GenericProton] {
+            s.profile = applied;
+            assert_eq!(profile_offer(&s), ProfileOffer::Edit);
+            let flag = profile_flag(&s);
+            assert_eq!(flag.state, Fact::NotDetected);
+            assert!(flag.text.contains("Game.exe"), "{}", flag.text);
+        }
+        s.profile = AppliedProfile::None;
+        s.settling = true;
+        assert_eq!(profile_offer(&s), ProfileOffer::Nothing);
+    }
+
+    #[test]
+    fn create_needs_a_usable_name() {
+        for (process, offer) in [
+            ("Game.exe", ProfileOffer::Create),
+            ("R&D Game.exe", ProfileOffer::Nothing),
+        ] {
+            assert_eq!(profile_offer(&playing(process)), offer, "{process}");
+        }
+        let mut applied = playing("Game.exe");
+        applied.profile = AppliedProfile::Other("Game.exe".into());
+        assert_eq!(profile_offer(&applied), ProfileOffer::Nothing);
     }
 
     fn report(sections: &[Section]) -> Report {

@@ -25,6 +25,7 @@ use bigame_core::optimization::{
     self as opt, Feature, GameOptimization, SCHEDULER_MODES, VCACHE_MODES,
 };
 use bigame_core::overview::State;
+use bigame_core::profiles::{Agreed, Deleted, LinesLeftOut, ProfileExists, refusal};
 use bigame_core::video_config::VideoConfig;
 
 use crate::i18n::{error_text, i18n};
@@ -718,15 +719,147 @@ pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
     rows
 }
 
-/// Say what a save did, in one toast; a part that failed is named with its
-/// reason, never hidden behind "Profile saved".
-pub fn report_save(anchor: &impl IsA<gtk4::Widget>, report: &opt::SaveReport) {
-    use bigame_core::mangohud::Applied;
+/// What saving a profile came to.
+pub enum Saved<T> {
+    Done(T),
+    /// Not saved: the person chose to open the profile there is, in the file
+    /// of this stem.
+    Open(String),
+    Cancelled,
+    /// Not saved, and why.
+    Failed(String),
+}
+
+/// Run `save` off the main thread (the helper may wait on a Polkit prompt)
+/// and ask over `parent` before it loses anything the user has.
+pub async fn save_or_ask<T: Send + 'static>(
+    parent: &impl IsA<gtk4::Widget>,
+    save: impl Fn(Agreed) -> anyhow::Result<T> + Clone + Send + 'static,
+) -> Saved<T> {
+    let mut agreed = Agreed::default();
+    loop {
+        let save = save.clone();
+        let e = match gio::spawn_blocking(move || save(agreed)).await {
+            Ok(Ok(done)) => return Saved::Done(done),
+            Ok(Err(e)) => e,
+            Err(_) => return Saved::Failed(i18n("the worker thread stopped")),
+        };
+        if let Some(there) = refusal::<ProfileExists>(&e) {
+            match ask_to_replace(parent, &e).await.as_str() {
+                "replace" => agreed.replace = true,
+                "open" => return Saved::Open(there.stem.clone()),
+                _ => return Saved::Cancelled,
+            }
+        } else if let Some(LinesLeftOut(lines)) = refusal(&e) {
+            if ask_to_leave_out(parent, lines).await != "save" {
+                return Saved::Cancelled;
+            }
+            agreed.leave_lines_out = true;
+        } else {
+            tracing::warn!(error = %format!("{e:#}"), "profile not saved");
+            return Saved::Failed(crate::i18n::error_text(&e));
+        }
+    }
+}
+
+/// Give `button` the focus again when nothing in `page` has it: a button that
+/// was pressed by keyboard loses it when it is disabled for the save.
+pub fn refocus(button: &gtk4::Button, page: &impl IsA<gtk4::Widget>) {
+    let focus = button.root().and_then(|root| root.focus());
+    if focus.is_none_or(|f| !f.is_ancestor(page)) {
+        button.grab_focus();
+    }
+}
+
+/// Ask, over a page being left with changes, whether they are saved (`save`)
+/// or not (`discard`).
+pub async fn ask_unsaved(parent: &impl IsA<gtk4::Widget>) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(i18n("Save your changes?"))
+        .body(i18n("The profile has changes that are not saved."))
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("discard", &i18n("Discard"));
+    dialog.add_response("save", &i18n("Save Profile"));
+    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("save"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
+}
+
+/// Ask whether a new profile replaces the one there (`replace`), or that one
+/// is opened (`open`).
+async fn ask_to_replace(parent: &impl IsA<gtk4::Widget>, refused: &anyhow::Error) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(crate::i18n::error_text(refused))
+        .body(i18n(
+            "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back.",
+        ))
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("replace", &i18n("Replace it"));
+    dialog.add_response("open", &i18n("Open the existing one"));
+    dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("open"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
+}
+
+/// Ask whether a profile is saved without `lines` (`save`).
+async fn ask_to_leave_out(parent: &impl IsA<gtk4::Widget>, lines: &[String]) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(i18n("A new file cannot take every line of this profile"))
+        .body(format!(
+            "{}\n\n{}",
+            i18n("Only an administrator can write these lines there, by hand:"),
+            lines.join("\n")
+        ))
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("save", &i18n("Save without them"));
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
+}
+
+/// What a deleted profile left in its game's launchers: one that was open
+/// keeps the launch options it read at start-up and would write them back.
+pub fn left_in_launchers(deleted: &Deleted) -> Vec<String> {
+    let mut left = Vec::new();
+    if deleted.steam_running() {
+        left.push(i18n(
+            "Launch options: close Steam first: it keeps them in memory and would overwrite the change.",
+        ));
+    }
+    if deleted.heroic_running().is_some() {
+        left.push(i18n(
+            "Launch settings: close Heroic first: it keeps this game's settings in memory and would overwrite the change.",
+        ));
+    }
+    left.extend(deleted.errors().into_iter().map(crate::i18n::error_text));
+    left
+}
+
+/// What a save did not write into Big Game Mode's own files and lsfg-vk's.
+fn not_kept(report: &opt::SaveReport) -> Vec<String> {
     let mut problems = Vec::new();
     if report.falcond_missing {
         problems.push(i18n(
             "falcond is not installed, so the game's performance profile was not saved; its other settings were. Install falcond for per-game performance profiles.",
         ));
+    }
+    if let Some(e) = &report.old_file {
+        problems.push(
+            i18n("The old profile is still there: %s").replace("%s", &crate::i18n::error_text(e)),
+        );
+    }
+    if let Some(aside) = &report.settings_set_aside {
+        problems.push(
+            i18n("This game's settings file is damaged, so its settings start over. The damaged file is kept as %s")
+                .replace("%s", &aside.display().to_string()),
+        );
     }
     if let Some(e) = &report.frame_generation {
         problems.push(format!("lsfg-vk: {}", crate::i18n::error_text(e)));
@@ -737,6 +870,14 @@ pub fn report_save(anchor: &impl IsA<gtk4::Widget>, report: &opt::SaveReport) {
             &crate::i18n::error_text(e),
         ));
     }
+    problems
+}
+
+/// Say what a save did, in one toast: `done` when all of it took. A part that
+/// failed is named with its reason, never hidden behind it.
+pub fn report_save(anchor: &impl IsA<gtk4::Widget>, report: &opt::SaveReport, done: &str) {
+    use bigame_core::mangohud::Applied;
+    let mut problems = not_kept(report);
     let mut note = None;
     if let Some(g) = &report.gamescope {
         use bigame_core::steam_gamescope::Applied as G;
@@ -788,8 +929,13 @@ pub fn report_save(anchor: &impl IsA<gtk4::Widget>, report: &opt::SaveReport) {
             Err(e) => problems.push(format!("MangoHud: {}", crate::i18n::error_text(e))),
         }
     }
+    for left in report.old_launchers.iter().flat_map(left_in_launchers) {
+        if !problems.contains(&left) {
+            problems.push(left);
+        }
+    }
     if problems.is_empty() {
-        crate::widgets::toast::show(anchor, &note.unwrap_or_else(|| i18n("Profile saved")));
+        crate::widgets::toast::show(anchor, &note.unwrap_or_else(|| done.to_owned()));
     } else {
         crate::widgets::toast::error(
             anchor,
