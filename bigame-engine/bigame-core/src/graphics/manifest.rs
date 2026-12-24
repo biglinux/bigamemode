@@ -358,6 +358,25 @@ pub(crate) fn unique_name(prefix: &str) -> String {
     format!("{prefix}{}-{n}", std::process::id())
 }
 
+/// Take the `flock` lock `operation` names on `file`, held until it is closed.
+///
+/// # Errors
+/// Returns an error if it cannot be taken; with `LOCK_NB`, also when it is
+/// held elsewhere.
+pub(super) fn flock(file: &std::fs::File, operation: libc::c_int) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // SAFETY: the descriptor is `file`'s, open for the length of the call.
+        if unsafe { libc::flock(file.as_raw_fd(), operation) } == 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
 /// Whether `a` and `b` name the same folder, links resolved. A folder that
 /// is not there is compared as written.
 #[must_use]
