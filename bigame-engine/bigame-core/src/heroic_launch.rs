@@ -712,13 +712,18 @@ pub enum Applied {
 }
 
 /// Write what `wanted` gives each Heroic game whose process is `process`
-/// into its settings, taking out what Big Game Mode wrote there before.
+/// into its settings, taking out what Big Game Mode wrote there before, and
+/// make `choice` in the game's saved settings with it: both or neither.
 ///
 /// # Errors
 /// Returns an error, and writes nothing, when a settings file cannot be
 /// read or is not JSON; also when one cannot be written or the game's
 /// settings cannot be saved.
-pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applied> {
+pub fn apply(
+    process: &str,
+    wanted: impl Fn(&Target) -> Wanted,
+    choice: impl FnOnce(&mut GameSettings),
+) -> Result<Applied> {
     let targets = targets(process);
     if targets.is_empty() {
         return Ok(Applied::NotHeroic);
@@ -756,7 +761,7 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
         written.file = key;
         records.retain(|w| w.file != written.file);
         if !written.is_empty() {
-            records.push(written);
+            records.push(written.clone());
         }
         if next != current {
             heroic.push(HeroicFile {
@@ -764,6 +769,8 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
                 file,
                 before,
                 after: next,
+                app: target.app_name.clone(),
+                written,
             });
         }
     }
@@ -777,7 +784,10 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
     turn.make(LauncherChange {
         own: vec![OwnFile::changed(
             crate::game_settings::path(process)?,
-            |settings: &mut GameSettings| settings.heroic = records,
+            |settings: &mut GameSettings| {
+                settings.heroic = records;
+                choice(settings);
+            },
         )?],
         heroic,
         ..LauncherChange::default()

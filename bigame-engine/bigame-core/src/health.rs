@@ -953,6 +953,9 @@ pub fn collect() -> Vec<Check> {
     if let Some(why) = crate::config::cannot_start().filter(|_| caps.falcond_installed) {
         out.push(check(N_("falcond settings file"), Status::Error, why, None));
     }
+    if let Some(why) = crate::profiles::none_loads().filter(|_| caps.falcond_installed) {
+        out.push(check(N_("Your profiles"), Status::Error, why, None));
+    }
     let set_aside = Path::new(crate::turbo::BEFORE_RECORD).with_extension("unusable.json");
     if set_aside.exists() {
         let file = set_aside.display().to_string();

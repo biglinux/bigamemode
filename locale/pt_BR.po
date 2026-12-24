@@ -4094,6 +4094,10 @@ msgstr "O NetworkManager não aceitou a mudança"
 msgid "NetworkManager did not accept the previous settings"
 msgstr "O NetworkManager não aceitou as configurações anteriores"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager did not list its connections, so the DNS cannot be changed from here"
+msgstr "O NetworkManager não listou as conexões, então o DNS não pode ser alterado por aqui"
+
 #: bigame-engine/bigame-core/src/dns_config.rs:584
 msgid "NetworkManager does not allow this user to change network settings"
 msgstr "O NetworkManager não permite que este usuário altere as configurações de rede"
@@ -4782,6 +4786,14 @@ msgstr "Abra Otimização depois de iniciar um jogo para ver o que ele realmente
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:97
 msgid "Open Tuning"
 msgstr "Abrir Ajustes"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again"
+msgstr "Abrir de novo"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again to see what it holds now; what you changed here is lost. Or save over it, and what changed in it is lost."
+msgstr "Abra de novo para ver como ele está agora; o que você mudou aqui se perde. Ou salve por cima, e o que mudou nele se perde."
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
@@ -5932,6 +5944,18 @@ msgstr "Salvar e iniciar"
 msgid "Save diagnostics"
 msgstr "Salvar diagnóstico"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again"
+msgstr "Salvar de novo"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again, and the game has this profile once more."
+msgstr "Salve de novo para o jogo voltar a ter este perfil."
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save over it"
+msgstr "Salvar por cima"
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1105
 msgid "Save the profile first?"
 msgstr "Salvar o perfil antes?"
@@ -6621,6 +6645,10 @@ msgstr "O arquivo em que o Heroic guarda as configurações deste jogo. Quando v
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "O arquivo como você o deixou, ou o exemplo do vkBasalt quando não houver nenhum. Escolher isto depois de um visual traz o seu arquivo de volta."
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
+msgstr "O arquivo não diz para qual programa é o perfil: a linha “name” está faltando ou vazia"
+
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:53
 msgid "The first of each is discarded. More runs show smaller differences."
 msgstr "A primeira de cada tipo é descartada. Mais execuções mostram diferenças menores."
@@ -7072,6 +7100,18 @@ msgstr "Isto mede a rapidez com que cada servidor DNS responde a uma consulta. N
 msgid "This needs an AMD X3D processor (5800X3D, 7800X3D, 9800X3D…). Nothing to do: it is a hardware feature, not a fault."
 msgstr "Isto exige um processador AMD X3D (5800X3D, 7800X3D, 9800X3D…). Nada a fazer: é um recurso de hardware, não uma falha."
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This profile cannot be opened"
+msgstr "Não é possível abrir este perfil"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was changed after it was opened here"
+msgstr "Este perfil foi alterado depois de ser aberto aqui"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was deleted after it was opened here"
+msgstr "Este perfil foi excluído depois de ser aberto aqui"
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:75
 msgid "Three presets, Fastest, Quiet and Pretty; only Quiet caps the frame rate, at a rate that fits the screen (half of 160 Hz is 80), and never in a game that generates frames"
 msgstr "Três presets, Máximo FPS, Silencioso e Bonito; só o Silencioso limita a taxa de quadros, a uma taxa adequada à tela (metade de 160 Hz é 80), e nunca num jogo que gera quadros"
@@ -7480,10 +7520,6 @@ msgstr "Usado quando o tamanho de renderização é menor que o de saída"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:207
 msgid "V-Cache"
 msgstr "V-Cache"
-
-#: bigame-engine/bigame-core/src/profiles.rs:253
-msgid "VCache mode set but AMD 3D V-Cache not detected"
-msgstr "Modo VCache definido, mas o AMD 3D V-Cache não foi detectado"
 
 #: bigame-engine/bigame-core/src/graphics/report.rs:513
 msgid "VKD3D-Proton's cache (vkd3d-proton.cache) is in the game's folder: it has run with Direct3D 12 here"
@@ -8066,6 +8102,10 @@ msgstr "O seu processador tem 3D V-Cache em um dos CCDs. Escolha qual este jogo 
 msgid "Your profile %s is applied by falcond"
 msgstr "Seu perfil %s está aplicado pelo falcond"
 
+#: bigame-engine/bigame-core/src/health.rs
+msgid "Your profiles"
+msgstr "Seus perfis"
+
 #: bigame-engine/bigame-core/src/graphics/backend.rs:260
 msgid "a 64-bit game; this one is 32-bit"
 msgstr "um jogo de 64 bits; este é de 32 bits"
@@ -8320,6 +8360,10 @@ msgstr "O falcond pede ao scx_loader quando o jogo abre; uma falha está em Regi
 #: bigame-core/src/config.rs
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
 msgstr "O falcond não consegue ler a linha %s de %s, “%s”, e não inicia até que ela seja corrigida ou apagada como administrador"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
+msgstr "O falcond não consegue ler a linha %s de %s, “%s”, e não usa nenhum dos seus perfis até que ela seja corrigida ou esse perfil seja excluído"
 
 #: bigame-engine/bigame-core/src/health.rs:440
 msgid "falcond could not protect a game's VRAM: %s"
@@ -8645,10 +8689,6 @@ msgstr "impedido enquanto o jogo roda"
 #: bigame-engine/bigame-core/src/graphics/plan.rs:836
 msgid "if the game crashes with it, OptiScaler's wiki suggests %s under [SystemSettings] in the game's Engine.ini"
 msgstr "se o jogo travar com ele, a wiki do OptiScaler sugere %s em [SystemSettings] no Engine.ini do jogo"
-
-#: bigame-engine/bigame-core/src/profiles.rs:835
-msgid "imported profile has no name"
-msgstr "o perfil importado não tem nome"
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:383
 msgid "in the game's environment"

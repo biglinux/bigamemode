@@ -4089,6 +4089,10 @@ msgstr "NetworkManager did not accept the change"
 msgid "NetworkManager did not accept the previous settings"
 msgstr "NetworkManager did not accept the previous settings"
 
+#: bigame-engine/bigame-core/src/dns_config.rs
+msgid "NetworkManager did not list its connections, so the DNS cannot be changed from here"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/dns_config.rs:584
 msgid "NetworkManager does not allow this user to change network settings"
 msgstr "NetworkManager does not allow this user to change network settings"
@@ -4777,6 +4781,14 @@ msgstr "Open Optimization after starting a game to see what it really got"
 #: bigame-engine/bigame-ui/src/views/details/problems.rs:97
 msgid "Open Tuning"
 msgstr "Open Tuning"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it again to see what it holds now; what you changed here is lost. Or save over it, and what changed in it is lost."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/optimization.rs
 msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
@@ -5927,6 +5939,18 @@ msgstr "Save and launch"
 msgid "Save diagnostics"
 msgstr "Save diagnostics"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save it again, and the game has this profile once more."
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save over it"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1105
 msgid "Save the profile first?"
 msgstr "Save the profile first?"
@@ -6616,6 +6640,10 @@ msgstr "The file Heroic keeps this game's settings in. When you save, Big Game M
 msgid "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 msgstr "The file as you left it, or vkBasalt's example when there is none. Choosing it after a look puts your file back."
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "The file does not say which program the profile is for: its “name” line is missing or empty"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/measure_dialog.rs:53
 msgid "The first of each is discarded. More runs show smaller differences."
 msgstr "The first of each is discarded. More runs show smaller differences."
@@ -7067,6 +7095,18 @@ msgstr "This measures how quickly each resolver answers a lookup. It does not af
 msgid "This needs an AMD X3D processor (5800X3D, 7800X3D, 9800X3D…). Nothing to do: it is a hardware feature, not a fault."
 msgstr "This needs an AMD X3D processor (5800X3D, 7800X3D, 9800X3D…). Nothing to do: it is a hardware feature, not a fault."
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This profile cannot be opened"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was changed after it was opened here"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "This profile was deleted after it was opened here"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:75
 msgid "Three presets, Fastest, Quiet and Pretty; only Quiet caps the frame rate, at a rate that fits the screen (half of 160 Hz is 80), and never in a game that generates frames"
 msgstr "Three presets, Fastest, Quiet and Pretty; only Quiet caps the frame rate, at a rate that fits the screen (half of 160 Hz is 80), and never in a game that generates frames"
@@ -7475,10 +7515,6 @@ msgstr "Used when the render size is below the output size"
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:207
 msgid "V-Cache"
 msgstr "V-Cache"
-
-#: bigame-engine/bigame-core/src/profiles.rs:253
-msgid "VCache mode set but AMD 3D V-Cache not detected"
-msgstr "VCache mode set but AMD 3D V-Cache not detected"
 
 #: bigame-engine/bigame-core/src/graphics/report.rs:513
 msgid "VKD3D-Proton's cache (vkd3d-proton.cache) is in the game's folder: it has run with Direct3D 12 here"
@@ -8061,6 +8097,10 @@ msgstr "Your processor has 3D V-Cache on one of its CCDs. Choose which one this 
 msgid "Your profile %s is applied by falcond"
 msgstr "Your profile %s is applied by falcond"
 
+#: bigame-engine/bigame-core/src/health.rs
+msgid "Your profiles"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/backend.rs:260
 msgid "a 64-bit game; this one is 32-bit"
 msgstr "a 64-bit game; this one is 32-bit"
@@ -8314,6 +8354,10 @@ msgstr "falcond asks scx_loader when the game starts; a failure is in Logs (scx_
 
 #: bigame-core/src/config.rs
 msgid "falcond cannot read line %s of %s, “%s”, and does not start until it is corrected or deleted as administrator"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "falcond cannot read line %s of %s, “%s”, and uses none of your profiles until it is corrected or that profile is deleted"
 msgstr ""
 
 #: bigame-engine/bigame-core/src/health.rs:440
@@ -8640,10 +8684,6 @@ msgstr "held off while the game runs"
 #: bigame-engine/bigame-core/src/graphics/plan.rs:836
 msgid "if the game crashes with it, OptiScaler's wiki suggests %s under [SystemSettings] in the game's Engine.ini"
 msgstr "if the game crashes with it, OptiScaler's wiki suggests %s under [SystemSettings] in the game's Engine.ini"
-
-#: bigame-engine/bigame-core/src/profiles.rs:835
-msgid "imported profile has no name"
-msgstr "imported profile has no name"
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:383
 msgid "in the game's environment"

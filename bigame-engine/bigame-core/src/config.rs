@@ -290,6 +290,50 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Skip one setting of a profile; `false` when falcond stops at it.
+    fn skip_profile_setting(&mut self, schedulers: &[String]) -> bool {
+        use crate::optimization::{SCHEDULER_MODES, VCACHE_MODES, find};
+        let key = self.word();
+        self.skip_gaps();
+        if key.is_empty() || !self.rest().starts_with('=') {
+            return false;
+        }
+        self.at += 1;
+        self.skip_gaps();
+        match key {
+            "name" | "start_script" | "stop_script" => self.skip_string(),
+            "performance_mode" | "idle_inhibit" | "dmem_protect" | "disable_split_lock" => {
+                matches!(self.word(), "true" | "false")
+            }
+            "scx_sched" => {
+                let name = self.word();
+                name == "none" || schedulers.iter().any(|known| known == name)
+            }
+            "scx_sched_props" => find(SCHEDULER_MODES, self.word()).is_some(),
+            "vcache_mode" => find(VCACHE_MODES, self.word()).is_some(),
+            _ => {
+                self.at += line_length(self.rest());
+                true
+            }
+        }
+    }
+
+    /// Skip a quoted text, over line breaks and escaped quotes too; `false`
+    /// when it is not one.
+    fn skip_string(&mut self) -> bool {
+        let Some(inner) = self.rest().strip_prefix('"') else {
+            return false;
+        };
+        let mut is_escaped = false;
+        let end = inner.find(|c| {
+            let ends = c == '"' && !is_escaped;
+            is_escaped = c == '\\' && !is_escaped;
+            ends
+        });
+        self.at += end.map_or(0, |end| end + 2);
+        end.is_some()
+    }
+
     /// Skip a list of quoted names; `false` when it is not one.
     fn skip_names(&mut self) -> bool {
         if !self.rest().starts_with('[') {
@@ -390,10 +434,37 @@ pub fn cannot_start() -> Option<Text> {
 /// put right: something that is neither a comment nor a setting, or a list of
 /// `system_processes` it cannot read.
 fn unreadable_line(content: &str) -> Option<(usize, &str)> {
-    let (before, from) = content.split_at(scan(content).stops_at?);
+    Some(line_at(content, scan(content).stops_at?))
+}
+
+/// The number and text of the line of `content` that `at` is in.
+fn line_at(content: &str, at: usize) -> (usize, &str) {
+    let (before, from) = content.split_at(at);
     let line = before.rfind('\n').map_or(0, |end| end + 1);
     let end = before.len() + line_length(from);
-    Some((before.matches('\n').count() + 1, content[line..end].trim()))
+    (before.matches('\n').count() + 1, content[line..end].trim())
+}
+
+/// The number and text of the line falcond stops at in `profile`, the text of
+/// a user's profile, where it takes `schedulers`.
+pub(crate) fn unreadable_profile_line<'a>(
+    profile: &'a str,
+    schedulers: &[String],
+) -> Option<(usize, &'a str)> {
+    let mut reader = Reader {
+        text: profile,
+        at: 0,
+    };
+    loop {
+        reader.skip_gaps();
+        let start = reader.at;
+        if reader.rest().is_empty() {
+            return None;
+        }
+        if !reader.skip_profile_setting(schedulers) {
+            return Some(line_at(profile, start));
+        }
+    }
 }
 
 /// `content` with each setting of `asked` set and every value of [`KEYS`]
@@ -712,5 +783,52 @@ mod tests {
         assert!(text_of(&path).unwrap().is_none());
         std::fs::write(&path, b"scx_sched = \xff\n").unwrap();
         assert!(text_of(&path).is_err());
+    }
+
+    #[test]
+    fn a_profiles_line_falcond_stops_at_is_found() {
+        // Each tried with falcond 2.0.14, which loads no user profile when it
+        // stops at one.
+        let schedulers = ["lavd".to_owned()];
+        let stops = |line: &str| {
+            let text = format!("name = \"g\"\n{line}\n");
+            unreadable_profile_line(&text, &schedulers).map(|(number, _)| number)
+        };
+        for line in [
+            "performance_mode =\ntrue",
+            "scx_sched = lavd",
+            "stop_script = \"\"",
+            "start_script = \"a\\\"b\"",
+            "start_script = \"a#b\"",
+            "vcache_mode = cache performance_mode = true",
+            "foo = [bar",
+            "foo = 'a' b",
+            "fg_dll_path = \"x",
+            "x-y = 1 # c",
+        ] {
+            assert_eq!(stops(line), None, "{line}");
+        }
+        for line in [
+            "performance_mode = \"true\"",
+            "performance_mode true",
+            "idle_inhibit = True",
+            "dmem_protect = 1",
+            "scx_sched = \"lavd\"",
+            "scx_sched = nosuch",
+            "scx_sched_props = turbo",
+            "vcache_mode = zzz",
+            "vcache_mode =",
+            "vcache_mode = cache xx",
+            "start_script = /opt/x",
+            "start_script = \"/opt/x",
+            "foo",
+            "[gamescope]\nenabled = true",
+        ] {
+            assert_eq!(stops(line), Some(2), "{line}");
+        }
+        assert_eq!(
+            unreadable_profile_line("name = \"g\" xx\n", &[]),
+            Some((1, "name = \"g\" xx"))
+        );
     }
 }

@@ -266,9 +266,9 @@ impl Snapshot {
         // otherwise.
         let profile_file = match profile {
             AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
-                crate::profiles::load(name).ok()
+                crate::profiles::for_process(name)
             }
-            AppliedProfile::GenericProton => crate::profiles::load("Proton").ok(),
+            AppliedProfile::GenericProton => crate::profiles::for_process("Proton"),
             AppliedProfile::None => None,
         };
         // falcond's rule: a profile's `none` keeps the general value it

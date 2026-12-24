@@ -130,7 +130,7 @@ pub fn load_from(folder: &Path, name: &str) -> Result<GameSettings> {
 /// # Errors
 /// Returns an error if the file cannot be read, or not set aside: saving
 /// then would write over what it holds.
-pub fn load_to_change_from(folder: &Path, name: &str) -> Result<(GameSettings, Option<PathBuf>)> {
+fn load_to_change_from(folder: &Path, name: &str) -> Result<(GameSettings, Option<PathBuf>)> {
     let error = match load_from(folder, name) {
         Ok(settings) => return Ok((settings, None)),
         Err(e) => e,
@@ -156,19 +156,52 @@ pub fn load_to_change_from(folder: &Path, name: &str) -> Result<(GameSettings, O
     Ok((GameSettings::default(), Some(aside)))
 }
 
-/// Save the settings for `name`, atomically.
+/// Change the settings for `name`: no other change to a game's settings or
+/// launcher runs meanwhile, and nothing is written when nothing changed.
+///
+/// # Errors
+/// Returns an error, and changes nothing, if the settings cannot be read or
+/// written.
+pub fn change(name: &str, change: impl FnOnce(&mut GameSettings)) -> Result<()> {
+    let _alone = crate::launcher_change::alone();
+    change_in(&dir(), name, &load(name)?, change)
+}
+
+/// [`change`] in `folder`, a damaged file being set aside first, under the
+/// path returned.
+///
+/// # Errors
+/// As [`load_to_change_from`], and if the settings cannot be written.
+pub fn change_or_start_over(
+    folder: &Path,
+    name: &str,
+    change: impl FnOnce(&mut GameSettings),
+) -> Result<Option<PathBuf>> {
+    let _alone = crate::launcher_change::alone();
+    let (settings, aside) = load_to_change_from(folder, name)?;
+    change_in(folder, name, &settings, change)?;
+    Ok(aside)
+}
+
+fn change_in(
+    folder: &Path,
+    name: &str,
+    before: &GameSettings,
+    change: impl FnOnce(&mut GameSettings),
+) -> Result<()> {
+    let mut settings = before.clone();
+    change(&mut settings);
+    if settings == *before {
+        return Ok(());
+    }
+    save_to(folder, name, &settings)
+}
+
+/// Save the settings for `name` into `folder`, atomically.
 ///
 /// # Errors
 /// Returns an error if the folder or file cannot be written.
-pub fn save(name: &str, settings: &GameSettings) -> Result<()> {
-    save_to(&dir(), name, settings)
-}
-
-/// [`save`] into `folder`.
-///
-/// # Errors
-/// As [`save`].
-pub fn save_to(folder: &Path, name: &str, settings: &GameSettings) -> Result<()> {
+pub(crate) fn save_to(folder: &Path, name: &str, settings: &GameSettings) -> Result<()> {
     let p = path_in(folder, name)?;
     let d = p.parent().context("no parent")?;
     std::fs::create_dir_all(d)?;
@@ -231,6 +264,34 @@ mod tests {
             assert_eq!(std::fs::read(d.join(aside)).unwrap(), damage);
             assert!(!file.exists());
         }
+    }
+
+    /// Guards: concurrency: two pages saving one game's settings.
+    #[test]
+    fn changes_made_at_once_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                scope.spawn(move || {
+                    for _ in 0..25 {
+                        change_or_start_over(d, "SOTTR.exe", |s| {
+                            s.launch.frame_limit += 1;
+                            s.heroic.push(crate::heroic_launch::Written {
+                                file: n.to_string(),
+                                ..crate::heroic_launch::Written::default()
+                            });
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        let settings = load_from(d, "SOTTR.exe").unwrap();
+        assert_eq!(
+            (settings.launch.frame_limit, settings.heroic.len()),
+            (200, 200)
+        );
     }
 
     #[test]

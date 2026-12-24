@@ -1663,11 +1663,10 @@ pub struct ProfileMatch {
 /// The `name = "…"` field of a falcond profile.
 #[must_use]
 pub fn profile_name_field(content: &str) -> Option<String> {
-    content.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix("name")?.trim_start();
-        let value = rest.strip_prefix('=')?.trim();
-        Some(value.trim_matches('"').to_owned())
-    })
+    crate::assignments::loose(content)
+        .filter(|(key, _)| *key == "name")
+        .last()
+        .map(|(_, value)| value.trim_matches('"').to_owned())
 }
 
 /// The profile falcond would apply to `process_name`, other than its generic
@@ -1700,10 +1699,7 @@ fn matching_profile_in(
     process_name: &str,
     profile_mode: &str,
 ) -> Option<ProfileMatch> {
-    let mode_dir = match profile_mode {
-        "handheld" | "htpc" => base.join(profile_mode),
-        _ => base.to_path_buf(),
-    };
+    let mode_dir = crate::profiles::shipped_dir_of(base, profile_mode);
     let mut candidates = Vec::new();
     for (dir, user) in [(mode_dir.as_path(), false), (user_dir, true)] {
         let Ok(entries) = std::fs::read_dir(dir) else {
