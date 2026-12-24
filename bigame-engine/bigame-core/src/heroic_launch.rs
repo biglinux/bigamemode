@@ -730,7 +730,7 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
     if targets.is_empty() {
         return Ok(Applied::NotHeroic);
     }
-    let mut settings = crate::game_settings::load(process)?;
+    let settings = crate::game_settings::load(process)?;
     let mut plans = Vec::new();
     for target in &targets {
         let file = target.file();
@@ -772,31 +772,49 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
             });
         }
     }
-    for p in plans.iter().filter(|p| p.next != p.current) {
-        crate::mangohud::write_keeping_backup(&p.file, &p.next)?;
-    }
-    let files: Vec<String> = plans.iter().map(|p| p.written.file.clone()).collect();
-    let mut records: Vec<Written> = settings
+    let files: Vec<&str> = plans.iter().map(|p| p.written.file.as_str()).collect();
+    let records: Vec<Written> = settings
         .heroic
         .iter()
-        .filter(|w| !files.contains(&w.file))
+        .filter(|w| !files.contains(&w.file.as_str()))
+        .chain(plans.iter().map(|p| &p.written).filter(|w| !w.is_empty()))
         .cloned()
         .collect();
-    records.extend(
-        plans
-            .into_iter()
-            .map(|p| p.written)
-            .filter(|w| !w.is_empty()),
-    );
-    if records != settings.heroic {
-        settings.heroic = records;
-        crate::game_settings::save(process, &settings)?;
-    }
+    let recorded = crate::game_settings::GameSettings {
+        heroic: records,
+        ..settings.clone()
+    };
+    crate::game_settings::save_for(process, &settings, &recorded, || {
+        write_all(&plans, &crate::mangohud::write_keeping_backup)
+    })?;
     Ok(if changed {
         Applied::Written
     } else {
         Applied::Unchanged
     })
+}
+
+/// Write every changed file, or none: one that cannot be written puts back
+/// those written before it.
+fn write_all(plans: &[Plan], write: &dyn Fn(&Path, &str) -> Result<()>) -> Result<()> {
+    let changed: Vec<&Plan> = plans.iter().filter(|p| p.next != p.current).collect();
+    for (done, plan) in changed.iter().enumerate() {
+        if let Err(e) = write(&plan.file, &plan.next) {
+            for p in &changed[..done] {
+                let undone = if p.current.is_empty() {
+                    std::fs::remove_file(&p.file).map_err(anyhow::Error::from)
+                } else {
+                    write(&p.file, &p.current)
+                };
+                if let Err(undo) = undone {
+                    tracing::warn!(target: "launch", file = %p.file.display(), error = %format!("{undo:#}"),
+                        "a game's settings in Heroic could not be put back");
+                }
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1293,5 +1311,31 @@ mod tests {
         // A record written by an older version reads.
         let old: Written = serde_json::from_str(r#"{"file": "x", "keys": []}"#).unwrap();
         assert!(old.wrappers.is_empty());
+    }
+
+    #[test]
+    fn a_write_that_fails_undoes_those_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = Target {
+            app_name: "a".to_owned(),
+            config_dir: dir.path().to_owned(),
+            launcher: Launcher::Heroic { flatpak: false },
+        };
+        let plan = |name: &str, current: &str| Plan {
+            target: &target,
+            file: dir.path().join(name),
+            current: current.to_owned(),
+            next: "new".to_owned(),
+            written: Written::default(),
+        };
+        let plans = [plan("a", "old"), plan("b", ""), plan("c", "old")];
+        std::fs::write(&plans[0].file, "old").unwrap();
+        let write = |path: &Path, text: &str| {
+            anyhow::ensure!(!path.ends_with("c"), "not written");
+            Ok(std::fs::write(path, text)?)
+        };
+        write_all(&plans, &write).unwrap_err();
+        assert_eq!(std::fs::read_to_string(&plans[0].file).unwrap(), "old");
+        assert!(!plans[1].file.exists());
     }
 }

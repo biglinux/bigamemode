@@ -199,6 +199,37 @@ pub(crate) fn write_record<T: Serialize>(path: &std::path::Path, record: &T) -> 
     replace_file(path, toml::to_string(record)?.as_bytes())
 }
 
+/// Record `entry` for `process` in the file `path`, whose content is
+/// `records`, then make the `change` it stands for. A change that fails takes
+/// the record back to what it was, so that neither is left without the other.
+///
+/// # Errors
+/// Returns an error when the record cannot be written, in which case `change`
+/// was not made, or when `change` fails.
+pub(crate) fn recorded<T: Serialize + PartialEq>(
+    path: &std::path::Path,
+    mut records: std::collections::BTreeMap<String, T>,
+    process: &str,
+    entry: T,
+    change: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    if records.get(process) == Some(&entry) {
+        return change();
+    }
+    let before = records.insert(process.to_owned(), entry);
+    write_record(path, &records)?;
+    change().inspect_err(|_| {
+        match before {
+            Some(before) => records.insert(process.to_owned(), before),
+            None => records.remove(process),
+        };
+        if let Err(e) = write_record(path, &records) {
+            tracing::warn!(target: "launch", process, error = %format!("{e:#}"),
+                "the record of a change that failed could not be put back");
+        }
+    })
+}
+
 /// Every account's new options for `mode` in the game's apps, worked out
 /// before any is written, with what to record and the last account's
 /// options. Each account takes out only the word recorded as added there.
@@ -311,12 +342,17 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
             [command]
         ));
     }
-    let mut settings = crate::game_settings::load(process)?;
+    let settings = crate::game_settings::load(process)?;
+    let chosen = crate::game_settings::GameSettings {
+        mangohud: mode,
+        ..settings.clone()
+    };
+    if apps.is_empty() {
+        crate::game_settings::save(process, &chosen)?;
+        return Ok(Applied::LaunchPlan);
+    }
     let record = added_path();
-    let mut records: std::collections::BTreeMap<String, SteamRecord> = read_record(&record)?;
-    // The launch options first, the saved choice after: if Steam's file cannot
-    // be written, the choice stays as it was instead of claiming a mode the
-    // game will not get.
+    let records: std::collections::BTreeMap<String, SteamRecord> = read_record(&record)?;
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
     let (changes, added, last) = steam_plan(
         &accounts,
@@ -326,16 +362,17 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
         settings.mangohud,
         mode,
     );
-    crate::steam::set_all(&changes)?;
-    if !apps.is_empty() {
-        records.insert(process.to_owned(), SteamRecord::Accounts(added));
-        write_record(&record, &records)?;
-    }
-    settings.mangohud = mode;
-    crate::game_settings::save(process, &settings)?;
-    if apps.is_empty() {
-        return Ok(Applied::LaunchPlan);
-    }
+    recorded(
+        &record,
+        records,
+        process,
+        SteamRecord::Accounts(added),
+        || {
+            crate::game_settings::save_for(process, &settings, &chosen, || {
+                crate::steam::set_all(&changes)
+            })
+        },
+    )?;
     Ok(Applied::SteamLaunchOptions(last))
 }
 
@@ -939,14 +976,22 @@ pub(crate) fn keep_aside(path: &std::path::Path, backup: &std::path::Path) -> Re
 /// symlink at `path` stays: the file it points to is the one put back.
 ///
 /// # Errors
-/// Returns an error when the kept file cannot be moved back.
+/// Returns an error when the kept file cannot be put back; it is then still
+/// in `backup`.
 pub(crate) fn put_back(backup: &std::path::Path, path: &std::path::Path) -> Result<bool> {
     use anyhow::Context;
     if std::fs::symlink_metadata(backup).is_err() {
         return Ok(false);
     }
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    std::fs::rename(backup, &path).with_context(|| format!("put back {}", path.display()))?;
+    if std::fs::metadata(backup).is_err() {
+        // A symlink to nothing, kept as that symlink.
+        std::fs::rename(backup, path).with_context(|| format!("put back {}", path.display()))?;
+        return Ok(true);
+    }
+    // Not a rename: the two may be on different file systems.
+    let kept = std::fs::read(backup).with_context(|| format!("read {}", backup.display()))?;
+    replace_file(path, &kept)?;
+    std::fs::remove_file(backup).with_context(|| format!("remove {}", backup.display()))?;
     Ok(true)
 }
 
@@ -1526,5 +1571,57 @@ mod tests {
         let meta = "[Application]\nname=com.heroicgameslauncher.hgl\nruntime=org.freedesktop.Platform/x86_64/25.08\nsdk=org.freedesktop.Sdk/x86_64/25.08\n";
         assert_eq!(flatpak_runtime_branch(meta).as_deref(), Some("25.08"));
         assert_eq!(flatpak_runtime_branch("[Application]\n"), None);
+    }
+
+    #[test]
+    fn a_change_that_fails_leaves_no_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("added.json");
+        let old = std::collections::BTreeMap::from([("Other.exe".to_owned(), 1)]);
+        let refused = || Err(anyhow::anyhow!("not written"));
+        recorded(&path, old.clone(), "Hades.exe", 2, refused).unwrap_err();
+        let kept: std::collections::BTreeMap<String, i32> = read_record(&path).unwrap();
+        assert_eq!(kept, old);
+        recorded(&path, old.clone(), "Other.exe", 2, refused).unwrap_err();
+        let kept: std::collections::BTreeMap<String, i32> = read_record(&path).unwrap();
+        assert_eq!(kept, old);
+        recorded(&path, old, "Hades.exe", 2, || Ok(())).unwrap();
+        let kept: std::collections::BTreeMap<String, i32> = read_record(&path).unwrap();
+        assert_eq!(kept.get("Hades.exe"), Some(&2));
+    }
+
+    #[test]
+    fn nothing_changes_without_its_record() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file where the record's folder belongs.
+        std::fs::write(dir.path().join("state"), "").unwrap();
+        let path = dir.path().join("state/added.json");
+        let mut changed = false;
+        recorded(
+            &path,
+            std::collections::BTreeMap::new(),
+            "Hades.exe",
+            1,
+            || {
+                changed = true;
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert!(!changed);
+    }
+
+    #[test]
+    fn a_kept_file_is_put_back_where_its_symlink_points() {
+        let dir = tempfile::tempdir().unwrap();
+        let [link, real, backup] = ["link", "real", "backup"].map(|n| dir.path().join(n));
+        std::fs::write(&real, "mine").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        keep_aside(&link, &backup).unwrap();
+        replace_file(&link, b"the program's").unwrap();
+        assert!(put_back(&backup, &link).unwrap());
+        assert_eq!(std::fs::read(&real).unwrap(), b"mine");
+        assert!(std::fs::read_link(&link).is_ok());
+        assert!(!backup.exists());
     }
 }
