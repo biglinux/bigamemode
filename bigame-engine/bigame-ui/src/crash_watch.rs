@@ -488,6 +488,7 @@ mod tests {
             off: vec![Extra::VkBasalt],
             steam,
             heroic,
+            left_closed: Vec::new(),
         };
         let heroic = |game_running| {
             Some(Ok(Heroic::HeroicRunning {
