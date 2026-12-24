@@ -691,24 +691,40 @@ fn log_files() -> Vec<(PathBuf, FileFormat)> {
     out
 }
 
-/// What is new in `path` since `offset`: whole lines only, at most
-/// [`FILE_TAIL`] bytes, and the offset to continue from.
+/// The most kept of a log's start to know it again: past the time of its
+/// first line, to the microsecond in `OptiScaler`'s.
+const HEAD: u64 = 64;
+
+/// Where the last read of a log file stopped.
+#[derive(Debug)]
+struct Place {
+    offset: u64,
+    /// The file's first bytes, at most [`HEAD`].
+    head: Vec<u8>,
+}
+
+/// What is new in `path` since `place`: whole lines only, at most
+/// [`FILE_TAIL`] bytes, and the place to continue from.
 ///
-/// A file shorter than `offset` was rewritten or rotated, and is read from
-/// its end again. A line still being written waits for the next read.
-fn read_new(path: &Path, offset: Option<u64>) -> Option<(String, u64)> {
+/// A file that is shorter, or that starts otherwise, was written anew or
+/// rotated, and is read from its end again. A line still being written waits
+/// for the next read.
+fn read_new(path: &Path, place: Option<&Place>) -> Option<(String, Place)> {
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    let from = offset.filter(|&o| o <= len).unwrap_or(0);
+    let mut head = Vec::new();
+    file.by_ref().take(HEAD).read_to_end(&mut head).ok()?;
+    let place = place.filter(|p| p.offset <= len && head.starts_with(&p.head));
+    let from = place.map_or(0, |p| p.offset);
     let start = from.max(len.saturating_sub(FILE_TAIL));
     if start >= len {
-        return Some((String::new(), len));
+        return Some((String::new(), Place { offset: len, head }));
     }
     file.seek(std::io::SeekFrom::Start(start)).ok()?;
     let mut buf = Vec::new();
     file.take(len - start).read_to_end(&mut buf).ok()?;
     // Cut into the middle of a line: that line starts before what was read.
-    let skip = if start > from || (offset.is_none() && start > 0) {
+    let skip = if start > from {
         buf.iter()
             .position(|&b| b == b'\n')
             .map_or(buf.len(), |i| i + 1)
@@ -720,7 +736,8 @@ fn read_new(path: &Path, offset: Option<u64>) -> Option<(String, u64)> {
         .rposition(|&b| b == b'\n')
         .map_or(skip, |i| skip + i + 1);
     let text = String::from_utf8_lossy(&buf[skip..end]).into_owned();
-    Some((text, start + end as u64))
+    let offset = start + end as u64;
+    Some((text, Place { offset, head }))
 }
 
 /// A calendar date: year, month, day.
@@ -922,7 +939,7 @@ fn parse_optiscaler(text: &str, title: &str, modified: i64) -> Vec<Entry> {
 #[derive(Debug, Default)]
 pub struct Reader {
     cursor: Option<String>,
-    offsets: HashMap<PathBuf, u64>,
+    places: HashMap<PathBuf, Place>,
 }
 
 impl Reader {
@@ -942,17 +959,17 @@ impl Reader {
                 continue;
             };
             let modified = meta.modified().ok();
-            let offset = self.offsets.get(&path).copied();
+            let place = self.places.get(&path);
             let recent = modified
                 .and_then(|m| m.elapsed().ok())
                 .is_some_and(|age| age < FILE_MAX_AGE);
-            if offset.is_none() && !recent {
+            if place.is_none() && !recent {
                 continue;
             }
-            let Some((text, next)) = read_new(&path, offset) else {
+            let Some((text, next)) = read_new(&path, place) else {
                 continue;
             };
-            self.offsets.insert(path, next);
+            self.places.insert(path, next);
             if text.is_empty() {
                 continue;
             }
@@ -1621,19 +1638,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("log.txt");
         std::fs::write(&path, "one\ntwo\nthr").unwrap();
-        let (text, offset) = read_new(&path, None).unwrap();
+        let (text, place) = read_new(&path, None).unwrap();
         assert_eq!(text, "one\ntwo\n", "a line still being written waits");
         let mut file = std::fs::OpenOptions::new()
             .append(true)
             .open(&path)
             .unwrap();
         file.write_all(b"ee\nfour\n").unwrap();
-        let (text, offset) = read_new(&path, Some(offset)).unwrap();
+        let (text, place) = read_new(&path, Some(&place)).unwrap();
         assert_eq!(text, "three\nfour\n");
-        assert_eq!(read_new(&path, Some(offset)).unwrap().0, "");
+        assert_eq!(read_new(&path, Some(&place)).unwrap().0, "");
         // Rewritten shorter: read again from the start.
         std::fs::write(&path, "new\n").unwrap();
-        assert_eq!(read_new(&path, Some(offset)).unwrap().0, "new\n");
+        assert_eq!(read_new(&path, Some(&place)).unwrap().0, "new\n");
+    }
+
+    #[test]
+    fn a_log_written_anew_past_the_kept_offset_is_read_from_its_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("OptiScaler.log");
+        std::fs::write(&path, "[10:00:00.000001] [I] first run\n").unwrap();
+        let (_, place) = read_new(&path, None).unwrap();
+        let second = "[11:00:00.000001] [I] second run\n[11:00:01.000001] [E] it failed\n";
+        std::fs::write(&path, second).unwrap();
+        assert_eq!(read_new(&path, Some(&place)).unwrap().0, second);
     }
 
     #[test]
@@ -1643,10 +1671,10 @@ mod tests {
         let line = "x".repeat(99) + "\n";
         let lines = usize::try_from(FILE_TAIL).unwrap() / line.len() * 3;
         std::fs::write(&path, line.repeat(lines)).unwrap();
-        let (text, offset) = read_new(&path, None).unwrap();
+        let (text, place) = read_new(&path, None).unwrap();
         assert!(text.len() as u64 <= FILE_TAIL);
         assert!(text.lines().all(|l| l.len() == 99), "whole lines only");
-        assert_eq!(offset, std::fs::metadata(&path).unwrap().len());
+        assert_eq!(place.offset, std::fs::metadata(&path).unwrap().len());
     }
 
     #[test]
