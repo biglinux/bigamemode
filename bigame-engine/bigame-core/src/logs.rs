@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read as _, Seek as _};
 use std::path::{Component, Path, PathBuf};
 
+use anyhow::Context as _;
 use serde::Serialize;
 
 /// Where an entry came from.
@@ -159,9 +160,9 @@ const KERNEL_KEYWORDS: &[&str] = &[
 /// in; `UNIT` is what systemd itself says about a unit (started, stopped,
 /// failed, restarted) — a crash of a dependency is often only there.
 ///
-/// Left out on purpose: `NetworkManager` and systemd-resolved (Big Game Mode
-/// never configures the network; the DNS comparison reads
-/// `/etc/resolv.conf` and sends queries), screensaver inhibition (falcond
+/// Left out on purpose: `NetworkManager` and systemd-resolved (the DNS is
+/// changed only on request, and a change `NetworkManager` refuses is told
+/// there, with its reason), screensaver inhibition (falcond
 /// does it, and its calls log under falcond's unit), and Heroic or Lutris
 /// (Big Game Mode hands them a launch URL; they keep their own logs).
 pub const JOURNAL_MATCHES: &[&str] = &[
@@ -214,20 +215,21 @@ pub const JOURNAL_MATCHES: &[&str] = &[
 const JOURNAL_FIELDS: &str =
     "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,UNIT,_COMM,_TRANSPORT,COREDUMP_COMM";
 
-/// The `journalctl` arguments for the last `lines` records of every source,
-/// after `after_cursor` if given.
+/// The `journalctl` arguments for the last `lines` records of every source in
+/// the last twelve hours, or for the first `lines` after `after_cursor`.
 #[must_use]
 pub fn journal_args(lines: u32, after_cursor: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--no-pager".into(),
         "--output=json".into(),
         format!("--output-fields={JOURNAL_FIELDS}"),
-        "--since=-12h".into(),
         format!("--lines={lines}"),
+        // journalctl refuses the two together.
+        after_cursor.map_or_else(
+            || "--since=-12h".into(),
+            |cursor| format!("--after-cursor={cursor}"),
+        ),
     ];
-    if let Some(cursor) = after_cursor {
-        args.push(format!("--after-cursor={cursor}"));
-    }
     for (i, m) in JOURNAL_MATCHES.iter().enumerate() {
         if i > 0 {
             args.push("+".into());
@@ -344,6 +346,21 @@ fn scheduler_chatter(source: Source, message: &str) -> bool {
     }
 }
 
+/// Whether `text` holds one of `words` whole, and not counted as none ("0
+/// errors", "no warnings").
+fn says(text: &str, words: &[&str]) -> bool {
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
+    words.iter().any(|word| {
+        text.match_indices(word).any(|(at, _)| {
+            let before = &text[..at];
+            let none = before.strip_suffix(' ').is_some_and(|counted| {
+                matches!(counted.rsplit(|c| !in_word(c)).next(), Some("0" | "no"))
+            });
+            !none && !before.ends_with(in_word) && !text[at + word.len()..].starts_with(in_word)
+        })
+    })
+}
+
 /// The severity of a message, from the journal priority and its wording.
 #[must_use]
 pub fn classify(priority: Option<u8>, message: &str) -> Level {
@@ -358,31 +375,37 @@ pub fn classify(priority: Option<u8>, message: &str) -> Level {
         return Level::Error;
     }
     if priority.is_some_and(|p| p <= 3)
-        || has(&[
-            " error", "error(", "error:", "[error]", ":err:", " err:", "failed", "failure",
-            "panic", "critical", "fatal",
-        ])
-        || lower.starts_with("error")
+        || has(&[":err:", " err:"])
+        || says(
+            &lower,
+            &[
+                "error", "errors", "failed", "failure", "failures", "panic", "panicked",
+                "critical", "fatal",
+            ],
+        )
     {
         return Level::Error;
     }
-    if priority == Some(4)
-        || has(&[
-            "warning", " warn", "warn(", "warn:", "[warn", ":warn:", "alert", "denied",
-        ])
-    {
+    if priority == Some(4) || says(&lower, &["warning", "warnings", "warn", "alert", "denied"]) {
         return Level::Warning;
     }
-    if has(&[
-        "verified",
-        "restored",
-        "succeeded",
-        "success",
-        " ok",
-        "activating profile",
-        "game backend switched",
-        "applied and verified",
-    ]) {
+    let denied = says(&lower, &["not", "cannot", "never"]) || lower.contains("n't");
+    if !denied
+        && says(
+            &lower,
+            &[
+                "verified",
+                "restored",
+                "succeeded",
+                "success",
+                "successful",
+                "successfully",
+                "ok",
+                "activating profile",
+                "game backend switched",
+            ],
+        )
+    {
         return Level::Success;
     }
     if priority == Some(7) || has(&["debug"]) {
@@ -543,8 +566,10 @@ pub fn parse_journal(output: &str) -> (Vec<Entry>, Option<String>) {
             .and_then(serde_json::Value::as_str)
             .and_then(|t| t.parse().ok())
             .unwrap_or(0);
+        let problem =
+            priority.is_some_and(|p| p <= 3) || classify(None, &message) >= Level::Warning;
         let (level, message) = match tracing_level(&message) {
-            _ if scheduler_chatter(source, &message) => (Level::Debug, message),
+            _ if !problem && scheduler_chatter(source, &message) => (Level::Debug, message),
             // An ordinary line can still report a confirmation.
             Some((Level::Info, text)) => {
                 let level = if classify(None, text) == Level::Success {
@@ -572,12 +597,24 @@ pub fn parse_journal(output: &str) -> (Vec<Entry>, Option<String>) {
 /// One `journalctl` process per call.
 ///
 /// # Errors
-/// Returns an error if `journalctl` cannot be run.
+/// Returns an error if `journalctl` cannot be run or reports a failure.
 pub fn read(lines: u32, cursor: Option<&str>) -> anyhow::Result<(Vec<Entry>, Option<String>)> {
-    let output = std::process::Command::new("journalctl")
-        .args(journal_args(lines, cursor))
-        .output()?;
-    Ok(parse_journal(&String::from_utf8_lossy(&output.stdout)))
+    let output =
+        journal_output(std::process::Command::new("journalctl").args(journal_args(lines, cursor)))?;
+    Ok(parse_journal(&output))
+}
+
+/// What `journalctl` printed, or why it failed.
+fn journal_output(journalctl: &mut std::process::Command) -> anyhow::Result<String> {
+    let output = journalctl.output().context("run journalctl")?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    match reason.trim() {
+        "" => anyhow::bail!("journalctl: {}", output.status),
+        reason => anyhow::bail!("journalctl: {reason}"),
+    }
 }
 
 // ── Log files ───────────────────────────────────────────────────────────────
@@ -640,13 +677,11 @@ fn log_files() -> Vec<(PathBuf, FileFormat)> {
             if !safe || !is_log {
                 continue;
             }
-            let live = m.install_root.join(generated);
-            let kept = state.join(&key).join("last-run").join(generated);
-            // A link in the game's folder must not bring another of the
-            // user's files into the view and its export.
-            let plain = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
-            let path = if plain(&live) { live } else { kept };
-            if plain(&path) && seen.insert(path.clone()) {
+            let kept = state.join(&key).join("last-run");
+            if let Some(path) =
+                log_inside(&m.install_root, generated).or_else(|| log_inside(&kept, generated))
+                && seen.insert(path.clone())
+            {
                 out.push((path, FileFormat::OptiScaler(title.clone())));
             }
         }
@@ -654,24 +689,50 @@ fn log_files() -> Vec<(PathBuf, FileFormat)> {
     out
 }
 
-/// What is new in `path` since `offset`: whole lines only, at most
-/// [`FILE_TAIL`] bytes, and the offset to continue from.
+/// The most kept of a log's start to know it again: past the time of its
+/// first line, to the microsecond in `OptiScaler`'s.
+const HEAD: u64 = 64;
+
+/// Where the last read of a log file stopped.
+#[derive(Debug)]
+struct Place {
+    offset: u64,
+    /// The file's first bytes, at most [`HEAD`].
+    head: Vec<u8>,
+}
+
+/// The file `relative` names in `root`, unless a link leads there or out of
+/// `root`: it must not bring another of the user's files into the view and
+/// its export.
+fn log_inside(root: &Path, relative: &Path) -> Option<PathBuf> {
+    let path = root.join(relative);
+    let plain = std::fs::symlink_metadata(&path).ok()?.is_file();
+    let real = path.canonicalize().ok()?;
+    (plain && real.starts_with(root.canonicalize().ok()?)).then_some(real)
+}
+
+/// What is new in `path` since `place`: whole lines only, at most
+/// [`FILE_TAIL`] bytes, and the place to continue from.
 ///
-/// A file shorter than `offset` was rewritten or rotated, and is read from
-/// its end again. A line still being written waits for the next read.
-fn read_new(path: &Path, offset: Option<u64>) -> Option<(String, u64)> {
+/// A file that is shorter, or that starts otherwise, was written anew or
+/// rotated, and is read from its end again. A line still being written waits
+/// for the next read.
+fn read_new(path: &Path, place: Option<&Place>) -> Option<(String, Place)> {
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    let from = offset.filter(|&o| o <= len).unwrap_or(0);
+    let mut head = Vec::new();
+    file.by_ref().take(HEAD).read_to_end(&mut head).ok()?;
+    let place = place.filter(|p| p.offset <= len && head.starts_with(&p.head));
+    let from = place.map_or(0, |p| p.offset);
     let start = from.max(len.saturating_sub(FILE_TAIL));
     if start >= len {
-        return Some((String::new(), len));
+        return Some((String::new(), Place { offset: len, head }));
     }
     file.seek(std::io::SeekFrom::Start(start)).ok()?;
     let mut buf = Vec::new();
     file.take(len - start).read_to_end(&mut buf).ok()?;
     // Cut into the middle of a line: that line starts before what was read.
-    let skip = if start > from || (offset.is_none() && start > 0) {
+    let skip = if start > from {
         buf.iter()
             .position(|&b| b == b'\n')
             .map_or(buf.len(), |i| i + 1)
@@ -683,7 +744,8 @@ fn read_new(path: &Path, offset: Option<u64>) -> Option<(String, u64)> {
         .rposition(|&b| b == b'\n')
         .map_or(skip, |i| skip + i + 1);
     let text = String::from_utf8_lossy(&buf[skip..end]).into_owned();
-    Some((text, start + end as u64))
+    let offset = start + end as u64;
+    Some((text, Place { offset, head }))
 }
 
 /// A calendar date: year, month, day.
@@ -696,7 +758,7 @@ fn local_epoch(date: Date, time: Clock) -> Option<i64> {
     // SAFETY: an all-zero `tm` is a valid value; mktime reads and normalises
     // only the struct it is given.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    tm.tm_year = date.0 - 1900;
+    tm.tm_year = date.0.checked_sub(1900)?;
     tm.tm_mon = i32::try_from(date.1).ok()? - 1;
     tm.tm_mday = i32::try_from(date.2).ok()?;
     tm.tm_hour = i32::try_from(time.0).ok()?;
@@ -720,7 +782,7 @@ fn local_date(epoch: i64) -> Option<(Date, Clock)> {
     }
     Some((
         (
-            tm.tm_year + 1900,
+            tm.tm_year.checked_add(1900)?,
             u32::try_from(tm.tm_mon + 1).ok()?,
             u32::try_from(tm.tm_mday).ok()?,
         ),
@@ -732,8 +794,22 @@ fn local_date(epoch: i64) -> Option<(Date, Clock)> {
     ))
 }
 
-fn micros(epoch: i64, fraction_us: u64) -> u64 {
-    u64::try_from(epoch).unwrap_or(0) * 1_000_000 + fraction_us
+fn micros(epoch: i64, fraction_us: u64) -> Option<u64> {
+    u64::try_from(epoch)
+        .ok()?
+        .checked_mul(1_000_000)?
+        .checked_add(fraction_us)
+}
+
+/// `HH:MM:SS`, if it is a time of day.
+fn clock(text: &str) -> Option<Clock> {
+    let mut parts = text.split(':').map(str::parse);
+    let time = (
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+    );
+    (time.0 < 24 && time.1 < 60 && time.2 <= 60).then_some(time)
 }
 
 /// `[YYYY-MM-DD HH:MM:SS] text` → its date, time and text.
@@ -747,13 +823,7 @@ fn steam_console_line(line: &str) -> Option<(Date, Clock, &str)> {
         d.next()?.parse().ok()?,
         d.next()?.parse().ok()?,
     );
-    let mut t = time.split(':');
-    let time = (
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    );
-    Some((date, time, text))
+    Some((date, clock(time)?, text))
 }
 
 /// The lines of Steam's console log that say what happened to a game: the
@@ -775,7 +845,7 @@ fn parse_steam_console(text: &str) -> Vec<Entry> {
                 return None;
             }
             Some(Entry {
-                time_us: micros(local_epoch(date, time)?, 0),
+                time_us: micros(local_epoch(date, time)?, 0)?,
                 source: Source::Steam,
                 level: classify(None, text),
                 message: text.to_owned(),
@@ -792,17 +862,9 @@ fn optiscaler_line(line: &str) -> Option<(Clock, u64, char, &str)> {
     let (level, text) = rest.split_once(']')?;
     let level = level.chars().next()?;
     let (hms, fraction) = stamp.split_once('.').unwrap_or((stamp, "0"));
-    let mut t = hms.split(':');
-    let time = (
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    );
-    // Six digits are microseconds; fewer are scaled up, more cut.
-    let digits: String = fraction.chars().take(6).collect();
-    let scale = 10u64.pow(u32::try_from(6 - digits.len()).ok()?);
-    let micros = digits.parse::<u64>().ok()? * scale;
-    Some((time, micros, level, text.trim()))
+    // Six digits are microseconds; fewer are padded, more cut.
+    let micros = format!("{fraction:0<6.6}").parse().ok()?;
+    Some((clock(hms)?, micros, level, text.trim()))
 }
 
 /// `OptiScaler` prints its banner at warning level; it is not a warning.
@@ -867,12 +929,14 @@ fn parse_optiscaler(text: &str, title: &str, modified: i64) -> Vec<Entry> {
         if *seen > REPEATS {
             continue;
         }
-        let message = format!("{title}: {message}");
+        let Some(time_us) = micros(epoch, fraction) else {
+            continue;
+        };
         out.push(Entry {
-            time_us: micros(epoch, fraction),
+            time_us,
             source: Source::OptiScaler,
             level,
-            message,
+            message: format!("{title}: {message}"),
         });
     }
     out
@@ -885,7 +949,7 @@ fn parse_optiscaler(text: &str, title: &str, modified: i64) -> Vec<Entry> {
 #[derive(Debug, Default)]
 pub struct Reader {
     cursor: Option<String>,
-    offsets: HashMap<PathBuf, u64>,
+    places: HashMap<PathBuf, Place>,
 }
 
 impl Reader {
@@ -893,8 +957,8 @@ impl Reader {
     /// on the first — oldest first.
     ///
     /// # Errors
-    /// Returns an error if `journalctl` cannot be run. A log file that
-    /// cannot be read is skipped.
+    /// Returns an error if `journalctl` cannot be run or reports a failure. A
+    /// log file that cannot be read is skipped.
     pub fn read(&mut self, lines: u32) -> anyhow::Result<Vec<Entry>> {
         let (mut entries, cursor) = read(lines, self.cursor.as_deref())?;
         if cursor.is_some() {
@@ -905,17 +969,17 @@ impl Reader {
                 continue;
             };
             let modified = meta.modified().ok();
-            let offset = self.offsets.get(&path).copied();
+            let place = self.places.get(&path);
             let recent = modified
                 .and_then(|m| m.elapsed().ok())
                 .is_some_and(|age| age < FILE_MAX_AGE);
-            if offset.is_none() && !recent {
+            if place.is_none() && !recent {
                 continue;
             }
-            let Some((text, next)) = read_new(&path, offset) else {
+            let Some((text, next)) = read_new(&path, place) else {
                 continue;
             };
-            self.offsets.insert(path, next);
+            self.places.insert(path, next);
             if text.is_empty() {
                 continue;
             }
@@ -1124,17 +1188,38 @@ fn connected_to_journal(fd: libc::c_int) -> bool {
 /// Mask personal data in text meant to leave the machine.
 ///
 /// The home directory becomes `~`, the user name `<user>`, and the host name
-/// `<host>`. Applied to exports, not to what is shown on screen.
+/// `<host>`. A name of one or two letters, which ordinary words hold, is
+/// masked only where it is a whole folder of a path. Applied to exports, not
+/// to what is shown on screen.
 #[must_use]
 pub fn redact(text: &str, home: &str, user: &str, host: &str) -> String {
-    let mut out = text.to_owned();
-    if !home.is_empty() {
-        out = out.replace(home, "~");
-    }
-    for (value, mask) in [(host, "<host>"), (user, "<user>")] {
-        // Short names would mask ordinary words; only mask what is specific.
-        if value.len() >= 3 {
-            out = out.replace(value, mask);
+    let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    // The root folder, a service's home, is in every path.
+    let home = home.trim_end_matches('/');
+    let mut masks = [(home, "~"), (user, "<user>"), (host, "<host>")];
+    // One name can hold another.
+    masks.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        let found = masks.iter().find(|(value, _)| {
+            let Some(after) = text[at..].strip_prefix(value) else {
+                return false;
+            };
+            let ends = !after.starts_with(in_name);
+            match value.len() {
+                0 => false,
+                _ if *value == home => ends,
+                1 | 2 => ends && text[..at].ends_with('/'),
+                _ => true,
+            }
+        });
+        if let Some((value, mask)) = found {
+            out.push_str(mask);
+            at += value.len();
+        } else {
+            out.push(c);
+            at += c.len_utf8();
         }
     }
     out
@@ -1443,6 +1528,36 @@ mod tests {
     }
 
     #[test]
+    fn a_read_is_bounded_by_the_cursor_or_by_the_hours_never_by_both() {
+        // journalctl refuses --since beside --after-cursor.
+        let of = |cursor| {
+            let args = journal_args(200, cursor);
+            let has = |option: &str| args.iter().any(|a| a.starts_with(option));
+            (has("--since="), has("--after-cursor="))
+        };
+        assert_eq!(of(None), (true, false));
+        assert_eq!(of(Some("s=abc")), (false, true));
+    }
+
+    #[test]
+    fn a_failed_journalctl_is_an_error_with_its_reason() {
+        let run = |script: &str| {
+            journal_output(std::process::Command::new("sh").args(["-c", script]))
+                .map_err(|e| format!("{e:#}"))
+        };
+        assert_eq!(run("echo '{}'; echo hint >&2"), Ok("{}\n".to_owned()));
+        assert_eq!(
+            run("echo '{}'; echo 'No journal files were opened' >&2; exit 1"),
+            Err("journalctl: No journal files were opened".to_owned())
+        );
+        assert_eq!(
+            run("exit 1"),
+            Err("journalctl: exit status: 1".to_owned()),
+            "one that gives no reason"
+        );
+    }
+
+    #[test]
     fn every_label_fits_the_column() {
         for source in [
             Source::BiGame,
@@ -1554,19 +1669,64 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("log.txt");
         std::fs::write(&path, "one\ntwo\nthr").unwrap();
-        let (text, offset) = read_new(&path, None).unwrap();
+        let (text, place) = read_new(&path, None).unwrap();
         assert_eq!(text, "one\ntwo\n", "a line still being written waits");
         let mut file = std::fs::OpenOptions::new()
             .append(true)
             .open(&path)
             .unwrap();
         file.write_all(b"ee\nfour\n").unwrap();
-        let (text, offset) = read_new(&path, Some(offset)).unwrap();
+        let (text, place) = read_new(&path, Some(&place)).unwrap();
         assert_eq!(text, "three\nfour\n");
-        assert_eq!(read_new(&path, Some(offset)).unwrap().0, "");
+        assert_eq!(read_new(&path, Some(&place)).unwrap().0, "");
         // Rewritten shorter: read again from the start.
         std::fs::write(&path, "new\n").unwrap();
-        assert_eq!(read_new(&path, Some(offset)).unwrap().0, "new\n");
+        assert_eq!(read_new(&path, Some(&place)).unwrap().0, "new\n");
+    }
+
+    #[test]
+    fn a_log_written_anew_past_the_kept_offset_is_read_from_its_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("OptiScaler.log");
+        std::fs::write(&path, "[10:00:00.000001] [I] first run\n").unwrap();
+        let (_, place) = read_new(&path, None).unwrap();
+        let second = "[11:00:00.000001] [I] second run\n[11:00:01.000001] [E] it failed\n";
+        std::fs::write(&path, second).unwrap();
+        assert_eq!(read_new(&path, Some(&place)).unwrap().0, second);
+    }
+
+    #[test]
+    fn a_log_behind_a_link_out_of_the_games_folder_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        let other = dir.path().join("other");
+        for folder in [&game.join("bin"), &other] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("a.log"), "x\n").unwrap();
+        }
+        std::os::unix::fs::symlink(&other, game.join("linked")).unwrap();
+        std::os::unix::fs::symlink(other.join("a.log"), game.join("b.log")).unwrap();
+        assert!(log_inside(&game, Path::new("bin/a.log")).is_some());
+        for outside in ["linked/a.log", "b.log", "missing.log"] {
+            assert_eq!(log_inside(&game, Path::new(outside)), None, "{outside}");
+        }
+    }
+
+    #[test]
+    fn a_line_whose_time_is_no_time_is_dropped() {
+        for line in [
+            "[10:00:00.\u{e9}\u{e9}\u{e9}\u{e9}] [I] x",
+            "[4000000000:00:00.0] [I] x",
+            "[10:4000000000:00.0] [I] x",
+            "[24:00:00.0] [I] x",
+        ] {
+            assert_eq!(optiscaler_line(line), None, "{line}");
+            assert!(parse_optiscaler(line, "g", 1_790_000_000).is_empty());
+        }
+        for stamp in ["-2147483648-01-01 00:00:00", "2147483647-01-01 00:00:00"] {
+            let line = format!("[{stamp}] Game process added : AppID 1");
+            assert!(parse_steam_console(&line).is_empty(), "{line}");
+        }
     }
 
     #[test]
@@ -1576,10 +1736,10 @@ mod tests {
         let line = "x".repeat(99) + "\n";
         let lines = usize::try_from(FILE_TAIL).unwrap() / line.len() * 3;
         std::fs::write(&path, line.repeat(lines)).unwrap();
-        let (text, offset) = read_new(&path, None).unwrap();
+        let (text, place) = read_new(&path, None).unwrap();
         assert!(text.len() as u64 <= FILE_TAIL);
         assert!(text.lines().all(|l| l.len() == 99), "whole lines only");
-        assert_eq!(offset, std::fs::metadata(&path).unwrap().len());
+        assert_eq!(place.offset, std::fs::metadata(&path).unwrap().len());
     }
 
     #[test]
@@ -1626,6 +1786,43 @@ mod tests {
     }
 
     #[test]
+    fn a_problem_a_scheduler_reports_is_never_start_up_chatter() {
+        let level = |priority: u8, message: &str| {
+            let record = serde_json::json!({
+                "_SYSTEMD_UNIT": "scx_loader.service",
+                "PRIORITY": priority.to_string(),
+                "MESSAGE": message,
+            });
+            parse_journal(&record.to_string()).0[0].level
+        };
+        assert_eq!(level(3, "  cannot attach"), Level::Error);
+        assert_eq!(level(6, "  ERROR scx_lavd: cannot attach"), Level::Error);
+        assert_eq!(level(6, "  WARN scx_lavd: slow"), Level::Warning);
+        assert_eq!(
+            level(6, "libbpf: struct_ops lavd_ops: failed to load"),
+            Level::Error
+        );
+        assert_eq!(level(6, "    verbose: 0,"), Level::Debug);
+    }
+
+    #[test]
+    fn a_word_inside_another_or_denied_is_not_that_word() {
+        for (message, level) in [
+            ("scheduler verified", Level::Success),
+            ("scheduler not verified", Level::Info),
+            ("the change could not be verified", Level::Info),
+            ("loaded unverified profile", Level::Info),
+            ("unsuccessful login", Level::Info),
+            ("0 errors, 0 failed", Level::Info),
+            ("10 errors, 0 failed", Level::Error),
+            ("no warnings", Level::Info),
+            ("2 warnings", Level::Warning),
+        ] {
+            assert_eq!(classify(Some(6), message), level, "{message}");
+        }
+    }
+
+    #[test]
     fn only_valid_journal_field_names_are_sent() {
         for ok in ["BIGAME_GAME", "BIGAME_PID", "X1"] {
             assert!(journal_field_name(ok), "{ok}");
@@ -1650,5 +1847,21 @@ mod tests {
         assert_eq!(out, "saved ~/.local/state/x by <user> on <host>");
         // A two-letter user name would mask every word containing it.
         assert_eq!(redact("go to bo", "", "bo", ""), "go to bo");
+        // It is specific as a folder of its own.
+        assert_eq!(
+            redact("/var/home/jo/x, /home/john", "/home/jo", "jo", ""),
+            "/var~/x, /home/john"
+        );
+        assert_eq!(
+            redact("/mnt/jo/x /jo", "/home/jo", "jo", ""),
+            "/mnt/<user>/x /<user>"
+        );
+        // A home that is the root folder is in every path.
+        assert_eq!(redact("/usr/bin", "/", "", ""), "/usr/bin");
+        // The host's name inside the user's.
+        assert_eq!(
+            redact("stefan on stef", "", "stefan", "stef"),
+            "<user> on <host>"
+        );
     }
 }
