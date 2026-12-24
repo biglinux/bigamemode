@@ -28,7 +28,8 @@ pub fn save(path: &Path, content: impl AsRef<[u8]>) -> Result<()> {
 }
 
 /// Keep a copy of `file`, with its permissions, at `copy`, unless one is
-/// there already.
+/// there already. On disk before this returns, as the change to `file` that
+/// follows it is.
 ///
 /// # Errors
 /// Returns an error when `file` cannot be read or the copy cannot be written;
@@ -38,22 +39,19 @@ pub(crate) fn back_up(file: &Path, copy: &Path) -> Result<()> {
         return Ok(());
     }
     let content = std::fs::read(file).with_context(|| format!("read {}", file.display()))?;
-    replace(copy, &content, false, file)
+    replace(copy, &content, true, file)
 }
 
 /// What `parse` reads in `path`, one of Big Game Mode's own files; `None`
-/// when there is none. One that does not parse is set aside ([`set_aside`]):
-/// the caller goes on with defaults, and its next save would write over it.
+/// when there is none. One that does not parse, damaged or of a newer
+/// version, stays in place with a copy beside it ([`keep_copy`]): the caller
+/// goes on with defaults, and its next save writes over it.
 pub fn read<T, E: std::fmt::Display>(
     path: &Path,
     parse: impl FnOnce(&str) -> Result<T, E>,
 ) -> Option<T> {
-    let error = match std::fs::read_to_string(path) {
-        Ok(text) => match parse(&text) {
-            Ok(value) => return Some(value),
-            Err(e) => e.to_string(),
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => e.to_string(),
+    let content = match std::fs::read(path) {
+        Ok(content) => content,
         Err(e) => {
             if e.kind() != std::io::ErrorKind::NotFound {
                 tracing::warn!(path = %path.display(), error = %e, "a file of Big Game Mode's own cannot be read; its defaults are used");
@@ -61,25 +59,32 @@ pub fn read<T, E: std::fmt::Display>(
             return None;
         }
     };
-    set_aside(path, &error);
+    let error = match std::str::from_utf8(&content) {
+        Ok(text) => match parse(text) {
+            Ok(value) => return Some(value),
+            Err(e) => e.to_string(),
+        },
+        Err(e) => e.to_string(),
+    };
+    keep_copy(path, &content, &error);
     None
 }
 
-/// Move `path`, which does not parse for `error`, to `<name>.unusable` beside
-/// it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "damaged files are set aside here"
-)]
-pub(crate) fn set_aside(path: &Path, error: &str) {
-    let mut aside = path.as_os_str().to_owned();
-    aside.push(".unusable");
-    match std::fs::rename(path, &aside) {
+/// Keep `content`, read from `path` and refused for `error`, in
+/// `<name>.unusable` beside it; nothing to do when that already holds it.
+pub(crate) fn keep_copy(path: &Path, content: &[u8], error: &str) {
+    let mut copy = path.as_os_str().to_owned();
+    copy.push(".unusable");
+    let copy = Path::new(&copy);
+    if std::fs::read(copy).is_ok_and(|kept| kept == content) {
+        return;
+    }
+    match replace(copy, content, false, path) {
         Ok(()) => {
-            tracing::warn!(path = %path.display(), kept = %Path::new(&aside).display(), error, "a file that does not parse was set aside; its defaults are used");
+            tracing::warn!(path = %path.display(), copy = %copy.display(), error, "a file does not parse; a copy was kept and its defaults are used");
         }
         Err(e) => {
-            tracing::warn!(path = %path.display(), error, kept = %e, "a file that does not parse could not be set aside");
+            tracing::warn!(path = %path.display(), error, copy = %format!("{e:#}"), "a file does not parse, and no copy of it could be kept");
         }
     }
 }
@@ -180,20 +185,33 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_is_set_aside() {
+    fn a_damaged_file_stays_with_a_copy_beside_it() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("list.json");
+        // A dotfile manager's.
+        std::os::unix::fs::symlink(dir.path().join("kept.json"), &file).unwrap();
+        std::fs::write(dir.path().join("kept.json"), "[]").unwrap();
         let load = || read(&file, |text| serde_json::from_str::<Vec<u32>>(text));
-        assert_eq!(load(), None);
         save(&file, "[1]").unwrap();
         assert_eq!(load(), Some(vec![1]));
         for damaged in [b"[1".as_slice(), b"\xff"] {
             save(&file, damaged).unwrap();
-            assert_eq!(load(), None);
-            assert_eq!(names(dir.path()), ["list.json.unusable"]);
-            let kept = std::fs::read(dir.path().join("list.json.unusable")).unwrap();
-            assert_eq!(kept, damaged);
+            let readers: Vec<_> = std::thread::scope(|s| {
+                let readers: Vec<_> = (0..4).map(|_| s.spawn(load)).collect();
+                readers.into_iter().map(|r| r.join().unwrap()).collect()
+            });
+            assert_eq!(readers, [None, None, None, None]);
+            assert_eq!(
+                names(dir.path()),
+                ["kept.json", "list.json", "list.json.unusable"]
+            );
+            assert!(std::fs::symlink_metadata(&file).unwrap().is_symlink());
+            for path in [&file, &dir.path().join("list.json.unusable")] {
+                assert_eq!(std::fs::read(path).unwrap(), damaged);
+            }
         }
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(load(), None);
     }
 
     #[test]
