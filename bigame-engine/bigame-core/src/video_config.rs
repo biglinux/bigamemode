@@ -36,7 +36,8 @@ fn config_dir() -> PathBuf {
 }
 
 /// The launch settings kept, or the defaults: with no file, and with one that
-/// does not parse, which is set aside.
+/// is not TOML, of which a copy is kept beside it. A value this version does
+/// not know, of a newer one, reads as its default and stays in the file.
 #[must_use]
 pub fn load() -> VideoConfig {
     load_from(&config_path())
@@ -49,13 +50,42 @@ pub fn load() -> VideoConfig {
 /// threads races them and can write into the real user profile.
 #[must_use]
 pub fn load_from(path: &Path) -> VideoConfig {
-    crate::whole_file::read(path, |text| toml::from_str(text)).unwrap_or_default()
+    crate::whole_file::read(path, str::parse::<toml::Table>)
+        .map(known)
+        .unwrap_or_default()
+}
+
+/// The settings `file` holds, each value that does not read left at its
+/// default.
+fn known(file: toml::Table) -> VideoConfig {
+    if let Ok(cfg) = file.clone().try_into() {
+        return cfg;
+    }
+    let mut good = toml::Table::new();
+    for (section, values) in file {
+        let toml::Value::Table(values) = values else {
+            continue;
+        };
+        for (key, value) in values {
+            let mut with = good.clone();
+            let entry = with
+                .entry(&section)
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let toml::Value::Table(entry) = entry {
+                entry.insert(key, value);
+            }
+            if with.clone().try_into::<VideoConfig>().is_ok() {
+                good = with;
+            }
+        }
+    }
+    good.try_into().unwrap_or_default()
 }
 
 /// Change the launch settings from `was` to `now`: only the values that
 /// differ are written, over the file as it is at this moment, so a change
-/// made elsewhere and a key of another version stay. A file that does not
-/// parse is kept beside it, as `video.toml.unusable`.
+/// made elsewhere and what another version wrote stay. A copy of a file that
+/// is not TOML is kept beside it, as `video.toml.unusable`.
 ///
 /// Also writes the corresponding systemd user environment.d snippet so the
 /// computed env vars (Wine FSR, vkBasalt) reach game processes spawned
@@ -83,7 +113,7 @@ pub fn change(was: &VideoConfig, now: &VideoConfig) -> Result<Option<anyhow::Err
 fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoConfig> {
     let mut file = match std::fs::read(path) {
         Ok(bytes) => settings_table(&bytes).unwrap_or_else(|e| {
-            crate::whole_file::set_aside(path, &format!("{e:#}"));
+            crate::whole_file::keep_copy(path, &bytes, &format!("{e:#}"));
             toml::Table::new()
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
@@ -95,15 +125,12 @@ fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoC
     // Written in one rename: a file cut short by a crash or a full disk
     // reads as no file, and every setting in it would fall back to default.
     crate::whole_file::save(path, &content).context("write video config")?;
-    file.try_into().context("read video config back")
+    Ok(known(file))
 }
 
-/// What a settings file holds, unknown keys included; an error when it does
-/// not read as launch settings.
+/// What a settings file holds, unknown keys and values included.
 fn settings_table(bytes: &[u8]) -> Result<toml::Table> {
-    let text = std::str::from_utf8(bytes)?;
-    toml::from_str::<VideoConfig>(text)?;
-    Ok(text.parse()?)
+    Ok(std::str::from_utf8(bytes)?.parse()?)
 }
 
 /// Bring `file` to every value `now` has and `was` does not.
@@ -176,6 +203,19 @@ pub fn write_env_file(cfg: &VideoConfig) -> Result<()> {
     Ok(())
 }
 
+/// `value` as environment.d(5) reads it back: `$` starts a variable there, and
+/// a backslash escapes.
+fn environment_d_value(value: &str) -> String {
+    if !value.contains(['\\', '"', '\'', '$']) {
+        return value.to_owned();
+    }
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "$$");
+    format!("\"{escaped}\"")
+}
+
 /// The environment.d file at `path` holding `env`, or no file for none.
 fn write_env_file_at(path: &Path, env: &HashMap<String, String>) -> Result<()> {
     if env.is_empty() {
@@ -189,8 +229,7 @@ fn write_env_file_at(path: &Path, env: &HashMap<String, String>) -> Result<()> {
     keys.sort();
     let mut content = String::from("# Managed by BiGameMode. Do not edit manually.\n");
     for k in keys {
-        // environment.d is KEY=VALUE per line, no quoting required for our values.
-        let _ = writeln!(content, "{}={}", k, env[k]);
+        let _ = writeln!(content, "{k}={}", environment_d_value(&env[k]));
     }
     // The next login reads it whole or not at all.
     crate::whole_file::save(path, &content).context("write env file")
@@ -278,26 +317,10 @@ fn keep_vkbasalt_out() -> Result<()> {
             [off, format!("{switch}={}", held.unwrap_or_default())]
         ));
     }
-    let folder = config_dir().join("environment.d");
     tracing::warn!(
-        file = ?file_setting(&folder, switch),
         "the login puts vkBasalt's switch in the session, where it reaches every program; it is held off"
     );
     Ok(())
-}
-
-/// The file in the `environment.d` folder `folder` that sets `variable`.
-fn file_setting(folder: &Path, variable: &str) -> Option<PathBuf> {
-    let sets = |text: String| {
-        text.lines()
-            .any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == variable))
-    };
-    std::fs::read_dir(folder)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "conf"))
-        .find(|path| std::fs::read_to_string(path).is_ok_and(sets))
 }
 
 /// What [`sync_session_env`] brings the running session to: `cfg`'s
@@ -673,6 +696,26 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_value_leaves_the_others_as_they_are() {
+        let path = temp_config("newer");
+        std::fs::write(
+            &path,
+            "[upscaling]\ngamescope_enabled = true\nwine_fsr_mode = \"ultra_plus\"\n\n[frame_gen]\nenabled = true\n",
+        )
+        .unwrap();
+        let was = load_from(&path);
+        assert!(was.upscaling.gamescope_enabled && was.frame_gen.enabled);
+        let mut now = was.clone();
+        now.upscaling.vkbasalt_enabled = !was.upscaling.vkbasalt_enabled;
+        assert_eq!(change_at(&path, &was, &now).unwrap(), now);
+        assert_eq!(load_from(&path), now);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("wine_fsr_mode = \"ultra_plus\""), "{text}");
+        assert!(!path.with_file_name("video.toml.unusable").exists());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn a_damaged_file_is_kept_beside_the_new_one() {
         let path = temp_config("damaged");
         std::fs::write(&path, b"[upscaling\nwine").unwrap();
@@ -685,6 +728,25 @@ mod tests {
             b"[upscaling\nwine"
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// The expected lines were read back by systemd's
+    /// `30-systemd-environment-d-generator`.
+    #[test]
+    fn a_path_reaches_the_session_as_it_is() {
+        for (value, line) in [
+            ("/h/a b.conf", "/h/a b.conf"),
+            (
+                "dxgi.maxFrameRate = 60; d3d9.x = 1",
+                "dxgi.maxFrameRate = 60; d3d9.x = 1",
+            ),
+            (
+                r#"/h/my $HOME\x/a "b" c'.conf"#,
+                r#""/h/my $$HOME\\x/a \"b\" c'.conf""#,
+            ),
+        ] {
+            assert_eq!(environment_d_value(value), line);
+        }
     }
 
     #[test]

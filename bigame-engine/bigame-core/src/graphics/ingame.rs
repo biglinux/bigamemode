@@ -330,25 +330,27 @@ pub fn prefix_in_use(prefix: &Path) -> bool {
 /// `~/.local/share/Steam` for what is under `~/.var/app` here), so the folder
 /// its `WINEPREFIX` names there is compared, not the name.
 fn prefix_in_use_by(proc: &Path, prefix: &Path) -> bool {
+    std::fs::read_dir(proc)
+        .is_ok_and(|procs| procs.flatten().any(|p| runs_in_prefix(&p.path(), prefix)))
+}
+
+/// Whether the process whose `/proc` folder is `process` runs in the Wine
+/// prefix `prefix`.
+pub(crate) fn runs_in_prefix(process: &Path, prefix: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::MetadataExt;
-    let want = std::fs::metadata(prefix).ok().map(|m| (m.dev(), m.ino()));
-    let want_path = normalize(prefix);
-    let Ok(procs) = std::fs::read_dir(proc) else {
+    // Another user's environment is unreadable, and not our prefix.
+    let Ok(env) = std::fs::read(process.join("environ")) else {
         return false;
     };
-    procs.flatten().any(|p| {
-        // Another user's environment is unreadable, and not our prefix.
-        std::fs::read(p.path().join("environ")).is_ok_and(|env| {
-            env.split(|b| *b == 0)
-                .filter_map(|var| var.strip_prefix(b"WINEPREFIX="))
-                .map(|v| Path::new(std::ffi::OsStr::from_bytes(v)))
-                .any(|v| match seen_from(&p.path().join("root"), v) {
-                    Some(folder) => Some(folder) == want,
-                    None => normalize(v) == want_path,
-                })
+    let want = std::fs::metadata(prefix).ok().map(|m| (m.dev(), m.ino()));
+    env.split(|b| *b == 0)
+        .filter_map(|var| var.strip_prefix(b"WINEPREFIX="))
+        .map(|v| Path::new(std::ffi::OsStr::from_bytes(v)))
+        .any(|v| match seen_from(&process.join("root"), v) {
+            Some(folder) => Some(folder) == want,
+            None => normalize(v) == normalize(prefix),
         })
-    })
 }
 
 /// The device and inode of `path` as a process whose root is `root` sees it,

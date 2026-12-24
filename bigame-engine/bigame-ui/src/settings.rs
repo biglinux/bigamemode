@@ -8,7 +8,7 @@
 //! opens in Gamer + Dark, so that is what a *missing file* means, never a
 //! missing key. [`load`] tells the two apart, and the first save writes the
 //! values out, so the file's meaning stays fixed from then on. A file that
-//! does not parse is set aside and read as a missing one.
+//! does not parse is read as a missing one, and a copy of it is kept beside it.
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
     clippy::struct_excessive_bools,
     reason = "independent switches, as in the preferences file"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub window_width: i32,
@@ -27,8 +27,7 @@ pub struct Settings {
     pub maximized: bool,
     pub last_tab: String,
     /// The colour scheme the user chose from the menu (`"dark"` or
-    /// `"light"`); absent, the desktop's is followed. (An older `dark_mode`
-    /// key is ignored: it was never read or written.)
+    /// `"light"`); absent, the desktop's is followed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_scheme: Option<String>,
     /// The interface design (`"gamer"`); absent, the default design
@@ -58,6 +57,9 @@ pub struct Settings {
     pub show_anticheat: bool,
     /// Show Steam's player counts on the game cards, and ask for them.
     pub show_players: bool,
+    /// Keys this version does not know, kept for the one that wrote them.
+    #[serde(flatten)]
+    pub other_keys: toml::Table,
 }
 
 impl Default for Settings {
@@ -83,6 +85,7 @@ impl Default for Settings {
             show_linux_rating: true,
             show_anticheat: true,
             show_players: true,
+            other_keys: toml::Table::new(),
         }
     }
 }
@@ -378,6 +381,15 @@ mod tests {
         assert_eq!(Settings::load_from(&path), Settings::first_run());
         let kept = std::fs::read_to_string(dir.join("settings.toml.unusable")).unwrap();
         assert_eq!(kept, "not = [toml");
+
+        // What a newer version wrote outlives a save.
+        std::fs::write(
+            &path,
+            "last_tab = \"home\"\nlater = 1\n[newer]\non = true\n",
+        )
+        .unwrap();
+        let text = toml::to_string_pretty(&Settings::load_from(&path)).unwrap();
+        assert!(text.contains("later = 1") && text.contains("[newer]\non = true"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

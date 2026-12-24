@@ -78,17 +78,14 @@ pub fn is_pending() -> bool {
 /// scheduler outlives one, and power-profiles-daemon keeps its profile, so
 /// one that lost power under a game still has that game's.
 ///
-/// A damaged record is set aside and counts as none: kept in its place, it
-/// would refuse Turbo for good.
+/// A damaged record is set aside and counts as none.
 ///
 /// # Errors
 /// Returns an error when there is a record that cannot be read or set aside.
-#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
 async fn pending(connection: &zbus::Connection) -> anyhow::Result<Option<BeforeTurbo>> {
     let read = match BeforeTurbo::load() {
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-            let kept = Path::new(BEFORE_RECORD).with_extension("unusable.json");
-            std::fs::rename(BEFORE_RECORD, &kept)
+            let kept = crate::set_aside(Path::new(BEFORE_RECORD))
                 .context("the damaged record of what ran before Turbo could not be set aside")?;
             warn!(error = %e, kept = %kept.display(), "the record of what ran before Turbo is damaged; it was set aside");
             None

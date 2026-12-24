@@ -233,7 +233,7 @@ pub fn plan(user_dir: &Path, installed: &[DetectedGame]) -> Vec<Action> {
             Some(plan_file(f, content, installed))
         })
         .collect();
-    // One that is not text is not migrated, and still not written over.
+    // One that is not text is not Big Game Mode's, and still not written over.
     let present: Vec<(PathBuf, String)> = files
         .into_iter()
         .map(|(f, content)| (f, String::from_utf8_lossy(&content).into_owned()))
@@ -291,10 +291,12 @@ fn stem(file: &Path) -> String {
 pub fn backup(user_dir: &Path, backup_root: &Path) -> anyhow::Result<PathBuf> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+        .map_or(0, |d| d.as_nanos());
     let dest = backup_root.join(format!("profiles-{stamp}"));
-    std::fs::create_dir_all(&dest)?;
-    for entry in std::fs::read_dir(user_dir)?.flatten() {
+    std::fs::create_dir_all(backup_root)?;
+    std::fs::create_dir(&dest)?;
+    for entry in std::fs::read_dir(user_dir)? {
+        let entry = entry?;
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "conf") {
             std::fs::copy(&path, dest.join(entry.file_name()))?;

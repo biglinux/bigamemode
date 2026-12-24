@@ -483,3 +483,127 @@ fn a_search_that_fails_is_not_asked_again_in_the_pass_nor_for_a_while() {
     let _ = refresh_in(d2.path(), &games, Wants::default(), &stop, &net, NOW);
     assert_eq!(fake.searched.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn a_large_library_is_rated_whole_in_turns() {
+    let d = tempfile::tempdir().unwrap();
+    let fake = Fake::new();
+    let stop = AtomicBool::new(false);
+    let games: Vec<GameRef> = (1..=100).map(|id| steam(id, "Game")).collect();
+    let wants = Wants {
+        protondb: true,
+        now: true,
+        ..Wants::default()
+    };
+    for (pass, rated) in [(0, 60), (1, 100)] {
+        let (snap, _) = refresh_in(d.path(), &games, wants, &stop, &fake.net(), NOW + pass);
+        assert_eq!(snap.store.protondb.len(), rated);
+    }
+    // The next pass asks the ones rated in the first.
+    let (snap, _) = refresh_in(d.path(), &games, wants, &stop, &fake.net(), NOW + 2);
+    let oldest = snap.store.protondb.values().map(|c| c.at).min();
+    assert_eq!(oldest, Some(NOW + 1));
+}
+
+#[test]
+fn one_game_a_source_cannot_answer_for_is_no_outage() {
+    let d = tempfile::tempdir().unwrap();
+    let mut net = Fake::new().net();
+    net.rating = Box::new(|id| {
+        Ok(if id == 1 {
+            protondb::Fetched::Failed("HTTP 500".into())
+        } else {
+            protondb::Fetched::Rating(protondb::Rating::NoReports)
+        })
+    });
+    net.search = Box::new(|title| {
+        Ok(if title == "Broken" {
+            steam_search::Fetched::Failed("HTTP 400".into())
+        } else {
+            steam_search::Fetched::Found(None)
+        })
+    });
+    let mut games: Vec<GameRef> = (1..=9).map(|id| steam(id, "Game")).collect();
+    games.extend([other("Broken", false), other("Control", false)]);
+    let wants = Wants {
+        protondb: true,
+        ..Wants::default()
+    };
+    let stop = AtomicBool::new(false);
+    let (snap, _) = refresh_in(d.path(), &games, wants, &stop, &net, NOW);
+    assert_eq!(snap.store.protondb.len(), 8);
+    assert!(snap.store.steam_by_title.contains_key("control"));
+    assert_eq!(snap.store.trouble, BTreeMap::new());
+}
+
+#[test]
+fn an_outage_is_one_failure_and_ends_the_pass() {
+    let stop = AtomicBool::new(false);
+    let games: Vec<GameRef> = (1..=40).map(|id| steam(id, "Game")).collect();
+    let wants = Wants {
+        protondb: true,
+        ..Wants::default()
+    };
+    for down in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let mut net = Fake::new().net();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        net.rating = Box::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            if down {
+                Err(Failure::Offline)
+            } else {
+                Ok(protondb::Fetched::Failed("HTTP 500".into()))
+            }
+        });
+        let (snap, _) = refresh_in(d.path(), &games, wants, &stop, &net, NOW);
+        let trouble = &snap.store.trouble[&Source::Protondb];
+        assert_eq!(trouble.failures, 1);
+        assert!((300..360).contains(&(trouble.until - NOW)), "{trouble:?}");
+        // The workers may each have one more on its way.
+        assert!(asked.load(Ordering::SeqCst) < MAX_FAILURES_PER_PASS + WORKERS);
+    }
+}
+
+#[test]
+fn the_wait_a_source_asks_for_outlives_the_answers_beside_it() {
+    for wait_is_last in [false, true] {
+        let mut answers = [
+            Err(Refusal::later(Some(Duration::from_secs(7200)))),
+            Err(Failure::Timeout.into()),
+            Ok(()),
+        ];
+        if wait_is_last {
+            answers.reverse();
+        }
+        let mut heard = Heard::default();
+        for answer in answers {
+            let _ = heard.note(answer);
+        }
+        let mut store = Store::default();
+        heard.settle(&mut store, Source::Protondb, NOW);
+        assert_eq!(store.trouble[&Source::Protondb].until, NOW + 7200);
+    }
+}
+
+#[test]
+fn another_launchers_copy_of_a_native_game_is_rated() {
+    let d = tempfile::tempdir().unwrap();
+    let mut net = Fake::new().net();
+    net.search = Box::new(|_| {
+        Ok(steam_search::Fetched::Found(Some(steam_search::Found {
+            id: 105_600,
+            name: "Terraria".into(),
+        })))
+    });
+    let stop = AtomicBool::new(false);
+    let on_steam = [steam(105_600, "Terraria")];
+    let (snap, _) = refresh_in(d.path(), &on_steam, all(), &stop, &net, NOW);
+    assert!(snap.store.native.contains(&105_600));
+    // Uninstalled there, and installed by another launcher.
+    let elsewhere = [other("Terraria", false)];
+    let (snap, _) = refresh_in(d.path(), &elsewhere, all(), &stop, &net, NOW + 60);
+    let linux = snap.info(&elsewhere[0], NOW + 60).linux;
+    assert!(matches!(linux, Linux::Rating { .. }), "{linux:?}");
+}

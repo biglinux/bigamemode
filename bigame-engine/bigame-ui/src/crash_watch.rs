@@ -446,6 +446,11 @@ fn outcome(crash: &Crash, left: &game_crash::LeftOut) -> (bool, String) {
             "It is kept in the game's settings and written once that is possible.",
         ));
     }
+    lines.extend(
+        left.left_closed
+            .iter()
+            .map(|launcher| i18n("%s could not be opened again").replace("%s", launcher.name())),
+    );
     lines.push(i18n(
         "To put them back: Games → the game → its launch settings.",
     ));

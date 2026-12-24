@@ -1982,17 +1982,11 @@ fn wire_choice(page: &Rc<Page>) {
                     let (page2, row) = (Rc::clone(&page), r.clone());
                     notice::ask_conflict(r, &conflict, move |use_optiscaler| {
                         if use_optiscaler {
-                            let process = page2.target.process.clone();
-                            match bigame_core::fg::save_for_game(
-                                &process, 1, 100, false, false, 1, true,
-                            ) {
-                                Ok(()) => page2.say(&i18n("lsfg-vk was turned off for this game")),
-                                Err(e) => page2.say(&labelled(
-                                    &i18n("Could not turn lsfg-vk off"),
-                                    &error_text(&e),
-                                )),
-                            }
-                            choose_frame_generation(&page2, true);
+                            let page = Rc::clone(&page2);
+                            glib::spawn_future_local(async move {
+                                turn_lsfg_off(&page).await;
+                                choose_frame_generation(&page, true);
+                            });
                         } else {
                             page2.quiet.set(true);
                             row.set_selected(0);
@@ -2056,15 +2050,10 @@ fn wire_choice(page: &Rc<Page>) {
                 #[weak]
                 page,
                 move |_| {
-                    let process = page.target.process.clone();
-                    match bigame_core::fg::save_for_game(&process, 1, 100, false, false, 1, true) {
-                        Ok(()) => page.say(&i18n("lsfg-vk was turned off for this game")),
-                        Err(e) => page.say(&labelled(
-                            &i18n("Could not turn lsfg-vk off"),
-                            &error_text(&e),
-                        )),
-                    }
-                    refresh(&page);
+                    glib::spawn_future_local(async move {
+                        turn_lsfg_off(&page).await;
+                        refresh(&page);
+                    });
                 }
             ),
         );
@@ -2174,6 +2163,26 @@ fn wine_fsr_second(target: &Target) -> bool {
         && !bigame_core::game_settings::load(&target.process).is_ok_and(|s| s.steam_wine_fsr_off)
         && (bigame_core::video_config::load().upscaling.wine_fsr_enabled
             || bigame_core::steam_gamescope::wine_fsr_in_options(&target.process))
+}
+
+/// Turn lsfg-vk off for the page's game, off the main thread, and say so.
+async fn turn_lsfg_off(page: &Rc<Page>) {
+    let process = page.target.process.clone();
+    let done = gio::spawn_blocking(move || {
+        bigame_core::fg::save_for_game(&process, 1, 100, false, false, 1, true)
+    })
+    .await;
+    match done {
+        Ok(Ok(())) => page.say(&i18n("lsfg-vk was turned off for this game")),
+        Ok(Err(e)) => page.say(&labelled(
+            &i18n("Could not turn lsfg-vk off"),
+            &error_text(&e),
+        )),
+        Err(_) => page.say(&labelled(
+            &i18n("Could not turn lsfg-vk off"),
+            &i18n("the worker thread stopped"),
+        )),
+    }
 }
 
 /// Switch `OptiScaler`'s frame generation on or off in the choice. It is

@@ -5,8 +5,9 @@
 //! never a path or a file list. Paths, the executable, the DLL slot and the
 //! files to place are detected again wherever the profile is used, so a
 //! profile exported from one machine means the same on another. Every field
-//! has a default, so a profile written before AI Graphics existed — or by a
-//! newer version with fields this one does not know — still loads.
+//! has a default, so a profile written before AI Graphics existed still loads,
+//! and so does one with fields this version does not know. A value it does not
+//! know is an error: read as another choice, it would be saved as that one.
 
 use serde::{Deserialize, Serialize};
 

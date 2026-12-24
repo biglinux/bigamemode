@@ -330,6 +330,15 @@ fn write_durable(path: &Path, content: &[u8], mode: u32) -> Result<()> {
     Ok(())
 }
 
+/// Rename the damaged `record` to `<name>.unusable.json` and return that path:
+/// kept in its place, it would refuse Turbo for good.
+#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
+fn set_aside(record: &Path) -> std::io::Result<PathBuf> {
+    let kept = record.with_extension("unusable.json");
+    std::fs::rename(record, &kept)?;
+    Ok(kept)
+}
+
 /// Write a temporary file beside `path`, `finish` it and rename it over `path`.
 /// It is new and unique (`O_EXCL`, never through a symlink), so nothing that
 /// already exists under its name is written into.

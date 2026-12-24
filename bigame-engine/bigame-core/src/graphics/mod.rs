@@ -198,23 +198,26 @@ impl Target {
     }
 }
 
-/// The key of `target`'s record under `state`: [`Target::key`], or, for a
-/// game with no Steam id, the key it was recorded under before it was moved.
-/// That key holds the process name, which can be that of an Unreal bootstrap
-/// or of the game it starts, and a hash of the old folder. The record is the
-/// game's when its folder is this one, the one that names either process first,
-/// or when that folder is gone, it has the same title and process, and this
-/// folder holds a file that was placed; of two such records neither is taken.
+/// The key of `target`'s record under `state`: [`Target::key`], or the one it
+/// was recorded under with no Steam id, or with one it is not known by here,
+/// or before it was moved. A key with no Steam id holds the process name, which
+/// can be that of an Unreal bootstrap or of the game it starts, and a hash of
+/// the old folder. The record is the game's when its folder is this one, the
+/// one that names either process first, or, with no Steam id, when that folder
+/// is gone, it has the same title and process, and this folder holds a file
+/// that was placed; of two such records neither is taken.
 #[must_use]
 pub fn record_key(state: &Path, target: &Target) -> String {
     let key = target.key();
-    if key.starts_with("steam-") || manifest::Manifest::path(state, &key).exists() {
+    if manifest::Manifest::path(state, &key).exists() {
         return key;
     }
+    let steam = key.starts_with("steam-");
     let (mut here, mut moved) = (Vec::new(), Vec::new());
     for d in std::fs::read_dir(state).into_iter().flatten().flatten() {
         let other = d.file_name().to_string_lossy().into_owned();
-        if other.starts_with("steam-") {
+        let other_steam = other.starts_with("steam-");
+        if steam && other_steam {
             continue;
         }
         let Ok(Some(m)) = manifest::Manifest::load(state, &other) else {
@@ -234,12 +237,10 @@ pub fn record_key(state: &Path, target: &Target) -> String {
             continue;
         }
         let same_title = m.title.as_ref().is_none_or(|t| *t == target.name);
-        if same_title
-            && followed(&m, root).is_some_and(|m| {
-                transaction::verify(&m)
-                    .iter()
-                    .any(|(_, s)| *s == transaction::FileState::Intact)
-            })
+        if !steam
+            && !other_steam
+            && same_title
+            && followed(&m, root).is_some_and(|m| has_placed_file(&m))
             && same_game()
         {
             moved.push(other);
@@ -296,15 +297,26 @@ fn record_in(state: &Path, key: &str, root: &Path) -> Record {
 /// the record names is there (a copy of the game, or a record that is not
 /// this game's), it is not taken: only the game's folder as its launcher
 /// records it is trusted, and which copy holds Big Game Mode's files is not
-/// guessed.
+/// guessed. Nor is it while the whole library is gone, unless a file that was
+/// placed is in the game's folder: the library's drive may not be mounted, and
+/// the files still be in the game there.
 fn followed(m: &manifest::Manifest, root: &Path) -> Option<manifest::Manifest> {
     if m.install_root.exists() || !root.is_dir() {
         return None;
     }
-    Some(manifest::Manifest {
+    let moved = manifest::Manifest {
         install_root: root.to_path_buf(),
         ..m.clone()
-    })
+    };
+    let library_there = m.install_root.parent().is_some_and(Path::is_dir);
+    (library_there || has_placed_file(&moved)).then_some(moved)
+}
+
+/// Whether a file `m` records is in its folder just as it was placed.
+fn has_placed_file(m: &manifest::Manifest) -> bool {
+    transaction::verify(m)
+        .iter()
+        .any(|(_, s)| *s == transaction::FileState::Intact)
 }
 
 /// The status a record that cannot be used reads as.
@@ -1045,11 +1057,12 @@ fn apply_release(
             &[exe_dir.join("OptiScaler.log")],
         )
     });
-    if applied.is_err()
-        && let Err(cleanup) = remove_dir_if_there(&staging)
-    {
-        tracing::warn!(target: "graphics", error = %format!("{cleanup:#}"),
-            "an unused staging folder was left");
+    if applied.is_err() {
+        if let Err(cleanup) = remove_dir_if_there(&staging) {
+            tracing::warn!(target: "graphics", error = %format!("{cleanup:#}"),
+                "an unused staging folder was left");
+        }
+        transaction::remove_empty_folder(state, &key);
     }
     applied
 }
@@ -2520,6 +2533,66 @@ mod tests {
         for key in [game.key(), moved.key()] {
             assert!(manifest::Manifest::load(&s.state, &key).unwrap().is_none());
         }
+    }
+
+    #[test]
+    fn one_folder_with_and_without_a_steam_id_has_one_record() {
+        for recorded_with_id in [true, false] {
+            let s = installed_game();
+            let with_id = Target {
+                app_id: Some("77".into()),
+                ..steam_game(s.state.parent().unwrap(), "library/Other")
+            };
+            let without = Target {
+                app_id: None,
+                ..with_id.clone()
+            };
+            let (first, second) = if recorded_with_id {
+                (&with_id, &without)
+            } else {
+                (&without, &with_id)
+            };
+            std::fs::write(first.install_root.join("dxgi.dll"), b"the game's own").unwrap();
+            assert_eq!(record_key(&s.state, second), second.key());
+            s.install(first).unwrap();
+            assert_eq!(record_key(&s.state, second), first.key());
+            assert!(s.install(second).is_err());
+            restore_in(&s.state, &closed, second, Changed::Leave).unwrap();
+            assert_eq!(
+                std::fs::read(first.install_root.join("dxgi.dll")).unwrap(),
+                b"the game's own"
+            );
+            // The Steam game beside it is another one.
+            assert_eq!(record_key(&s.state, &s.game), s.game.key());
+        }
+    }
+
+    #[test]
+    fn a_library_not_mounted_keeps_its_record() {
+        let s = installed_game();
+        let base = s.state.parent().unwrap();
+        let game = Target {
+            app_id: Some("77".into()),
+            ..steam_game(base, "drive/common/Game")
+        };
+        s.install(&game).unwrap();
+        let copy = Target {
+            install_root: steam_game(base, "library/Copy").install_root,
+            ..game.clone()
+        };
+        std::fs::rename(base.join("drive"), base.join("unmounted")).unwrap();
+        assert!(restore_in(&s.state, &closed, &copy, Changed::Leave).is_err());
+        std::fs::rename(base.join("unmounted"), base.join("drive")).unwrap();
+        restore_in(&s.state, &closed, &game, Changed::Leave).unwrap();
+        assert!(!game.install_root.join("dxgi.dll").exists());
+
+        // Moved there with its files, and the old library gone since.
+        s.install(&game).unwrap();
+        std::fs::remove_dir_all(&copy.install_root).unwrap();
+        std::fs::rename(&game.install_root, &copy.install_root).unwrap();
+        std::fs::remove_dir_all(base.join("drive")).unwrap();
+        restore_in(&s.state, &closed, &copy, Changed::Leave).unwrap();
+        assert!(!copy.install_root.join("dxgi.dll").exists());
     }
 
     /// Map `file` into this process, as Wine maps a program, for as long as

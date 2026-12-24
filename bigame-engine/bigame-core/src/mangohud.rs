@@ -509,6 +509,12 @@ fn lutris_apply(
             None => current.clone(),
         }
     } else {
+        anyhow::ensure!(
+            lutris_editable(&current),
+            UserError::plain(N_(
+                "This game's system options in Lutris were written by hand in a form Big Game Mode does not change. Nothing was written: switch MangoHud on in Lutris."
+            ))
+        );
         if !before.contains_key(&key) {
             // Recorded before the file changes: a failure between the two
             // must not lose what the user had.
@@ -525,6 +531,32 @@ fn lutris_apply(
         write_record(record, &before)?;
     }
     Ok(())
+}
+
+/// Whether the `system:` section of a Lutris game YAML, if any, is laid out as
+/// Lutris writes it: anything else would lose options or stop parsing with a
+/// line put in.
+fn lutris_editable(current: &str) -> bool {
+    let mut lines = current.lines();
+    while let Some(line) = lines.next() {
+        if line.starts_with("\"system\"") || line.starts_with("'system'") {
+            return false;
+        }
+        let Some(rest) = line.strip_prefix("system:") else {
+            continue;
+        };
+        let first = lines
+            .clone()
+            .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+            .unwrap_or_default();
+        let indent = first.len() - first.trim_start().len();
+        return match rest.trim() {
+            "" => indent == 0 || indent == 2,
+            "{}" => true,
+            _ => false,
+        };
+    }
+    true
 }
 
 /// Where the `mangohud` option of the `system:` section is in `lines`.
@@ -1382,6 +1414,32 @@ mod tests {
         assert!(written.is_empty());
         let (off, _) = transform(&same, "cb3bf", &written, &Wanted::default(), &defaults).unwrap();
         assert_eq!(value(&off), value(&mine));
+    }
+
+    #[test]
+    fn a_system_section_written_by_hand_is_refused() {
+        for taken in [
+            "name: Game\n",
+            "system: {}\nwine: {}\n",
+            "system:\nwine: {}\n",
+            "system:\n  # mine\n  env:\n    LANG: C\n",
+        ] {
+            assert!(lutris_editable(taken), "{taken}");
+        }
+        for by_hand in [
+            "system: {env: {LANG: C}, gamemode: true}\n",
+            "system:\n    gamemode: true\n",
+            "\"system\":\n  gamemode: true\n",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (file, record) = (dir.path().join("game.yml"), dir.path().join("record.toml"));
+            std::fs::write(&file, by_hand).unwrap();
+            let refused = lutris_apply(&file, &record, Mode::Off, Mode::On, &|_, _| {
+                panic!("written: {by_hand}")
+            });
+            assert!(refused.is_err(), "{by_hand}");
+            assert!(!record.exists());
+        }
     }
 
     #[test]

@@ -105,12 +105,15 @@ fn runtime_suspended(device: &Path) -> bool {
         .is_ok_and(|v| v.trim() == "suspended")
 }
 
-/// `0000:01:00.0` from `/sys/class/drm/cardN/device`.
+/// `0000:01:00.0` from `/sys/class/drm/cardN/device`; behind Intel's VMD the
+/// domain has five digits (`10000:01:00.0`).
 fn pci_bus_id(device: &Path) -> Option<String> {
     let real = std::fs::canonicalize(device).ok()?;
     let name = real.file_name()?.to_str()?.to_owned();
     // domain:bus:device.function
-    (name.len() == 12 && name.as_bytes()[4] == b':' && name.as_bytes()[7] == b':').then_some(name)
+    let mut lengths = name.split(':').map(str::len);
+    let is_address = lengths.next().is_some_and(|domain| domain >= 4) && lengths.eq([2, 4]);
+    is_address.then_some(name)
 }
 
 fn read_u64(path: &Path) -> Option<u64> {
@@ -576,6 +579,21 @@ mod tests {
         let s = sample(&gpu(d.path(), "card0", "amdgpu", GpuVendor::Amd, Some(hw)));
         assert!(s.asleep);
         assert_eq!(s.temp_c, None);
+    }
+
+    #[test]
+    fn a_pci_address_is_read_whatever_its_domain() {
+        let d = tempfile::tempdir().unwrap();
+        for (name, is_address) in [
+            ("0000:01:00.0", true),
+            ("10000:01:00.0", true),
+            ("card0", false),
+            ("1-2:1.0", false),
+        ] {
+            let device = d.path().join(name);
+            std::fs::create_dir(&device).unwrap();
+            assert_eq!(pci_bus_id(&device).is_some(), is_address, "{name}");
+        }
     }
 
     #[test]

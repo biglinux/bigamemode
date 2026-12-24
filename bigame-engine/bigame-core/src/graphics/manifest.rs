@@ -145,6 +145,12 @@ fn default_managed() -> bool {
     true
 }
 
+/// The format of a manifest, whatever else is in it.
+#[derive(Deserialize)]
+struct Format {
+    schema: u32,
+}
+
 /// SHA-256 of a file, as lowercase hex.
 ///
 /// # Errors
@@ -246,14 +252,17 @@ impl Manifest {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
         };
-        let m: Self =
+        // A newer format may not have this one's fields.
+        let Format { schema } =
             serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
-        if m.schema > SCHEMA {
+        if schema > SCHEMA {
             bail!(UserError::with(
                 N_("%s was written by a newer Big Game Mode (format %s)"),
-                [path.display().to_string(), m.schema.to_string()]
+                [path.display().to_string(), schema.to_string()]
             ));
         }
+        let m: Self =
+            serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
         // The key names the directories removal deletes; a manifest must not
         // be able to point it elsewhere.
         if m.game_key != game_key {
@@ -479,14 +488,14 @@ mod tests {
             settings: Vec::new(),
         };
         m.save(dir.path()).unwrap();
-        assert_eq!(
-            Manifest::load(dir.path(), "steam-750920").unwrap(),
-            Some(m.clone())
-        );
-        let mut newer = m;
-        newer.schema = SCHEMA + 1;
-        newer.save(dir.path()).unwrap();
-        assert!(Manifest::load(dir.path(), "steam-750920").is_err());
+        assert_eq!(Manifest::load(dir.path(), "steam-750920").unwrap(), Some(m));
+        std::fs::write(
+            Manifest::path(dir.path(), "steam-750920"),
+            r#"{"schema":2,"placed":[]}"#,
+        )
+        .unwrap();
+        let refused = Manifest::load(dir.path(), "steam-750920").unwrap_err();
+        assert!(refused.to_string().contains("newer"), "{refused:#}");
         assert_eq!(Manifest::load(dir.path(), "steam-1").unwrap(), None);
     }
 

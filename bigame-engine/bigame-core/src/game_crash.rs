@@ -13,8 +13,9 @@
 //! - systemd-coredump's record of the game's process killed by a signal.
 //!
 //! A crash is said with what was in the game while it ran ([`Extra`]),
-//! read from the game itself ([`Session`]) and never from settings alone:
-//! a Vulkan layer counts only when it was mapped in the game. Seen on the
+//! read from the game itself ([`Session`]) and never from settings alone: a
+//! Vulkan layer counts only when it was mapped in the game or, for one that
+//! ended before its map was read, when its environment asked for it. Seen on the
 //! reference desktop (2026-10-18): Cyberpunk 2077 stopped after 25 minutes on
 //! an access violation in its own scripts, with the Pretty preset's vkBasalt
 //! and FSR 4 in it. Nothing says those caused it, and nothing says they did
@@ -300,7 +301,7 @@ pub fn examine(
         until,
     ) {
         (found.evidence, found.reason, Some(found.dir))
-    } else if let Some(reporter) = reporter_running(since) {
+    } else if let Some(reporter) = reporter_running(since, session.prefix.as_deref()) {
         (
             Text::with(
                 N_("%s, the game's crash reporter, opened as it closed"),
@@ -586,9 +587,10 @@ const REPORTERS: &[&str] = &[
     "bssndrpt.exe",
 ];
 
-/// A crash reporter started since `since` and still running, by the name
-/// it was started as (Wine's `comm` is cut at 15 characters).
-fn reporter_running(since: SystemTime) -> Option<String> {
+/// A crash reporter started since `since` in `prefix`, the game's when it is
+/// known, and still running, by the name it was started as (Wine's `comm` is
+/// cut at 15 characters).
+fn reporter_running(since: SystemTime, prefix: Option<&Path>) -> Option<String> {
     let age_limit = SystemTime::now().duration_since(since).ok()?.as_secs();
     std::fs::read_dir("/proc")
         .ok()?
@@ -600,6 +602,10 @@ fn reporter_running(since: SystemTime) -> Option<String> {
             let argv0 = String::from_utf8_lossy(argv0);
             let name = argv0.rsplit(['/', '\\']).next()?.to_owned();
             if !REPORTERS.contains(&name.to_ascii_lowercase().as_str()) {
+                return None;
+            }
+            let process = PathBuf::from(format!("/proc/{pid}"));
+            if prefix.is_some_and(|p| !crate::graphics::ingame::runs_in_prefix(&process, p)) {
                 return None;
             }
             let age = crate::running::running_for(pid)?;
@@ -658,7 +664,7 @@ fn killed(how: crate::processes::Ended) -> bool {
 }
 
 /// Whether the kernel's out-of-memory killer stopped process `pid` since
-/// `since`, by its "Out of memory: Killed process <pid> (…)" in the kernel's
+/// `since`, by its `Out of memory: Killed process PID (…)` in the kernel's
 /// log, "Memory cgroup out of memory: …" for a game under a memory limit
 /// (the journal keeps that log, readable by the user's own groups on most
 /// systems; unreadable, it is not).
@@ -778,6 +784,8 @@ pub struct LeftOut {
     pub steam: Option<Result<crate::steam_gamescope::Applied>>,
     /// The game's settings in Heroic, when Heroic starts it.
     pub heroic: Option<Result<crate::heroic_launch::Applied>>,
+    /// The launchers closed for the write that could not be opened again.
+    pub left_closed: Vec<crate::launchers::Launcher>,
 }
 
 /// Keep `extras` out of the game `process` from its next start: off in its
@@ -809,21 +817,33 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
             off,
             steam: None,
             heroic: None,
+            left_closed: Vec::new(),
         });
     }
     tracing::info!(game = %process, ?off, "extras left out of the game's next start");
+    let mut left_closed = Vec::new();
+    let mut opened = |launcher: crate::launchers::Launcher, again: Result<()>| {
+        if let Err(e) = again {
+            tracing::warn!(launcher = launcher.name(), error = %format!("{e:#}"), "not opened again");
+            left_closed.push(launcher);
+        }
+    };
     let steam = match crate::steam_gamescope::apply(
         process,
         crate::optimization::steam_wanted(process, None),
     ) {
         Ok(crate::steam_gamescope::Applied::SteamRunning) => {
-            crate::launchers::while_closed(crate::launchers::Launcher::Steam, || {
+            let steam = crate::launchers::Launcher::Steam;
+            crate::launchers::while_closed(steam, || {
                 crate::steam_gamescope::apply(
                     process,
                     crate::optimization::steam_wanted(process, None),
                 )
             })
-            .and_then(|r| r)
+            .and_then(|(done, again)| {
+                opened(steam, again);
+                done
+            })
         }
         other => other,
     };
@@ -845,7 +865,10 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
             game_running: false,
         }) => {
             crate::launchers::while_closed(launcher, || crate::optimization::apply_heroic(process))
-                .and_then(|r| r)
+                .and_then(|(done, again)| {
+                    opened(launcher, again);
+                    done
+                })
         }
         other => other,
     };
@@ -857,7 +880,12 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
     }
     let heroic =
         (!matches!(heroic, Ok(crate::heroic_launch::Applied::NotHeroic))).then_some(heroic);
-    Ok(LeftOut { off, steam, heroic })
+    Ok(LeftOut {
+        off,
+        steam,
+        heroic,
+        left_closed,
+    })
 }
 
 #[cfg(test)]
@@ -979,6 +1007,25 @@ mod tests {
             examine(&session(Some(d.path()), started), SystemTime::now(), None),
             None
         );
+    }
+
+    #[test]
+    fn a_crash_reporter_of_another_prefix_is_another_games() {
+        use std::os::unix::process::CommandExt;
+        let (ours, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut reporter = std::process::Command::new("sh")
+            .arg0("winedbg.exe")
+            .args(["-c", "read _"])
+            .env("WINEPREFIX", ours.path())
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let since = SystemTime::now() - Duration::from_secs(60);
+        let found = |prefix: &tempfile::TempDir| reporter_running(since, Some(prefix.path()));
+        let both = (found(&ours), found(&other));
+        // Its input closes, and it ends.
+        reporter.wait().unwrap();
+        assert_eq!(both, (Some("winedbg.exe".into()), None));
     }
 
     #[test]
