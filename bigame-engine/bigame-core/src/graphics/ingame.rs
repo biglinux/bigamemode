@@ -316,20 +316,67 @@ fn wait_until_free(prefix: &Path, in_use: &dyn Fn(&Path) -> bool, settle: Durati
 /// launcher, or the Wine server that writes the registry back on exit.
 #[must_use]
 pub fn prefix_in_use(prefix: &Path) -> bool {
+    prefix_in_use_by(Path::new("/proc"), prefix)
+}
+
+/// [`prefix_in_use`] by the processes listed under `proc`. A process in a
+/// sandbox has its own names for folders (the Flatpak Steam gives a game
+/// `~/.local/share/Steam` for what is under `~/.var/app` here), so the folder
+/// its `WINEPREFIX` names there is compared, not the name.
+fn prefix_in_use_by(proc: &Path, prefix: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
-    let want = normalize(prefix);
-    let Ok(procs) = std::fs::read_dir("/proc") else {
+    use std::os::unix::fs::MetadataExt;
+    let want = std::fs::metadata(prefix).ok().map(|m| (m.dev(), m.ino()));
+    let want_path = normalize(prefix);
+    let Ok(procs) = std::fs::read_dir(proc) else {
         return false;
     };
     procs.flatten().any(|p| {
         // Another user's environment is unreadable, and not our prefix.
         std::fs::read(p.path().join("environ")).is_ok_and(|env| {
-            env.split(|b| *b == 0).any(|var| {
-                var.strip_prefix(b"WINEPREFIX=")
-                    .is_some_and(|v| normalize(Path::new(std::ffi::OsStr::from_bytes(v))) == want)
-            })
+            env.split(|b| *b == 0)
+                .filter_map(|var| var.strip_prefix(b"WINEPREFIX="))
+                .map(|v| Path::new(std::ffi::OsStr::from_bytes(v)))
+                .any(|v| match folder_seen_from(&p.path().join("root"), v) {
+                    Some(folder) => Some(folder) == want,
+                    None => normalize(v) == want_path,
+                })
         })
     })
+}
+
+/// The device and inode of `path` as a process whose root is `root` sees it,
+/// absolute links on the way included; `None` when it cannot be looked up.
+fn folder_seen_from(root: &Path, path: &Path) -> Option<(u64, u64)> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let root = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
+        .open(root)
+        .ok()?;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `open_how` is three integers, for which zero is valid.
+    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+    how.flags = u64::try_from(libc::O_PATH | libc::O_CLOEXEC).ok()?;
+    how.resolve = libc::RESOLVE_IN_ROOT;
+    // SAFETY: `root`, `path` and `how` outlive the call, and the size is that
+    // of the struct passed.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            root.as_raw_fd(),
+            path.as_ptr(),
+            &raw const how,
+            size_of::<libc::open_how>(),
+        )
+    };
+    let fd = i32::try_from(fd).ok().filter(|fd| *fd >= 0)?;
+    // SAFETY: the kernel just returned this descriptor, and nothing else has it.
+    let folder = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let m = folder.metadata().ok()?;
+    Some((m.dev(), m.ino()))
 }
 
 fn normalize(p: &Path) -> PathBuf {
@@ -622,5 +669,52 @@ mod tests {
     fn a_prefix_nothing_runs_in_is_free() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!prefix_in_use(dir.path()));
+    }
+
+    #[test]
+    fn a_prefix_a_process_runs_in_is_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("link");
+        let (pfx, other) = (dir.path().join("pfx"), dir.path().join("other"));
+        std::fs::create_dir(&pfx).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        std::os::unix::fs::symlink(&pfx, &link).unwrap();
+        let mut game = std::process::Command::new("sleep")
+            .arg("60")
+            .env("WINEPREFIX", &link)
+            .spawn()
+            .unwrap();
+        let seen = (prefix_in_use(&pfx), prefix_in_use(&other));
+        game.kill().unwrap();
+        game.wait().unwrap();
+        assert_eq!(seen, (true, false));
+    }
+
+    #[test]
+    fn a_prefix_a_sandbox_names_otherwise_is_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("proc/4321");
+        // The process's root, where the data folder is an absolute link, as
+        // the sandbox sees it, to what is elsewhere on this side.
+        let steam = game.join("root/home/u/.var/app/steam");
+        let compat = "steamapps/compatdata";
+        for id in ["1", "2"] {
+            std::fs::create_dir_all(steam.join(compat).join(id).join("pfx")).unwrap();
+        }
+        std::fs::create_dir_all(game.join("root/home/u/.local/share")).unwrap();
+        std::os::unix::fs::symlink(
+            "/home/u/.var/app/steam",
+            game.join("root/home/u/.local/share/Steam"),
+        )
+        .unwrap();
+        std::fs::write(
+            game.join("environ"),
+            format!("HOME=/home/u\0WINEPREFIX=/home/u/.local/share/Steam/{compat}/1/pfx/\0"),
+        )
+        .unwrap();
+        let proc = dir.path().join("proc");
+        let prefix = |id: &str| steam.join(compat).join(id).join("pfx");
+        assert!(prefix_in_use_by(&proc, &prefix("1")));
+        assert!(!prefix_in_use_by(&proc, &prefix("2")));
     }
 }
