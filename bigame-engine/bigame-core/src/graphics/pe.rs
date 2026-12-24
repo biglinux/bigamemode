@@ -380,12 +380,9 @@ fn version_leaf(tree: &[u8]) -> Option<(u32, u32)> {
 /// which is where most DLLs say what they are.
 #[must_use]
 pub fn contains_marker(bytes: &[u8], marker: &str) -> bool {
-    let ascii = marker.as_bytes();
-    if !ascii.is_empty() && bytes.windows(ascii.len()).any(|w| w == ascii) {
-        return true;
-    }
     let wide: Vec<u8> = marker.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    !wide.is_empty() && bytes.windows(wide.len()).any(|w| w == wide.as_slice())
+    memchr::memmem::find(bytes, marker.as_bytes()).is_some()
+        || memchr::memmem::find(bytes, &wide).is_some()
 }
 
 /// The file version recorded in a Windows binary's version resource.

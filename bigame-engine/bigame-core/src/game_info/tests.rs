@@ -216,6 +216,10 @@ fn a_pass_learns_each_answer_and_the_next_asks_only_what_aged() {
     // Twenty minutes: the counts and the chart, nothing else.
     let _ = refresh_in(d.path(), &library(), all(), &stop, &fake.net(), NOW + 1200);
     assert_eq!(fake.calls(), before + 1 + 3);
+    // The clock was ahead, and is set right: what it dated is asked again.
+    let before = fake.calls();
+    let _ = refresh_in(d.path(), &library(), all(), &stop, &fake.net(), NOW - 60);
+    assert_eq!(fake.calls(), before + 1 + 1 + 2 + 3);
     // "Update": everything again, whatever its age.
     let before = fake.calls();
     let now = Wants { now: true, ..all() };
@@ -261,6 +265,8 @@ fn a_source_that_asks_to_wait_is_left_alone_as_long_as_it_asks() {
     assert_eq!(t.until, NOW + 600);
     assert!(snap.store.resting(Source::Protondb, NOW + 599));
     assert!(!snap.store.resting(Source::Protondb, NOW + 600));
+    let set_back = NOW - 60;
+    assert!(!snap.store.resting(Source::Protondb, set_back));
 }
 
 #[test]
@@ -286,6 +292,18 @@ fn a_change_of_anti_cheat_status_is_said_once_between_two_lists() {
             after: anticheat::Status::Running,
         }]
     );
+    // A second title on one id is not a second list.
+    let mut twice = library();
+    twice.push(steam(2_807_960, "Post Scriptum"));
+    *fake.list.lock().unwrap() = list("Running").replace(
+        "}]",
+        r#"},{"slug":"post-scriptum","name":"Post Scriptum","status":"Denied","anticheats":[],"notes":[],"updates":[],"storeIds":{"steam":"2807960"},"dateChanged":"2024-01-19T04:40:56Z"}]"#,
+    );
+    let now = Wants { now: true, ..wants };
+    for _ in 0..2 {
+        let (_, done) = refresh_in(d.path(), &twice, now, &stop, &fake.net(), at);
+        assert_eq!(done.changes, []);
+    }
     // Offline later: no list, no change, nothing said again.
     fake.offline.store(true, Ordering::SeqCst);
     let (_, done) = refresh_in(

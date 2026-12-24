@@ -158,8 +158,8 @@ pub async fn remember(connection: &zbus::Connection, crashed: bool) -> anyhow::R
     if record.scheduler.is_none() {
         record.scheduler = Some(scheduler_in_force(connection).await);
     }
-    if let Some(before) = &mut record.scheduler {
-        before.falconds.extend(general_scheduler());
+    if let (Some(before), Some(general)) = (&mut record.scheduler, general_scheduler()) {
+        note_general(before, general);
     }
     save(&record)?;
     // It is there for a machine that loses power under a game, so it and its
@@ -193,11 +193,21 @@ pub async fn adopt(connection: &zbus::Connection, holds_no_game: bool) -> anyhow
     let (Some(before), Some(general)) = (&mut record.scheduler, general_scheduler()) else {
         return Ok(());
     };
-    if before.falconds.contains(&general) {
-        return Ok(());
+    if note_general(before, general) {
+        save(&record)?;
     }
-    before.falconds.push(general);
-    save(&record)
+    Ok(())
+}
+
+/// Add the scheduler falcond's configuration names to those it named before,
+/// once each: [`before_restart`] reads a second name as a change. Returns
+/// whether it was added.
+fn note_general(before: &mut SchedulerBefore, general: String) -> bool {
+    let is_new = !before.falconds.contains(&general);
+    if is_new {
+        before.falconds.push(general);
+    }
+    is_new
 }
 
 /// Keep that falcond crashed before systemd is made to forget it.
@@ -562,7 +572,9 @@ pub async fn before_restart(connection: &zbus::Connection, crashed: bool) {
                 before.in_doubt = false;
                 before.falconds = general;
             } else {
-                before.falconds.extend(general);
+                for name in general {
+                    note_general(before, name);
+                }
             }
         }
     }
@@ -697,6 +709,15 @@ async fn answered<T>(call: impl Future<Output = zbus::Result<T>>) -> zbus::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scheduler_named_again_is_no_change() {
+        let mut before = SchedulerBefore::default();
+        assert!(note_general(&mut before, "lavd".into()));
+        assert!(!note_general(&mut before, "lavd".into()));
+        assert!(note_general(&mut before, "bpfland".into()));
+        assert_eq!(before.falconds, ["lavd", "bpfland"]);
+    }
 
     #[test]
     fn only_falconds_own_scheduler_is_undone() {

@@ -24,7 +24,64 @@ use anyhow::{Context, Result};
 pub fn save(path: &Path, content: impl AsRef<[u8]>) -> Result<()> {
     let dir = path.parent().context("path has no parent folder")?;
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-    replace(path, content.as_ref(), false)
+    replace(path, content.as_ref(), false, path)
+}
+
+/// Keep a copy of `file`, with its permissions, at `copy`, unless one is
+/// there already.
+///
+/// # Errors
+/// Returns an error when `file` cannot be read or the copy cannot be written;
+/// no part of one is then left at `copy`.
+pub(crate) fn back_up(file: &Path, copy: &Path) -> Result<()> {
+    if copy.exists() {
+        return Ok(());
+    }
+    let content = std::fs::read(file).with_context(|| format!("read {}", file.display()))?;
+    replace(copy, &content, false, file)
+}
+
+/// What `parse` reads in `path`, one of Big Game Mode's own files; `None`
+/// when there is none. One that does not parse is set aside ([`set_aside`]):
+/// the caller goes on with defaults, and its next save would write over it.
+pub fn read<T, E: std::fmt::Display>(
+    path: &Path,
+    parse: impl FnOnce(&str) -> Result<T, E>,
+) -> Option<T> {
+    let error = match std::fs::read_to_string(path) {
+        Ok(text) => match parse(&text) {
+            Ok(value) => return Some(value),
+            Err(e) => e.to_string(),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => e.to_string(),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(path = %path.display(), error = %e, "a file of Big Game Mode's own cannot be read; its defaults are used");
+            }
+            return None;
+        }
+    };
+    set_aside(path, &error);
+    None
+}
+
+/// Move `path`, which does not parse for `error`, to `<name>.unusable` beside
+/// it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "damaged files are set aside here"
+)]
+pub(crate) fn set_aside(path: &Path, error: &str) {
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(".unusable");
+    match std::fs::rename(path, &aside) {
+        Ok(()) => {
+            tracing::warn!(path = %path.display(), kept = %Path::new(&aside).display(), error, "a file that does not parse was set aside; its defaults are used");
+        }
+        Err(e) => {
+            tracing::warn!(path = %path.display(), error, kept = %e, "a file that does not parse could not be set aside");
+        }
+    }
 }
 
 /// Replace `path`, a file of another program or the only copy of something,
@@ -34,11 +91,11 @@ pub fn save(path: &Path, content: impl AsRef<[u8]>) -> Result<()> {
 /// # Errors
 /// Returns an error when the file cannot be written; it is then as it was.
 pub(crate) fn replace_synced(path: &Path, content: &[u8]) -> Result<()> {
-    replace(path, content, true)
+    replace(path, content, true, path)
 }
 
 #[expect(clippy::disallowed_methods, reason = "every file is renamed over here")]
-fn replace(path: &Path, content: &[u8], is_synced: bool) -> Result<()> {
+fn replace(path: &Path, content: &[u8], is_synced: bool, mode_of: &Path) -> Result<()> {
     static SEQUENCE: AtomicU32 = AtomicU32::new(0);
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = path.parent().context("path has no parent folder")?;
@@ -51,7 +108,7 @@ fn replace(path: &Path, content: &[u8], is_synced: bool) -> Result<()> {
         std::process::id(),
         SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
-    let mode = std::fs::metadata(&path)
+    let mode = std::fs::metadata(mode_of)
         .ok()
         .map(|m| m.permissions().mode() & 0o777);
     let written = std::fs::OpenOptions::new()
@@ -120,6 +177,23 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(names(dir.path()), ["dotfiles", "game.yml"]);
         assert_eq!(names(real.parent().unwrap()), ["game.yml"]);
+    }
+
+    #[test]
+    fn a_damaged_file_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("list.json");
+        let load = || read(&file, |text| serde_json::from_str::<Vec<u32>>(text));
+        assert_eq!(load(), None);
+        save(&file, "[1]").unwrap();
+        assert_eq!(load(), Some(vec![1]));
+        for damaged in [b"[1".as_slice(), b"\xff"] {
+            save(&file, damaged).unwrap();
+            assert_eq!(load(), None);
+            assert_eq!(names(dir.path()), ["list.json.unusable"]);
+            let kept = std::fs::read(dir.path().join("list.json.unusable")).unwrap();
+            assert_eq!(kept, damaged);
+        }
     }
 
     #[test]

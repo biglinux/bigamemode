@@ -798,7 +798,6 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
         frame_gen,
         nvidia: vendor == GpuVendor::Nvidia,
         dlss: dlss_runs,
-        watermark: false,
         game_xess,
     };
     let output_name = match want_output {
@@ -1796,7 +1795,7 @@ mod tests {
     }
 
     #[test]
-    fn the_game_lists_broken_versions_and_other_slots_are_honoured() {
+    fn the_game_lists_broken_versions_and_other_slots_are_honored() {
         let mut r = report(sottr(), gpu(GpuVendor::Amd, Some(4)));
         r.listed = listed("[[game]]\nsteam_app_id = \"1\"\nbad_optiscaler = [\"0.9.4\"]\n");
         let p = plan(&r, &recommended(), &Context::default());

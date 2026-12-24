@@ -200,9 +200,6 @@ pub struct Cached {
     pub url: String,
     /// Unix time of the download.
     pub downloaded_at: u64,
-    /// License of `OptiScaler` itself; bundled components carry their own
-    /// licenses in the release's `Licenses/` folder.
-    pub license: String,
     /// SHA-256 of every unpacked file, by its path in the release: checked
     /// each time the copy is used, so a file deleted or damaged since is
     /// unpacked again instead of being placed in a game, or missed for good.
@@ -356,7 +353,8 @@ pub fn check_listing(verbose: &str, names: &str) -> Result<Vec<PathBuf>> {
 }
 
 /// The total size `bsdtar -tvf` lists (its fifth column, as `ls -l`), or
-/// `None` when a line does not read as one.
+/// `None` when a line does not read as one or the sizes add up to more than
+/// a `u64` holds.
 fn listed_size(verbose: &str) -> Option<u64> {
     verbose
         .lines()
@@ -406,9 +404,8 @@ fn extract_up_to(
     check_listing(&verbose, &names)?;
     // The sizes it lists, checked before anything is written; what was
     // written is checked again after.
-    if let Some(listed) = listed(&verbose) {
-        ensure!(listed <= max, "archive lists {listed} bytes");
-    }
+    let listed = listed(&verbose).context("the archive does not list its sizes")?;
+    ensure!(listed <= max, "archive lists {listed} bytes");
     let tmp = dest.with_extension("unpacking");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
@@ -517,7 +514,6 @@ fn fetch_with(
         downloaded_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
-        license: "GPL-3.0".into(),
     };
     crate::whole_file::save(
         &record_path(cache, release),
@@ -683,7 +679,7 @@ pub fn get_ini(text: &str, section: &str, key: &str) -> Option<String> {
 }
 
 /// Set `key` in `[section]` of an ini text, keeping everything else —
-/// comments, order, the user's other settings — as it was.
+/// comments, order, line endings, the user's other settings — as it was.
 ///
 /// The key is replaced where it is (the first uncommented occurrence in that
 /// section), added at the end of the section if absent, and the section is
@@ -691,7 +687,9 @@ pub fn get_ini(text: &str, section: &str, key: &str) -> Option<String> {
 /// `OptiScaler`'s ini reader does.
 #[must_use]
 pub fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    // Each line keeps its carriage return, and a new one gets the file's.
+    let mut lines: Vec<String> = text.split_terminator('\n').map(str::to_owned).collect();
+    let cr = if text.contains("\r\n") { "\r" } else { "" };
     let header = |l: &str| {
         let t = l.trim();
         (t.starts_with('[') && t.ends_with(']')).then(|| t[1..t.len() - 1].trim().to_owned())
@@ -699,13 +697,13 @@ pub fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
     let start = lines
         .iter()
         .position(|l| header(l).is_some_and(|h| h.eq_ignore_ascii_case(section)));
-    let new_line = format!("{key}={value}");
+    let new_line = format!("{key}={value}{cr}");
     match start {
         None => {
             if lines.last().is_some_and(|l| !l.trim().is_empty()) {
-                lines.push(String::new());
+                lines.push(cr.to_owned());
             }
-            lines.push(format!("[{section}]"));
+            lines.push(format!("[{section}]{cr}"));
             lines.push(new_line);
         }
         Some(s) => {
@@ -800,10 +798,6 @@ pub enum FrameGen {
 }
 
 /// How `OptiScaler` is set up for one game.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts about the GPU and the game, each read on its own"
-)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Options {
     /// DLL slot it loads through (`dxgi.dll`).
@@ -825,9 +819,6 @@ pub struct Options {
     /// `OptiScaler` takes the path it takes on AMD and Intel.
     #[serde(default)]
     pub dlss: bool,
-    /// Show `OptiScaler`'s FSR 4 watermark, which says whether FSR 4 really
-    /// runs or fell back to FSR 3 — for validation.
-    pub watermark: bool,
     /// The game ships its own `libxess.dll` beside the executable. It is
     /// never replaced: `OptiScaler` runs `XeSS` with the game's copy.
     #[serde(default)]
@@ -876,9 +867,6 @@ pub fn ini_settings(o: &Options) -> Vec<(&'static str, &'static str, String)> {
     s.push(("Spoofing", "Dxgi", spoof.to_string()));
     if o.nvidia && !o.dlss {
         s.push(("DLSS", "Enabled", "false".to_owned()));
-    }
-    if o.watermark && o.output == Output::Fsr {
-        s.push(("FSR", "Fsr4EnableWatermark", "true".to_owned()));
     }
     // OptiFG is a DirectX 12 frame generator: its runtime is placed only for
     // a DX12 game, and it is switched on only there.
@@ -1045,10 +1033,6 @@ pub fn payload(
 pub struct LogFindings {
     /// `OptiScaler v… loaded`.
     pub version: Option<String>,
-    /// The slot it said it loaded as (`dxgi.dll`).
-    pub working_as: Option<String>,
-    /// `Running on Wine …`.
-    pub wine: bool,
     /// Upscaler backends it created (`fsr31`, `xess`, …), in order.
     pub upscalers: Vec<String>,
     /// The FSR 4 line: `RDNA4: true, RDNA3: false, Fsr4Update: true`.
@@ -1114,15 +1098,6 @@ pub fn read_log(text: &str) -> LogFindings {
         {
             f.version = rest.split_whitespace().next().map(str::to_owned);
         }
-        if line.contains("Running on Wine") {
-            f.wine = true;
-        }
-        if let Some(rest) = line.split("OptiScaler working as ").nth(1) {
-            f.working_as = rest
-                .split(|c: char| c == ',' || c.is_whitespace())
-                .next()
-                .map(str::to_owned);
-        }
         if let Some(rest) = line.split("Creating new ").nth(1)
             && let Some(name) = rest
                 .strip_suffix(" upscaler")
@@ -1130,8 +1105,10 @@ pub fn read_log(text: &str) -> LogFindings {
         {
             f.upscalers.push(name.trim().to_owned());
         }
-        if line.contains("Fsr4Update:") {
-            f.fsr4 = line.find("RDNA4:").map(|i| line[i..].trim().to_owned());
+        if line.contains("Fsr4Update:")
+            && let Some(at) = line.find("RDNA4:")
+        {
+            f.fsr4 = Some(line[at..].trim().to_owned());
         }
         if line.contains("amdxcffx64 loaded") {
             f.amdxcffx64 = Some(true);
@@ -1205,7 +1182,6 @@ mod tests {
             frame_gen: FrameGen::Off,
             nvidia: false,
             dlss: false,
-            watermark: false,
             game_xess: false,
         }
     }
@@ -1229,6 +1205,12 @@ mod tests {
         // The same key in another section is not touched.
         let two = set_ini("[A]\nx=1\n[B]\nx=1\n", "B", "x", "2");
         assert_eq!(two, "[A]\nx=1\n[B]\nx=2\n");
+        let windows = set_ini("[A]\r\nx=1\r\ny=1\r\n", "A", "x", "2");
+        assert_eq!(windows, "[A]\r\nx=2\r\ny=1\r\n");
+        assert_eq!(
+            set_ini(&windows, "B", "z", "3"),
+            "[A]\r\nx=2\r\ny=1\r\n\r\n[B]\r\nz=3\r\n"
+        );
     }
 
     #[test]
@@ -1327,7 +1309,6 @@ mod tests {
             dir: files,
             url: String::new(),
             downloaded_at: 0,
-            license: String::new(),
             files: std::collections::BTreeMap::new(),
         };
         let o = opts(Input::Xess, Output::Fsr, Api::Dx12);
@@ -1562,10 +1543,12 @@ mod tests {
         let (archive, _) = packed(dir.path());
         let out = dir.path().join("out");
         let gone = || !out.exists() && !out.with_extension("unpacking").exists();
-        // By what it lists, and by what it holds when it lists nothing.
+        // By what it lists, by listing no size, and by what it holds.
         assert!(extract_up_to(&archive, &out, 1 << 20, |_| Some(1 << 21)).is_err());
         assert!(gone());
-        assert!(extract_up_to(&archive, &out, 5, |_| None).is_err());
+        assert!(extract_up_to(&archive, &out, 1 << 20, |_| None).is_err());
+        assert!(gone());
+        assert!(extract_up_to(&archive, &out, 5, |_| Some(1)).is_err());
         assert!(gone());
         extract_up_to(&archive, &out, 1 << 20, listed_size).unwrap();
         assert!(out.join("OptiScaler.dll").is_file());
@@ -1649,13 +1632,12 @@ mod tests {
 [10:00:00.000002] [I] CheckWingMode Running on Wine 10.0!
 [10:00:00.000003] [I] CheckWorkingMode OptiScaler working as dxgi.dll, system dll loaded
 [10:00:00.000004] [I] FSR4Upgrade RDNA4: true, RDNA3: false, Fsr4Update: true
+[10:00:00.000005] [I] FSR4Upgrade Fsr4Update: true
 [10:00:01.000000] [I] NVSDK_NGX_D3D12_CreateFeature Creating new fsr31 upscaler
 [10:00:02.000000] [E] FSR31FeatureDx12 can't load amd_fidelityfx_dx12.dll methods!
 ";
         let f = read_log(log);
         assert_eq!(f.version.as_deref(), Some("0.9.4-final"));
-        assert!(f.wine);
-        assert_eq!(f.working_as.as_deref(), Some("dxgi.dll"));
         assert_eq!(f.current_upscaler(), Some("fsr31"));
         assert_eq!(
             f.fsr4.as_deref(),
@@ -1694,7 +1676,6 @@ mod tests {
                 dir: dir.join("files"),
                 url: String::new(),
                 downloaded_at: now - age,
-                license: "GPL-3.0".into(),
                 files: std::collections::BTreeMap::new(),
             };
             std::fs::write(dir.join("release.json"), serde_json::to_string(&c).unwrap()).unwrap();

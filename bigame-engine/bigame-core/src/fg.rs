@@ -522,7 +522,7 @@ fn read_state() -> State {
 }
 
 fn read_state_at(path: &Path) -> State {
-    let t = read_table(path).unwrap_or_default();
+    let t = crate::whole_file::read(path, str::parse::<Table>).unwrap_or_default();
     State {
         managed: t
             .get("managed")
@@ -712,21 +712,22 @@ fn upsert(format: Format, t: &mut Table, exe: &str, v: Values) -> Result<()> {
         unreachable!("find returns tables only");
     };
     if names(old) != [exe] {
-        let profile = old
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        return Err(UserError::with(
-            N_("lsfg-vk's profile “%s” also covers other games; change this game's frame generation in lsfg-vk-ui"),
-            [profile],
-        )
-        .into());
+        return Err(shared_profile(old));
     }
     old.remove("experimental_present_mode");
     old.remove("override_present_mode");
     old.extend(new);
     Ok(())
+}
+
+/// Why `profile`, which also names other games, is not changed for one.
+fn shared_profile(profile: &Table) -> anyhow::Error {
+    let name = profile.get("name").and_then(Value::as_str);
+    UserError::with(
+        N_("lsfg-vk's profile “%s” also covers other games; change this game's frame generation in lsfg-vk-ui"),
+        [name.unwrap_or_default()],
+    )
+    .into()
 }
 
 // ── Public API ──────────────────────────────────────────────────────────────
@@ -832,9 +833,11 @@ pub fn save_for_game(
         )?;
         if multiplier <= 1 {
             let mut s = read_state();
-            let before = s.paused.len();
+            let before = s.paused.len() + s.managed.len();
             s.paused.retain(|g| paused_exe(g) != Some(name));
-            if s.paused.len() != before {
+            // An entry made for it later is the person's.
+            s.managed.retain(|m| m != name);
+            if s.paused.len() + s.managed.len() != before {
                 write_state(&s)?;
             }
         }
@@ -848,14 +851,16 @@ pub fn save_for_game(
         (25..=100).contains(&flow_scale_pct),
         UserError::plain(N_("flow_scale_pct must be 25–100"))
     );
-    // Not in lsfg-vk's file while the switch is off — when it is Big Game
+    // Not in lsfg-vk's file while the switch is off, when it is Big Game
     // Mode's entry. One the user made in lsfg-vk-ui is theirs: the general
     // switch does not set it aside, and saving a profile does not take it.
     let mut s = read_state();
     if !s.managed.iter().any(|m| m == name) && read_profile(name).0 > 1 {
-        return Ok(());
+        return Err(UserError::plain(N_(
+            "This game's entry in lsfg-vk was not made here and stays as it is; change it in lsfg-vk-ui",
+        ))
+        .into());
     }
-    disable_for_game(name)?;
     s.paused.retain(|g| paused_exe(g) != Some(name));
     s.paused.push(Value::Table(entry_table(
         Format::V1,
@@ -871,7 +876,9 @@ pub fn save_for_game(
     if !s.managed.iter().any(|m| m == name) {
         s.managed.push(name.to_owned());
     }
-    write_state(&s)
+    // Kept before the entry leaves lsfg-vk's file, as in `disable_all_at`.
+    write_state(&s)?;
+    disable_for_game(name)
 }
 
 /// Remove the frame generation entry for a game (its profile was deleted).
@@ -1305,8 +1312,8 @@ fn resume_all_profiles() -> Result<bool> {
 /// Turn frame generation off for one game: its entry is removed.
 ///
 /// # Errors
-/// Returns error if the file cannot be read or written, or has the entry in a
-/// version Big Game Mode does not write.
+/// Returns error if the file cannot be read or written, has the entry in a
+/// version Big Game Mode does not write, or in a profile other games share.
 pub fn disable_for_game(name: &str) -> Result<()> {
     disable_for_game_at(installed(), &config_path(), name)
 }
@@ -1320,9 +1327,10 @@ fn disable_for_game_at(installed: Install, config: &Path, name: &str) -> Result<
     };
     let mut t = read_config_at(config, format)?;
     if take(format, &mut t, name).is_some() {
-        write_config_at(config, format, &t)?;
+        return write_config_at(config, format, &t);
     }
-    Ok(())
+    let shared = find(format, &t, name).and_then(|i| t[format.list()][i].as_table());
+    shared.map_or(Ok(()), |profile| Err(shared_profile(profile)))
 }
 
 #[cfg(test)]
@@ -1761,6 +1769,8 @@ multiplier = 4
             assert_eq!(format_for(missing, &config).unwrap(), Some(Format::V2));
         }
         disable_for_game_at(Install::Missing, &config, "c.exe").unwrap();
+        // Still generating for a.exe: not an "off" that was done.
+        disable_for_game_at(Install::Missing, &config, "a.exe").unwrap_err();
         let left = read_table(&config).unwrap();
         assert_eq!(left, shared.parse::<Table>().unwrap());
 

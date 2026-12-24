@@ -7,7 +7,7 @@
 //! * `systemctl stop` with a profile active restores that profile's snapshot
 //!   before exiting (falcond's `deinit` deactivates first). Off is a clean
 //!   restore.
-//! * `enable_performance_mode = false` in its config is honoured only at
+//! * `enable_performance_mode = false` in its config is honored only at
 //!   start-up; a reload leaves the power-profiles connection it already has,
 //!   so that flag cannot be a live switch.
 //!
@@ -113,7 +113,7 @@ pub async fn state(connection: &zbus::Connection) -> zbus::Result<UnitState> {
 
 /// Record what the unit looks like, once, before the first change.
 async fn take_ownership(connection: &zbus::Connection) -> anyhow::Result<()> {
-    if Path::new(OWNERSHIP_RECORD).exists() {
+    if Ownership::load()?.is_some() {
         return Ok(());
     }
     let found = state(connection).await?;

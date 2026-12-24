@@ -3,7 +3,7 @@
 //!
 //! A value that was only inferred is never presented as a fact: the API of
 //! a game that picks its renderer at run time is "unknown" until the game is
-//! running, and when a guess has to be made it is labelled as one.
+//! running, and when a guess has to be made it is labeled as one.
 
 use std::path::{Path, PathBuf};
 
@@ -379,7 +379,7 @@ pub struct Report {
     /// The Proton prefix, for a Steam game that has one.
     #[serde(default)]
     pub proton: Option<ProtonInfo>,
-    /// Every runtime and mod file the scan recognised, without the ones
+    /// Every runtime and mod file the scan recognized, without the ones
     /// Big Game Mode added (the report's own view of the game's files).
     #[serde(default)]
     pub components: Vec<super::scan::Component>,

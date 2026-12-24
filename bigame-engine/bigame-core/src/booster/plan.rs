@@ -80,8 +80,8 @@ pub struct Change {
 /// Save a sentence of a plan in English, as every earlier build did.
 ///
 /// A plan is kept in the crash-recovery journal, where a record another
-/// build cannot read is discarded with the baseline it holds — and Booster's
-/// changes could no longer be put back. Nothing shows a journaled plan's
+/// build cannot read is set aside, and Booster's changes could no longer be
+/// put back from it. Nothing shows a journaled plan's
 /// sentences, so the journal keeps its format whichever way the application
 /// is updated or downgraded.
 fn as_english<S: Serializer>(text: &Text, s: S) -> Result<S::Ok, S::Error> {
@@ -221,8 +221,7 @@ impl Plan {
     ) -> Self {
         let mut plan = Self::default();
         // On battery, raising sustained power draw usually costs more in
-        // thermal throttling and clock ceiling than it returns. The user can
-        // still opt in per-knob from Advanced; the automatic plan will not.
+        // thermal throttling and clock ceiling than it returns.
         let battery = hw.power_source == PowerSource::Battery;
 
         plan.consider_power_profile(caps, snapshot, battery, owner);
@@ -336,7 +335,7 @@ impl Plan {
             rationale: "Stops the platform biasing CPU frequency toward efficiency, \
                         which shortens frequency-ramp latency on bursty frame threads."
                 .into(),
-            risk: Risk::Safe,
+            risk: Risk::Thermal,
         });
     }
 
@@ -429,7 +428,7 @@ impl Plan {
             rationale: "Holds cores at their performance operating point instead of \
                         ramping on demand, removing ramp-up stalls at frame boundaries."
                 .into(),
-            risk: Risk::Safe,
+            risk: Risk::Thermal,
         });
     }
 
@@ -871,11 +870,6 @@ mod tests {
         };
         let plan = Plan::build_with_owner(&h, &c, &s, &PowerProfileOwner::Booster);
         // Even when fully switchable, the scheduler stays falcond's.
-        assert!(
-            plan.changes
-                .iter()
-                .all(|ch| ch.knob != Knob::VCacheMode || ch.knob == Knob::VCacheMode)
-        );
         assert!(plan.skipped.iter().any(|s| matches!(
             s, Skipped::NotBeneficial { knob, detail } if knob.english().contains("sched-ext") && detail.english().contains("falcond owns")
         )));

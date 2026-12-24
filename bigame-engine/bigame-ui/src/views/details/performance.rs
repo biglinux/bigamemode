@@ -262,7 +262,9 @@ impl Performance {
             power_state,
             Some(&current),
             &match power_state {
-                State::Active => i18n("performance while the game runs, as falcond asked"),
+                State::Active if snap.standing.game.is_some() => {
+                    i18n("performance while the game runs, as falcond asked")
+                }
                 State::NotDetected => {
                     i18n("A game runs under Turbo, but the profile is %s").replace("%s", &current)
                 }

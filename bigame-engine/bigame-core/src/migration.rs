@@ -3,9 +3,8 @@
 //! The profiles that ship with falcond (`profiles/`, `profiles/handheld/`,
 //! `profiles/htpc/`) belong to the `falcond-profiles` package and are never
 //! touched. Only `profiles/user/` is considered, and within it only files an
-//! older Big Game Mode demonstrably wrote — recognisable by fields falcond does
-//! not define (`fg_multiplier`, `cpu_governor`, `enabled`, …), which that
-//! version emitted and nothing else does.
+//! older Big Game Mode demonstrably wrote, recognizable by fields nothing else
+//! writes (`cpu_governor`, `enabled`, …).
 //!
 //! Those profiles have two defects:
 //!
@@ -17,7 +16,8 @@
 //!    flag whose `false` left the profile active in falcond.
 //!
 //! The plan re-keys what can be resolved to an installed game's real
-//! executable, keeping only falcond's fields, and reports the rest rather than
+//! executable, keeping falcond's fields and those Big Game Mode still uses, and
+//! reports the rest rather than
 //! deleting it. Nothing is changed until [`plan`]'s result is executed, and
 //! every file is copied to a backup first.
 
@@ -70,7 +70,7 @@ const CURRENT_FIELDS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    /// Re-key onto the game's real process, keeping only falcond's fields.
+    /// Re-key onto the game's real process, keeping only the fields in use.
     Rekey {
         /// The file now.
         file: PathBuf,

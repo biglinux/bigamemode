@@ -816,7 +816,7 @@ pub fn network_group() -> adw::PreferencesGroup {
                         .build();
                     match &result.stats {
                         Some(stats) => {
-                            row.set_subtitle(&format!(
+                            let mut line = format!(
                                 "{} {:.1} ms · {} {:.1} ms · {} {:.1} ms",
                                 i18n("median"),
                                 stats.median_ms,
@@ -824,7 +824,18 @@ pub fn network_group() -> adw::PreferencesGroup {
                                 stats.p95_ms,
                                 i18n("jitter"),
                                 stats.jitter_ms
-                            ));
+                            );
+                            if stats.lost > 0 {
+                                line.push_str(" · ");
+                                line.push_str(&bigame_core::text::Text::fill(
+                                    &i18n("%s of %s lookups lost"),
+                                    &[
+                                        stats.lost.to_string(),
+                                        (stats.samples + stats.lost).to_string(),
+                                    ],
+                                ));
+                            }
+                            row.set_subtitle(&line);
                             if fastest.as_deref() == Some(result.resolver.name.as_str()) {
                                 let badge = gtk4::Label::new(Some(&i18n("Fastest lookups")));
                                 badge.add_css_class("caption");

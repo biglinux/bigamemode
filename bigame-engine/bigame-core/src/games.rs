@@ -596,6 +596,10 @@ pub struct MenuGame {
     pub flatpak: Option<String>,
     /// Where the program is, once [`menu_games_in`] has found it. Absolute.
     pub program_path: Option<PathBuf>,
+    /// The entry's `Path`: the folder the game starts in.
+    pub working_dir: Option<PathBuf>,
+    /// The entry's `Terminal`: the game draws in a terminal.
+    pub in_terminal: bool,
 }
 
 impl From<MenuGame> for DetectedGame {
@@ -620,7 +624,8 @@ impl From<MenuGame> for DetectedGame {
             launch_file: game.program_path,
             cover: None,
             icon: game.icon,
-            launch_command: (!flatpak).then_some(game.argv),
+            launch_command: (!flatpak && !game.in_terminal)
+                .then(|| in_directory(game.working_dir.as_deref(), game.argv)),
             launcher: None,
         }
     }
@@ -640,6 +645,7 @@ impl From<MenuGame> for DetectedGame {
 fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
     let mut in_entry = false;
     let (mut exec, mut name, mut categories, mut icon) = (None, None, None, None);
+    let (mut working_dir, mut in_terminal) = (None, false);
     let mut hidden = false;
     let mut application = false;
     for line in content.lines() {
@@ -658,6 +664,11 @@ fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
             "Exec" => exec = Some(unescape_value(value.trim())),
             "Name" => name = Some(unescape_value(value.trim())),
             "Icon" => icon = Some(unescape_value(value.trim())).filter(|v| !v.is_empty()),
+            "Path" => {
+                working_dir =
+                    Some(PathBuf::from(unescape_value(value.trim()))).filter(|p| p.is_absolute());
+            }
+            "Terminal" => in_terminal = value.trim() == "true",
             "Categories" => categories = Some(value.to_owned()),
             "Type" => application = value.trim() == "Application",
             "Hidden" | "NoDisplay" => hidden |= value.trim() == "true",
@@ -702,6 +713,8 @@ fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
         icon,
         flatpak,
         program_path: None,
+        working_dir,
+        in_terminal,
     })
 }
 
@@ -981,8 +994,9 @@ fn runs_natively(path: &Path) -> bool {
 
 /// Where a menu entry's program is: the path itself when absolute, otherwise
 /// the first executable of that name in `path_dirs`. A relative path with a
-/// directory in it is resolved against the current directory by the menu,
-/// which is nowhere in particular, so it is not resolved here.
+/// directory in it, from an entry without a `Path`, is resolved against the
+/// current directory by the menu, which is nowhere in particular, so it is
+/// not resolved here.
 fn resolve_program(program: &str, path_dirs: &[PathBuf]) -> Option<PathBuf> {
     let candidate = Path::new(program);
     if candidate.is_absolute() {
@@ -1067,11 +1081,14 @@ pub fn menu_games_in(
                 // A script a shell is given needs no executable bit.
                 let via_shell = program_of(&game.argv)
                     .is_some_and(|p| SHELLS.contains(&crate::running::falcond_name(p)));
-                let script = Path::new(&launched);
-                let found = if via_shell && script.is_absolute() && script.is_file() {
-                    Some(script.to_path_buf())
+                let in_folder = match &game.working_dir {
+                    Some(dir) if via_shell || launched.contains('/') => dir.join(&launched),
+                    _ => PathBuf::from(&launched),
+                };
+                let found = if via_shell && in_folder.is_absolute() && in_folder.is_file() {
+                    Some(in_folder)
                 } else {
-                    resolve_program(&launched, path_dirs)
+                    resolve_program(&in_folder.to_string_lossy(), path_dirs)
                 };
                 let Some(program_path) = found else {
                     tracing::debug!(entry = %path.display(), program = %game.program, "ignoring menu entry: program not found");
@@ -2890,6 +2907,10 @@ pub struct FaugusEntry {
     pub runner: Option<String>,
     /// `cover`: the artwork Faugus downloaded.
     pub cover: Option<PathBuf>,
+    /// `launch_arguments`: variables and wrappers in front of the file.
+    pub before: Vec<String>,
+    /// `game_arguments`: the game's own.
+    pub arguments: Vec<String>,
 }
 
 /// The games of a Faugus `games.json`, a list of records. A record whose
@@ -2930,6 +2951,8 @@ pub fn faugus_entries(json: &str, home: &Path) -> Vec<FaugusEntry> {
                 path: expand(&string("path")?)?,
                 runner,
                 cover: string("cover").and_then(|c| expand(&c)),
+                before: shell_words(&string("launch_arguments").unwrap_or_default()),
+                arguments: shell_words(&string("game_arguments").unwrap_or_default()),
             })
         })
         .collect()
@@ -2965,8 +2988,12 @@ fn faugus_games(files: &[PathBuf]) -> Vec<DetectedGame> {
                 app_id: None,
                 install_path: None,
                 executables: executables_for_file(&entry.path),
-                launch_command: (native && runs_natively(&entry.path))
-                    .then(|| vec![entry.path.to_string_lossy().into_owned()]),
+                launch_command: (native && runs_natively(&entry.path)).then(|| {
+                    let mut command = entry.before;
+                    command.push(entry.path.to_string_lossy().into_owned());
+                    command.extend(entry.arguments);
+                    in_directory(entry.path.parent(), command)
+                }),
                 launch_file: Some(entry.path),
                 cover: entry.cover.filter(|c| c.is_file()),
                 icon: None,
@@ -3169,6 +3196,39 @@ mod tests {
         );
         // A script: what runs is its interpreter, then the game.
         assert!(!DetectedGame::from(games[0].clone()).has_real_executable());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_menu_entry_starts_in_its_own_folder() {
+        let root = tempdir("menu-path");
+        let apps = root.join("applications");
+        let folder = root.join("game");
+        write_executable(&folder.join("bin/run"), b"#!/bin/sh\n");
+        let entry = |terminal: bool| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Port\nPath={}\nExec=bin/run -x\nTerminal={terminal}\nCategories=Game;\n",
+                folder.display()
+            )
+        };
+        write(&apps.join("a.desktop"), entry(false).as_bytes());
+        write(&apps.join("b.desktop"), entry(true).as_bytes());
+
+        let games: Vec<DetectedGame> = menu_games_in(&[apps], &[], &[])
+            .into_iter()
+            .map(DetectedGame::from)
+            .collect();
+        let folder = folder.to_string_lossy();
+        assert_eq!(games[0].launch_file, Some(root.join("game/bin/run")));
+        assert_eq!(
+            games[0].launch_command.as_deref(),
+            Some(
+                ["env", "-C", &folder, "bin/run", "-x"]
+                    .map(str::to_owned)
+                    .as_slice()
+            )
+        );
+        assert_eq!(games[1].launch_command, None, "no terminal to draw in");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -4399,7 +4459,7 @@ runner: wine
         let json = format!(
             r#"[
                 {{"gameid": "g1", "title": "My Game", "path": "{game}", "prefix": "{root}/Faugus/game", "runner": "GE-Proton", "cover": "{cover}", "hidden": false}},
-                {{"gameid": "g2", "title": "Native", "path": "{native}", "runner": "Linux-Native"}},
+                {{"gameid": "g2", "title": "Native", "path": "{native}", "runner": "Linux-Native", "launch_arguments": "LANG=C gamemoderun", "game_arguments": "-w 'a b'"}},
                 {{"gameid": "g3", "title": "On Steam", "path": "1091500", "runner": "Steam"}},
                 {{"gameid": "ea-app", "title": "EA App", "path": "{ea}", "runner": "GE-Proton"}},
                 {{"gameid": "g4", "title": "Gone", "path": "{root}/nowhere.exe", "runner": "GE-Proton"}},
@@ -4424,7 +4484,25 @@ runner: wine
         assert_eq!(games[0].cover.as_deref(), Some(cover.as_path()));
         assert_eq!(games[0].launch_command, None, "a Windows game needs UMU");
         assert_eq!(games[1].profile_key(), "native-game");
-        assert!(games[1].launch_command.is_some());
+        let folder = native.parent().unwrap().to_string_lossy();
+        let native = native.to_string_lossy();
+        assert_eq!(
+            games[1].launch_command.as_deref(),
+            Some(
+                [
+                    "env",
+                    "-C",
+                    &folder,
+                    "LANG=C",
+                    "gamemoderun",
+                    &native,
+                    "-w",
+                    "a b"
+                ]
+                .map(str::to_owned)
+                .as_slice()
+            )
+        );
         let home = faugus_entries(
             r#"[{"title": "T", "path": "~/g/x.exe"}]"#,
             Path::new("/home/u"),

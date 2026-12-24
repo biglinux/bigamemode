@@ -4,7 +4,7 @@
 //! Every value here is read from the system that holds it (`turbo`,
 //! `status`, `/proc`, sysfs, power-profiles-daemon, the launch settings),
 //! never from what Big Game Mode last did. The page renders a [`Snapshot`];
-//! the judgements it draws from one — *configured but not detected is a
+//! the judgments it draws from one — *configured but not detected is a
 //! problem*, *hardware that is not there is not an error* — are pure
 //! functions with tests, so they cannot drift from the collection.
 //!
@@ -111,26 +111,29 @@ impl Scheduler {
     #[must_use]
     pub fn state(&self, game: bool) -> State {
         let asked = !self.requested.is_empty() && self.requested != "none";
+        let loaded = self
+            .loaded
+            .as_deref()
+            .map(|s| s.strip_prefix("scx_").unwrap_or(s));
+        // Loaded, and either what was asked or nobody asked: it runs,
+        // whatever loaded it.
+        if loaded.is_some_and(|l| !asked || l == self.requested) {
+            return State::Active;
+        }
         match self.caps.switchable() {
             Support::Unsupported(_) => return State::Unsupported,
             Support::NotInstalled(_) | Support::ServiceDown(_) if asked => return State::Missing,
             Support::NotInstalled(_) | Support::ServiceDown(_) => return State::Off,
             Support::Available => {}
         }
-        let loaded = self
-            .loaded
-            .as_deref()
-            .map(|s| s.strip_prefix("scx_").unwrap_or(s));
-        match (asked, game, loaded) {
-            // Loaded, and either what was asked or nobody asked: it runs.
-            (_, _, Some(l)) if !asked || l == self.requested => State::Active,
+        match (asked, game) {
             // Another scheduler than the one asked for, or none during the
             // game: the request did not take.
-            (true, true, _) => State::NotDetected,
+            (true, true) => State::NotDetected,
             // Asked, no game: it applies when one starts (a different one
             // loaded meanwhile is whatever else asked for it).
-            (true, false, _) => State::Waiting,
-            (false, _, _) => State::Off,
+            (true, false) => State::Waiting,
+            (false, _) => State::Off,
         }
     }
 }
@@ -466,8 +469,8 @@ impl Snapshot {
         }
     }
 
-    /// The power profile as an optimization: `performance` while a game
-    /// runs under Turbo is what falcond does.
+    /// The power profile as an optimization: `performance` under Turbo is
+    /// falcond's doing in a game, and Turbo's own for every game.
     #[must_use]
     pub fn power_state(&self) -> State {
         let Some(p) = self.power_profile.as_deref() else {
@@ -476,10 +479,12 @@ impl Snapshot {
         if !self.standing.on && self.standing.service != Service::Unreadable {
             return State::Off;
         }
-        match (self.standing.game.is_some(), p) {
-            (true, "performance") => State::Active,
-            (true, _) => State::NotDetected,
-            (false, _) => State::Waiting,
+        if p == "performance" {
+            State::Active
+        } else if self.standing.game.is_some() {
+            State::NotDetected
+        } else {
+            State::Waiting
         }
     }
 
@@ -658,6 +663,19 @@ mod tests {
     }
 
     #[test]
+    fn a_scheduler_loaded_without_the_loader_runs() {
+        let mut caps = switchable();
+        caps.loader_installed = false;
+        caps.loader_service = false;
+        let s = Scheduler {
+            caps,
+            loaded: Some("scx_cosmos".into()),
+            ..Scheduler::default()
+        };
+        assert_eq!(s.state(false), State::Active);
+    }
+
+    #[test]
     fn a_cpu_without_vcache_is_unsupported_never_a_problem() {
         let v = VCache {
             available: false,
@@ -830,7 +848,7 @@ mod tests {
     }
 
     #[test]
-    fn the_power_profile_is_judged_only_while_a_game_runs_under_turbo() {
+    fn the_power_profile_is_judged_only_under_turbo() {
         let mut s = Snapshot {
             standing: Standing {
                 on: true,
@@ -841,6 +859,8 @@ mod tests {
             ..Snapshot::default()
         };
         assert_eq!(s.power_state(), State::Waiting);
+        s.power_profile = Some("performance".into());
+        assert_eq!(s.power_state(), State::Active, "in force without a game");
         s.standing.on = false;
         assert_eq!(s.power_state(), State::Off);
         let s = Snapshot {

@@ -126,8 +126,8 @@ pub struct GameProfile {
     pub enabled: bool,
     /// An older version's per-game Gamescope table, read from a TOML
     /// profile or an import and never written to falcond's file: a game's
-    /// own Gamescope values are in its settings now (`crate::game_launch`),
-    /// and `optimization::GameOptimization::open` moves this there.
+    /// own Gamescope values belong in its settings (`crate::game_launch`),
+    /// where `optimization::GameOptimization::open` moves this.
     #[serde(default)]
     pub gamescope: Option<crate::gamescope::Config>,
     /// Whether Gamescope wraps this game: automatically, always, or never.
@@ -156,7 +156,7 @@ pub struct GameProfile {
     /// Present mode for frame generation (0=VSync/FIFO, 1=Mailbox, 2=Immediate).
     #[serde(default)]
     pub fg_present_mode: u32,
-    /// Keys this build does not recognise, preserved verbatim.
+    /// Keys this build does not recognize, preserved verbatim.
     ///
     /// falcond gains fields faster than this project tracks them (2.0.8 added
     /// `dmem_protect` and `disable_split_lock`). Without this, opening such a
@@ -675,7 +675,7 @@ fn serialize_profile_otter_conf(profile: &GameProfile) -> String {
     }
     // Big Game Mode's own per-game settings (otter_conf skips unknown keys).
     // `cpu_governor`, `scx_custom_flags` and `enabled` are not written: nothing
-    // applies them, and their presence is how migration recognises a file an
+    // applies them, and their presence is how migration recognizes a file an
     // older version wrote.
     let _ = writeln!(out, "fg_multiplier = {}", profile.fg_multiplier);
     let _ = writeln!(out, "fg_flow_scale = {}", profile.fg_flow_scale);
@@ -695,7 +695,7 @@ fn serialize_profile_otter_conf(profile: &GameProfile) -> String {
             crate::gamescope::Mode::Disabled => "disabled",
         }
     );
-    // Unrecognised keys, written back exactly as they were read.
+    // Unrecognized keys, written back exactly as they were read.
     for (key, value) in &profile.extra {
         let _ = writeln!(out, "{key} = {value}");
     }
@@ -1201,7 +1201,7 @@ pub fn export(name: &str, dest: &Path) -> Result<()> {
 /// A profile as an export file: the profile, then — when AI Graphics was set
 /// up for the game — its choices as `[ai_graphics]`. Only intent travels:
 /// no paths, no installed files, nothing about this machine's update
-/// offers; the game is analysed again wherever the file is imported.
+/// offers; the game is analyzed again wherever the file is imported.
 ///
 /// # Errors
 /// Returns an error if serialization fails.

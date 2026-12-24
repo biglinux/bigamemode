@@ -423,16 +423,16 @@ fn write_all_cpus(attr: &str, value: &str, label: &str) -> Result<(), zbus::fdo:
         }
     }
 
-    if written == 0 {
-        return Err(zbus::fdo::Error::NotSupported(format!(
-            "no CPU exposes {attr} on this system"
-        )));
-    }
     if !failures.is_empty() {
         return Err(failed(&format!(
             "{label} applied to {written} CPUs but failed on {}: {}",
             failures.len(),
             failures.join("; ")
+        )));
+    }
+    if written == 0 {
+        return Err(zbus::fdo::Error::NotSupported(format!(
+            "no CPU exposes {attr} on this system"
         )));
     }
     info!(cpus = written, value, "{label} set");
@@ -452,12 +452,12 @@ fn find_vcache_attribute() -> Option<PathBuf> {
 // Four worker threads, not tokio's default of one per CPU: with that, the
 // helper's thread count followed the machine (17 tasks on 16 threads), and
 // the unit's `TasksMax=64` would stop it starting on a 64-thread processor.
-// Writing calls serialise on one lock anyway, and every wait — Polkit, a
+// Writing calls serialize on one lock anyway, and every wait — Polkit, a
 // password prompt, systemd settling — is asynchronous.
 #[tokio::main(worker_threads = 4)]
 async fn main() -> Result<()> {
     // Under systemd the output is the journal, which timestamps every line
-    // itself and shows colour codes as `[2m…[0m` in `journalctl`.
+    // itself and shows color codes as `[2m…[0m` in `journalctl`.
     let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
     let builder = FmtSubscriber::builder()
         .with_max_level(Level::INFO)

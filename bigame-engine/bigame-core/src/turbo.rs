@@ -187,8 +187,6 @@ pub enum State {
     On,
 }
 
-impl State {}
-
 /// Read Turbo's state from the systems that hold it.
 ///
 /// # Errors
@@ -253,17 +251,6 @@ pub fn backend_governs(unit: &crate::systemd::UnitState) -> bool {
 #[must_use]
 pub fn read_backend() -> Option<crate::systemd::UnitState> {
     crate::systemd::read_unit(BACKEND_UNIT)
-}
-
-/// Blocking variant, for the UI's worker threads.
-///
-/// # Errors
-/// Returns an error if systemd cannot be reached.
-pub fn state_blocking() -> Result<State> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    runtime.block_on(state())
 }
 
 /// Put back Booster changes left in force while Turbo is off.
@@ -527,28 +514,34 @@ impl Report {
     }
 
     /// Where the last report is kept for the report view.
-    #[must_use]
-    pub fn path() -> Option<PathBuf> {
-        let state = std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-        Some(state.join("bigame-mode").join("turbo-report.json"))
+    fn path() -> PathBuf {
+        crate::paths::state_home().join("bigame-mode/turbo-report.json")
     }
 
     /// The last report written.
     #[must_use]
     pub fn load_last() -> Option<Self> {
-        let text = std::fs::read_to_string(Self::path()?).ok()?;
+        let text = std::fs::read_to_string(Self::path()).ok()?;
         serde_json::from_str(&text).ok()
     }
 
     fn save(&self) {
-        let Some(path) = Self::path() else { return };
+        self.save_to(&Self::path());
+    }
+
+    /// Keep the report at `path`. When it cannot be kept, the one before it
+    /// goes: it would say what the transition before this one did ([`is_on`]).
+    fn save_to(&self, path: &std::path::Path) {
         let written = serde_json::to_string_pretty(self)
             .map_err(anyhow::Error::from)
-            .and_then(|json| crate::whole_file::save(&path, &json));
+            .and_then(|json| crate::whole_file::save(path, &json));
         if let Err(e) = written {
             tracing::warn!(target: "turbo", error = %format!("{e:#}"), "could not keep the Turbo report");
+            if let Err(e) = std::fs::remove_file(path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(target: "turbo", error = %e, "could not remove the last Turbo report");
+            }
         }
     }
 
@@ -602,13 +595,9 @@ pub enum Step {
 
 // ── Transitions ──────────────────────────────────────────────────────────────
 
-/// Turn Turbo on.
-///
-/// # Errors
-/// Returns an error only if nothing could be attempted — the helper
-/// unreachable before any change. Anything that fails part-way is an item in
-/// the report, not an error, so the user sees what did take effect.
-pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
+/// Turn Turbo on. What fails is an item of the report, so the user sees what
+/// did take effect.
+pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Report {
     // The preset chosen when Turbo was asked for, whatever changes meanwhile.
     let preset = crate::turbo_preset::chosen();
     progress(Step::Detecting);
@@ -678,7 +667,7 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
         restore_booster(&mut report).await;
         report.save();
         tracing::warn!(target: "turbo", "falcond did not start; Booster and the preset were not applied");
-        return Ok(report);
+        return report;
     }
 
     let engine = BoosterEngine::detect();
@@ -693,6 +682,7 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
         apply_preset(preset, &mut report).await;
     } else {
         hold_back(preset, false, &mut report);
+        remove_preset(&mut report).await;
     }
 
     report.save();
@@ -704,7 +694,7 @@ pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
         failed = report.count(Section::Failed),
         "turbo on"
     );
-    Ok(report)
+    report
 }
 
 /// Say why Turbo goes on without falcond.
@@ -882,9 +872,16 @@ async fn apply_preset(preset: crate::turbo_preset::Preset, report: &mut Report) 
     let title = Text::plain(N_("Turbo preset"));
     if preset.adds_nothing() {
         // Nothing to lay over Tuning; a preset left from before goes.
-        let cleared = tokio::task::spawn_blocking(crate::turbo_preset::deactivate).await;
-        if let Ok(Err(e)) = cleared {
-            tracing::warn!(error = %format!("{e:#}"), "could not clear a previous Turbo preset");
+        let cleared = tokio::task::spawn_blocking(crate::turbo_preset::deactivate)
+            .await
+            .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
+        if let Err(e) = cleared {
+            report.push_knob(
+                title,
+                Section::Failed,
+                "Big Game Mode",
+                crate::error::describe(&e),
+            );
         }
         return;
     }
@@ -1140,12 +1137,10 @@ fn already(value: &str) -> Text {
     Text::with(N_("already %s"), [value])
 }
 
-/// Turn Turbo off.
-///
-/// # Errors
-/// Returns an error only if nothing could be attempted.
-pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
+/// Turn Turbo off. What fails is an item of the report.
+pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Report {
     let caps = Capabilities::detect();
+    let mut still_runs = false;
     let mut report = Report {
         turned_on: false,
         at: crate::unix_now(),
@@ -1177,6 +1172,8 @@ pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
             anyhow::Ok(proxy.set_game_backend(false).await?)
         }
         .await;
+        still_runs =
+            !result.as_ref().is_ok_and(|reached| reached == "inactive") && backend_active().await;
         match result {
             Ok(reached) if reached == "inactive" && !governed => {}
             Ok(reached) if reached == "inactive" => report.push(
@@ -1203,9 +1200,20 @@ pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
         note_put_back(&mut report, power_due).await;
     }
 
-    progress(Step::Restoring);
-    remove_preset(&mut report).await;
-    restore_booster(&mut report).await;
+    if still_runs {
+        // Turbo is still on. What falcond puts back when it does stop is on
+        // top of the Booster's values, whose journal stays for that Off.
+        report.push_knob(
+            Text::plain(N_("Booster")),
+            Section::Skipped,
+            "Booster",
+            Text::plain(N_("left as it is: falcond is still running")),
+        );
+    } else {
+        progress(Step::Restoring);
+        remove_preset(&mut report).await;
+        restore_booster(&mut report).await;
+    }
 
     report.save();
     tracing::info!(
@@ -1214,7 +1222,7 @@ pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Result<Report> {
         failed = report.count(Section::Failed),
         "turbo off"
     );
-    Ok(report)
+    report
 }
 
 /// Put the Booster's journalled changes back and say so in the report.
@@ -1604,6 +1612,16 @@ mod tests {
             false,
             false
         ));
+    }
+
+    #[test]
+    fn a_report_that_cannot_be_kept_takes_the_last_one_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("turbo-report.json");
+        // No file can be made beside the one it points to.
+        std::os::unix::fs::symlink("/proc/self/status", &path).unwrap();
+        Report::default().save_to(&path);
+        assert!(std::fs::symlink_metadata(&path).is_err());
     }
 
     #[test]
