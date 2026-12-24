@@ -28,7 +28,7 @@ use bigame_core::overview::State;
 use bigame_core::profiles::{Agreed, ChangedSince, Deleted, LinesLeftOut, ProfileExists, refusal};
 use bigame_core::video_config::VideoConfig;
 
-use crate::i18n::{error_text, i18n};
+use crate::i18n::{N_, error_text, i18n};
 use crate::widgets::launch;
 use crate::widgets::status::Chip;
 
@@ -65,6 +65,9 @@ pub struct Machine {
     pub lsfg_dll: bool,
     /// `mangohud` is on `PATH`.
     pub mangohud: bool,
+    /// The packages, not installed, that this system's repositories do not
+    /// carry: vkbasalt and lsfg-vk are in the AUR on some distributions.
+    pub not_in_repositories: Vec<&'static str>,
     /// How to install falcond (Turbo and the per-game performance profiles)
     /// here, when it is not installed.
     pub falcond_install: Option<bigame_core::health::Fix>,
@@ -79,6 +82,17 @@ impl Machine {
             Ok(general) => (general, None),
             Err(e) => (FalcondConfig::default(), Some(error_text(&e))),
         };
+        let lsfg = bigame_core::fg::layer_installed();
+        let not_in_repositories = [
+            ("vkbasalt", bigame_core::capabilities::vkbasalt_installed()),
+            ("lsfg-vk", lsfg),
+        ]
+        .into_iter()
+        .filter(|(package, installed)| {
+            !installed && !bigame_core::capabilities::in_repositories(package)
+        })
+        .map(|(package, _)| package)
+        .collect();
         Self {
             general,
             general_unread,
@@ -88,9 +102,10 @@ impl Machine {
             sched_installed: caps.installed,
             vcache: bigame_core::vcache::is_available(),
             gamescope: bigame_core::capabilities::which("gamescope").is_some(),
-            lsfg: bigame_core::fg::layer_installed(),
+            lsfg,
             lsfg_dll: bigame_core::fg::is_lossless_dll_ready(),
             mangohud: bigame_core::capabilities::which("mangohud").is_some(),
+            not_in_repositories,
             falcond_install: bigame_core::health::falcond_install(),
         }
     }
@@ -293,15 +308,16 @@ pub fn section(key: &str) -> adw::PreferencesGroup {
 /// it — in place of a control that could not work.
 #[must_use]
 pub fn missing_row(title: &str, what: &str, command: &str) -> adw::ActionRow {
+    to_run_row(&Chip::new(State::Missing), title, what, command)
+}
+
+/// A row whose `command` puts right what `chip` says.
+fn to_run_row(chip: &Chip, title: &str, what: &str, command: &str) -> adw::ActionRow {
     // Set after the build, as plain text: a command with `&&` is invalid
     // Pango markup, and construction applies `subtitle` before `use-markup`.
-    let row = adw::ActionRow::builder()
-        .subtitle_lines(4)
-        .use_markup(false)
-        .build();
+    let row = adw::ActionRow::builder().use_markup(false).build();
     row.set_title(title);
     row.set_subtitle(&format!("{what}\n→ {command}"));
-    let chip = Chip::new(State::Missing);
     row.add_suffix(chip.widget());
     let copy = gtk4::Button::builder()
         .icon_name("edit-copy-symbolic")
@@ -323,15 +339,28 @@ pub fn missing_row(title: &str, what: &str, command: &str) -> adw::ActionRow {
 /// instead, in words.
 #[must_use]
 pub fn missing_advice_row(title: &str, what: &str, advice: &str) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .subtitle_lines(6)
-        .use_markup(false)
-        .build();
+    let row = adw::ActionRow::builder().use_markup(false).build();
     row.set_title(title);
     row.set_subtitle(&format!("{what}\n→ {advice}"));
     let chip = Chip::new(State::Missing);
     row.add_suffix(chip.widget());
     row
+}
+
+/// Where to get a package this system's repositories do not carry.
+pub const NOT_IN_REPOSITORIES: &str = N_(
+    "Not in this system's repositories. Update the package lists (sudo pacman -Syu): BigLinux and BigCommunity carry it in biglinux-stable; other distributions, in the AUR",
+);
+
+/// [`missing_row`] for `package`: the command that installs it, or where to
+/// get it when no command does.
+#[must_use]
+pub fn missing_package_row(m: &Machine, title: &str, what: &str, package: &str) -> adw::ActionRow {
+    if m.not_in_repositories.contains(&package) {
+        missing_advice_row(title, what, &i18n(NOT_IN_REPOSITORIES))
+    } else {
+        missing_row(title, what, &format!("sudo pacman -S {package}"))
+    }
 }
 
 /// The row in place of falcond's settings when their file cannot be read:
@@ -387,11 +416,16 @@ pub fn scheduler_unavailable_row(m: &Machine) -> Option<adw::ActionRow> {
             &i18n("No sched-ext scheduler is installed. Game profiles can then ask for one."),
             "sudo pacman -S scx-scheds scx-tools",
         ),
-        Support::ServiceDown(_) => missing_row(
-            &title,
-            &i18n("scx_loader is installed but its service is not running."),
-            "sudo systemctl enable --now scx_loader",
-        ),
+        Support::ServiceDown(_) => {
+            let chip = Chip::new(State::NotDetected);
+            chip.say(State::NotDetected, &i18n("Not running"));
+            to_run_row(
+                &chip,
+                &title,
+                &i18n("scx_loader is installed but its service is not running."),
+                "sudo systemctl enable --now scx_loader",
+            )
+        }
     })
 }
 

@@ -34,8 +34,8 @@ use crate::widgets::launch::{self, INHERIT};
 use crate::widgets::notice::{self, Kind, Notice};
 use crate::widgets::number_row::NumberRow;
 use crate::widgets::optimization::{
-    Game, Machine, Picker, Reach, Scope, missing_row, mode_items, scheduler_items,
-    scheduler_summary, scheduler_unavailable_row, vcache_items, vcache_name,
+    Game, Machine, Picker, Reach, Scope, missing_package_row, missing_row, mode_items,
+    scheduler_items, scheduler_summary, scheduler_unavailable_row, vcache_items, vcache_name,
     vcache_unsupported_row, where_tuning_is,
 };
 use crate::widgets::resolution::{self, SizePicker};
@@ -963,12 +963,13 @@ impl ImageQualityFields {
                 live.follow(&vkb, |id, l, _| l.vkbasalt = tri_of(id));
                 Some(vkb)
             } else {
-                group.add(&missing_row(
+                group.add(&missing_package_row(
+                    m,
                     "vkBasalt",
                     &i18n(
-                        "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games.",
+                        "Not installed. Visual filters (sharpening, color) for Vulkan and Proton games.",
                     ),
-                    "sudo pacman -S vkbasalt",
+                    "vkbasalt",
                 ));
                 None
             };
@@ -1213,10 +1214,11 @@ impl FrameGenFields {
     ) -> Self {
         let group = group_in(into);
         if !m.lsfg {
-            group.add(&missing_row(
+            group.add(&missing_package_row(
+                m,
                 "lsfg-vk",
                 &i18n("Not installed. Generates extra frames between rendered ones (Lossless Scaling's method, as a Vulkan layer). It needs your own Lossless.dll."),
-                "sudo pacman -S lsfg-vk",
+                "lsfg-vk",
             ));
             return Self { group, rows: None };
         }

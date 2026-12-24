@@ -86,7 +86,7 @@ fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     left.append(&build_performance(&falcond, m));
     let display = Display::build(&video, m);
     right.append(&display.group);
-    left.append(&build_image_quality(&video, &display));
+    left.append(&build_image_quality(&video, &display, m));
     right.append(&build_frame_generation(&video, m));
     right.append(&build_monitoring(m));
     left.append(&build_advanced(&falcond, m));
@@ -888,7 +888,11 @@ fn show_sharpness(row: &NumberRow, filter: GamescopeFilter) {
     clippy::too_many_lines,
     reason = "one group of rows, built top to bottom"
 )]
-fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::PreferencesGroup {
+fn build_image_quality(
+    saver: &VideoSaver,
+    display: &Display,
+    m: &Machine,
+) -> adw::PreferencesGroup {
     let video = saver.shared();
     let group = ui::section(N_("Image quality"));
     group.set_description(Some(&i18n(
@@ -1130,12 +1134,11 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
     if bigame_core::capabilities::vkbasalt_installed() {
         build_vkbasalt(saver, &group);
     } else {
-        group.add(&ui::missing_row(
+        group.add(&ui::missing_package_row(
+            m,
             "vkBasalt",
-            &i18n(
-                "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games.",
-            ),
-            "sudo pacman -S vkbasalt",
+            &i18n("Not installed. Visual filters (sharpening, color) for Vulkan and Proton games."),
+            "vkbasalt",
         ));
     }
 
@@ -1375,10 +1378,11 @@ fn build_frame_generation(saver: &VideoSaver, m: &Machine) -> adw::PreferencesGr
     let video = saver.shared();
     let group = ui::section(N_("Frame generation"));
     if !m.lsfg {
-        group.add(&ui::missing_row(
+        group.add(&ui::missing_package_row(
+            m,
             "lsfg-vk",
             &i18n("Not installed. Generates extra frames between rendered ones (Lossless Scaling's method, as a Vulkan layer). It needs your own Lossless.dll."),
-            "sudo pacman -S lsfg-vk",
+            "lsfg-vk",
         ));
         return group;
     }
