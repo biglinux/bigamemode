@@ -38,7 +38,7 @@ pub fn run(repository: &Path, package: &Path, root: &Path) -> anyhow::Result<Exi
     check.identity();
     println!("Installed files:");
     check.files();
-    println!("Translations (one catalogue per locale/LINGUAS entry):");
+    println!("Translations (every locale/LINGUAS entry, and the Chinese locales without one):");
     check.catalogues(repository)?;
     println!("Package layout:");
     check.layout(package)?;
@@ -170,6 +170,8 @@ impl Package<'_> {
     fn catalogues(&mut self, repository: &Path) -> anyhow::Result<()> {
         let listed: BTreeSet<String> = std::fs::read_to_string(repository.join("locale/LINGUAS"))?
             .split_whitespace()
+            // Installed under a second name, for locales with none of theirs.
+            .chain(["zh", "zh_HK", "zh_MO"])
             .map(str::to_owned)
             .collect();
         let shipped: BTreeSet<String> = std::fs::read_dir(self.root.join("usr/share/locale"))
@@ -185,8 +187,8 @@ impl Package<'_> {
             .collect();
         self.report.check(
             shipped == listed,
-            format_args!("{} catalogues, as listed", shipped.len()),
-            format_args!("shipped {shipped:?}, listed {listed:?}"),
+            format_args!("{} catalogues, as expected", shipped.len()),
+            format_args!("shipped {shipped:?}, expected {listed:?}"),
         );
         Ok(())
     }

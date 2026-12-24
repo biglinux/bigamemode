@@ -94,7 +94,10 @@ impl Journal {
     /// # Errors
     /// Returns an error if the directory cannot be created or the file cannot
     /// be written or renamed into place.
-    #[expect(clippy::disallowed_methods, reason = "kept: a file only root reads")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "kept: owner-only, and on disk before the change it records"
+    )]
     pub fn save_to(&self, path: &std::path::Path) -> Result<()> {
         let dir = path
             .parent()

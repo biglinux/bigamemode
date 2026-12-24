@@ -214,6 +214,13 @@ package() {
         install -Dm644 "${mo}" \
             "${pkgdir}/usr/share/locale/${lang}/LC_MESSAGES/${pkgname}.mo"
     done
+    # gettext looks for zh_HK, then zh, and never for another country's
+    # catalogue: Hong Kong and Macau read the traditional one, and every other
+    # Chinese locale (Singapore) the simplified one.
+    for lang in zh:zh_CN zh_HK:zh_TW zh_MO:zh_TW; do
+        install -Dm644 "locale/mo/${lang#*:}/LC_MESSAGES/${pkgname}.mo" \
+            "${pkgdir}/usr/share/locale/${lang%:*}/LC_MESSAGES/${pkgname}.mo"
+    done
 
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
