@@ -60,7 +60,7 @@ an administrator's password.
 | Profile name | `[A-Za-z0-9 ._+-]`, 1–128 bytes, no leading `.`, no `..`, no leading or trailing space — a separator cannot be expressed |
 | Profile `name` field | must equal the name it is saved under, so a profile is always found, and removed, by the name it matches. It may not name a system process, which falcond would otherwise treat as a game: an exact-name deny-list (service manager and its daemons, bus and Polkit, login and privilege programs, display managers, compositors, sound, network, hardware and power daemons, shells, Big Game Mode and falcond), compared without case and also in its 15-byte `comm` form, as falcond matches; and, when saving, no name falcond would match against a process running as root at that moment (its `comm`, or the name falcond takes from its command line). The deny-list is the guarantee; the `/proc` check widens it to what runs at that moment (`ProtectProc=invisible` hides nothing from a service whose group is root). Deleting is never restricted |
 | Profile content | ≤ 64 KiB; no NUL or other control characters (a bare `\r` is a line break to some parsers); **exactly one plain `key = value` per line**: falcond's parser (`otter_conf`) reads the next key on the same line after a value, so `idle_inhibit = true start_script = "…"` would hide a second assignment from a line-based check. Keys are `[a-z_][a-z0-9_]*`; a value is a bare word (`[A-Za-z0-9_.+-]`) or a quoted string with no quote, backslash or `#` inside, and nothing may follow it. Boolean settings take only `true` or `false`, and `poll_interval_ms` only 100–600000. Keys come from an allow-list — falcond's fields and Big Game Mode's own — and none is repeated (one parser keeps the first value, another the last); **no `start_script` / `stop_script`**: falcond runs them through `/bin/sh` (2.0.14: as the user that owns the matched process, which is root for a root process). A save may repeat a script hook or an unknown key of the file it replaces, with the very value it has there, so an administrator's own lines do not make a profile impossible to save: only where every line of that file passes this grammar, none repeats a key, and its `name` is the one saved |
-| falcond configuration | ≤ 64 KiB, the same one-assignment-per-line grammar (with one-line lists for `system_processes`) and only falcond's configuration keys, or a key the file being replaced already has, with the very value it has there; the settings that decide between a reload and a restart are read the same strict way |
+| falcond configuration | ≤ 64 KiB, the same one-assignment-per-line grammar, and only the settings falcond's configuration has, each with a value the installed falcond takes. They are set in the file as it is at that moment: its other lines are never taken from the caller |
 | Governor / EPP | `[a-z0-9_-]`, and one of the values the kernel lists in `scaling_available_governors` / `energy_performance_available_preferences` — an arbitrary governor name would make cpufreq load a `cpufreq_<name>` module |
 | DRM card | `card` followed by 1–3 digits |
 | DPM level | `auto` only — the driver's own choice. Nothing in Big Game Mode plans a fixed level, and the method needs no password in an active session, so it must not be able to pin the GPU |
@@ -68,9 +68,11 @@ an administrator's password.
 
 - Writes are atomic: a new temporary file in the same directory, created
   exclusively and never through a symlink (`O_EXCL | O_NOFOLLOW`), then renamed
-  over the target. Only two are also synced to the disk: the record of what ran
-  before Turbo, needed after a power cut, and a profile moved between
-  directories, before the original is removed.
+  over the target. Only three are also synced to the disk, with their
+  directory: the record of falcond's state before Big Game Mode first changed
+  it, and a profile moved between directories, before anything else is changed
+  or removed; and the record of what ran before Turbo, which Turbo does not
+  wait for.
 - Every writing method takes one lock, so concurrent calls cannot interleave
   two writes of a file or two backend switches.
 - cpufreq values go to every online CPU; partial success is reported as
@@ -154,15 +156,19 @@ not use:
   stop a helper an older release let the bus start directly.
 
 `cargo xtask authorization` starts the real helper on a private bus as an
-ordinary user with no Polkit reachable. The bus has the system bus's defaults
-with the shipped bus policy included as it is, so the test also checks that
-policy: the helper's interface, Introspectable and Peer get through, an
+ordinary user, first with no Polkit reachable. The bus has the system bus's
+defaults with the shipped bus policy included as it is, so the test also checks
+that policy: the helper's interface, Introspectable and Peer get through, an
 unlisted interface is refused by the bus. Every privileged method must be
 refused by the helper's own Polkit denial, one Polkit check logged per call;
 invalid arguments (path traversal, a fixed DPM level, a script hook) get the
 same answer and the log shows no argument examined and nothing written, so
-authorization comes first. Argument validation itself is covered by the unit
-tests in `bigame-daemon/src/validate.rs`.
+authorization comes first. Then a stand-in for Polkit answers *no* and records
+what it is asked: every method the helper publishes must be refused, having
+asked for its own action, in the caller's name. The actions must be exactly
+those of the shipped policy file. Last, the stand-in answers *yes*, and each
+argument check of each method must refuse a value on its own. The rules
+themselves are covered by the unit tests in `bigame-daemon/src/validate.rs`.
 
 ## Other inputs
 

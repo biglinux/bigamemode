@@ -54,7 +54,7 @@ when the setup succeeded, so the first failure does not hide the others.
 | Tests | `cargo test --locked --workspace` |
 | Tests on a baseline x86-64 CPU | the same tests under `qemu-x86_64 -cpu Opteron_G1` (SSE2 only), see [CPU-COMPATIBILITY.md](CPU-COMPATIBILITY.md) |
 | Documentation | `RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --no-deps` |
-| Helper authorization | `cargo xtask authorization` on a private `dbus-daemon`, no Polkit: every privileged method must answer *Access denied* |
+| Helper authorization | `cargo xtask authorization` on a private `dbus-daemon`: every privileged method must answer *Access denied* without Polkit and when a stand-in for it says no, and refuse invalid values when it says yes |
 | Translations | `cargo xtask strings --check` (template current, `LINGUAS` complete), `msgfmt --check --check-format` on every catalogue |
 
 `--locked` everywhere: CI never rewrites `Cargo.lock`.

@@ -315,9 +315,30 @@ fn failed(reason: &str) -> zbus::fdo::Error {
 /// A reader — falcond, in every case here — must never observe a partially
 /// written configuration, and a crash mid-write must not truncate the file that
 /// was already there. Not synced: Turbo would wait seconds for a disk busy
-/// with a download. The temp file is new and unique (`O_EXCL`, never through
-/// a symlink), so nothing that already exists under its name is written into.
+/// with a download.
 fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {
+    replace(path, content, mode, |_| Ok(()))
+}
+
+/// [`write_atomic`] for a file whose loss could not be made good: the content
+/// is on the disk before it takes the name, and the name before this returns.
+fn write_durable(path: &Path, content: &[u8], mode: u32) -> Result<()> {
+    replace(path, content, mode, std::fs::File::sync_all)?;
+    if let Some(dir) = path.parent() {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// Write a temporary file beside `path`, `finish` it and rename it over `path`.
+/// It is new and unique (`O_EXCL`, never through a symlink), so nothing that
+/// already exists under its name is written into.
+fn replace(
+    path: &Path,
+    content: &[u8],
+    mode: u32,
+    finish: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+) -> Result<()> {
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path
         .parent()
@@ -336,7 +357,10 @@ fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {
         .mode(mode)
         .custom_flags(libc::O_NOFOLLOW)
         .open(&tmp)
-        .and_then(|mut f| f.write_all(content))
+        .and_then(|mut f| {
+            f.write_all(content)?;
+            finish(&f)
+        })
         .and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);

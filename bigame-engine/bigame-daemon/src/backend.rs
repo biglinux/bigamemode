@@ -123,10 +123,9 @@ async fn take_ownership(connection: &zbus::Connection) -> anyhow::Result<()> {
         was_active: found.active_state == "active",
     };
     let json = serde_json::to_vec_pretty(&record)?;
-    crate::write_atomic(Path::new(OWNERSHIP_RECORD), &json, 0o644)?;
     // Written once, and the only way back to the state found: it has to
     // reach the disk before falcond's units change.
-    std::fs::File::open(OWNERSHIP_RECORD)?.sync_all()?;
+    crate::write_durable(Path::new(OWNERSHIP_RECORD), &json, 0o644)?;
     // Managed again: an earlier hand-back is history, not the current state.
     match std::fs::remove_file(RELEASE_RECORD) {
         Ok(()) => info!("taking charge of a game backend that had been handed back"),
