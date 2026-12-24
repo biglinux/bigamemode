@@ -10,7 +10,7 @@
 //! ones falcond ships cover titles that may not be installed at all.
 //!
 //! Profiles are keyed on the process falcond sees, never on the title: falcond
-//! matches `/proc/<pid>/comm`, and Steam's `installdir` is often nothing like
+//! matches the file name in the process's `argv[0]`, and Steam's `installdir` is often nothing like
 //! it:
 //!
 //! ```text
@@ -28,7 +28,9 @@
 //! icon rather than to an empty box.
 
 use std::collections::{HashMap, HashSet};
+use std::iter::Peekable;
 use std::path::{Path, PathBuf};
+use std::str::{Chars, Lines};
 
 mod appinfo;
 mod sqlite;
@@ -608,9 +610,11 @@ impl From<MenuGame> for DetectedGame {
             },
             app_id: game.flatpak,
             install_path: None,
-            // A Flatpak whose metadata names no command has no known process.
+            // A Flatpak whose metadata names no command has no known process,
+            // and neither has a script: its interpreter runs, then the game.
             executables: Some(game.program)
                 .filter(|p| !p.is_empty())
+                .filter(|_| !game.program_path.as_deref().is_some_and(is_script))
                 .into_iter()
                 .collect(),
             launch_file: game.program_path,
@@ -834,7 +838,8 @@ fn launched_program(argv: &[String]) -> Option<String> {
     let at = argv.iter().position(|a| a == launched)?;
     let mut rest = argv[at + 1..].iter();
     while let Some(arg) = rest.next() {
-        if arg == "-c" {
+        // `-c`, or a group ending in it: `bash -lc "…"`.
+        if arg.starts_with('-') && !arg.starts_with("--") && arg.ends_with('c') {
             return shell_command_program(rest.next()?);
         }
         if !arg.starts_with('-') {
@@ -1809,11 +1814,13 @@ fn rank(mut found: Vec<Found>, launch: Option<&Path>) -> Vec<String> {
 
 /// A file name without its `.exe`.
 fn stem_of(name: &str) -> &str {
-    let len = name.len();
-    if len > 4 && name[len - 4..].eq_ignore_ascii_case(".exe") {
-        &name[..len - 4]
-    } else {
-        name
+    match name
+        .len()
+        .checked_sub(4)
+        .and_then(|at| name.split_at_checked(at))
+    {
+        Some((stem, suffix)) if !stem.is_empty() && suffix.eq_ignore_ascii_case(".exe") => stem,
+        _ => name,
     }
 }
 
@@ -2154,7 +2161,8 @@ pub struct LutrisConfig {
 ///
 /// Top-level `name` and `runner`, and the `exe`, `main_file`, `working_dir`
 /// and `prefix` directly in the top-level `game` section. A line scan rather
-/// than a YAML parser: the files are flat. The same keys inside other
+/// than a YAML parser: the files are flat, and [`yaml_scalar`] reads the
+/// values as Lutris writes them. The same keys inside other
 /// sections — an installer's `script: game: exe:`, a `wine: prefix:` — are
 /// not the game's and are skipped.
 #[must_use]
@@ -2164,7 +2172,8 @@ pub fn parse_lutris_yml(content: &str) -> LutrisConfig {
     // A mapping nested in the current section (`game: { foo: { exe: … } }`),
     // by the indentation of its key: what is inside it is not the section's.
     let mut nested: Option<usize> = None;
-    for line in content.lines() {
+    let mut lines = content.lines().peekable();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
@@ -2183,18 +2192,7 @@ pub fn parse_lutris_yml(content: &str) -> LutrisConfig {
         if nested.is_some() {
             continue;
         }
-        // The arguments keep their own quotes: only YAML's around the whole
-        // value go.
-        if indent > 0 && section == "game" && key == "args" && cfg.args.is_none() {
-            let raw = value.trim();
-            let unquoted = ['"', '\'']
-                .iter()
-                .find_map(|q| raw.strip_prefix(*q)?.strip_suffix(*q))
-                .unwrap_or(raw);
-            cfg.args = Some(unquoted.to_owned()).filter(|a| !a.is_empty());
-            continue;
-        }
-        let value = value.trim().trim_matches(['"', '\'']);
+        let value = yaml_scalar(value, indent, &mut lines);
         if value.is_empty() {
             if indent > 0 {
                 nested = Some(indent);
@@ -2207,14 +2205,92 @@ pub fn parse_lutris_yml(content: &str) -> LutrisConfig {
             (1.., "game", "exe") => &mut cfg.exe,
             (1.., "game", "main_file") => &mut cfg.main_file,
             (1.., "game", "working_dir") => &mut cfg.working_dir,
+            (1.., "game", "args") => &mut cfg.args,
             (1.., "game", "prefix") => &mut cfg.prefix,
             _ => continue,
         };
-        if slot.is_none() {
-            *slot = Some(value.to_owned());
-        }
+        slot.get_or_insert(value);
     }
     cfg
+}
+
+/// The value after a YAML key indented by `indent`: a quoted one decoded, a
+/// plain one without its comment, and the lines either continues on joined,
+/// which `PyYAML` starts at a space past 80 columns.
+fn yaml_scalar(first: &str, indent: usize, lines: &mut Peekable<Lines>) -> String {
+    let first = first.trim();
+    if let Some(quote @ ('"' | '\'')) = first.chars().next() {
+        return yaml_quoted(&first[1..], quote, lines);
+    }
+    let plain = |line: &str| {
+        let line = line.trim();
+        let end = if line.starts_with('#') {
+            Some(0)
+        } else {
+            line.find(" #")
+        };
+        line[..end.unwrap_or(line.len())].trim_end().to_owned()
+    };
+    let mut value = plain(first);
+    if value.is_empty() {
+        return value;
+    }
+    let deeper = |line: &&str| {
+        let text = line.trim_start();
+        !text.is_empty() && line.len() - text.len() > indent
+    };
+    while let Some(line) = lines.next_if(deeper) {
+        value.push(' ');
+        value.push_str(&plain(line));
+    }
+    value
+}
+
+/// A YAML string from after its opening `quote` to the closing one.
+fn yaml_quoted(first: &str, quote: char, lines: &mut Peekable<Lines>) -> String {
+    let mut value = String::new();
+    let mut chars = first.chars();
+    loop {
+        match chars.next() {
+            None => {
+                let Some(line) = lines.next() else {
+                    return value;
+                };
+                value.push(' ');
+                chars = line.trim().chars();
+            }
+            Some('\'') if quote == '\'' && chars.as_str().starts_with('\'') => {
+                chars.next();
+                value.push('\'');
+            }
+            Some(c) if c == quote => return value,
+            Some('\\') if quote == '"' => match chars.next() {
+                // An escaped line break joins the lines with nothing between.
+                None => chars = lines.next().unwrap_or_default().trim().chars(),
+                Some(escape) => value.extend(yaml_escape(escape, &mut chars)),
+            },
+            Some(c) => value.push(c),
+        }
+    }
+}
+
+/// The character a double-quoted YAML string writes as `\` and `escape`,
+/// with the hexadecimal digits of its number taken from `chars`.
+fn yaml_escape(escape: char, chars: &mut Chars) -> Option<char> {
+    let digits = match escape {
+        'x' => 2,
+        'u' => 4,
+        'U' => 8,
+        'n' => return Some('\n'),
+        't' => return Some('\t'),
+        '_' => return Some('\u{a0}'),
+        other => return Some(other),
+    };
+    let (number, rest) = chars.as_str().split_at_checked(digits)?;
+    *chars = rest.chars();
+    u32::from_str_radix(number, 16)
+        .ok()
+        .and_then(char::from_u32)
 }
 
 /// Runners whose games are not started from a file of their own: Steam's
@@ -2322,7 +2398,13 @@ pub fn lutris_games(roots: &[LutrisRoot]) -> Vec<DetectedGame> {
             });
             games.push(DetectedGame {
                 cover: lutris_cover(root, slug),
-                executables: executables_for_file(&launch_file),
+                // `main_file` is what an emulator opens (a ROM): no process
+                // has its name.
+                executables: if cfg.exe.is_some() {
+                    executables_for_file(&launch_file)
+                } else {
+                    Vec::new()
+                },
                 name,
                 source: Source::Lutris,
                 app_id: None,
@@ -3085,6 +3167,8 @@ mod tests {
             games[0].program_path.as_deref(),
             Some(bin.join("here-game").as_path())
         );
+        // A script: what runs is its interpreter, then the game.
+        assert!(!DetectedGame::from(games[0].clone()).has_real_executable());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -3400,6 +3484,44 @@ mod tests {
             Some("$GAMEDIR/drive_c/Game/game.exe")
         );
         assert_eq!(quoted.prefix.as_deref(), Some("$GAMEDIR"));
+    }
+
+    /// The text is what `yaml.safe_dump` of `PyYAML` 6, which Lutris saves
+    /// with, writes for these values.
+    #[test]
+    fn lutris_values_are_read_as_pyyaml_writes_them() {
+        let cfg = parse_lutris_yml(
+            r#"game:
+  args: "-w \"a b\" 'x' --caminho \xE9"
+  exe: "/g/Pok\xE9mon/Jogos muito longos de verdade para passar das oitenta colunas/Pok\xE9\
+    mon Unbound/game.exe"
+  prefix: /home/u/Jogos muito longos de verdade para passar das oitenta colunas/O
+    Jogo/prefixo
+  working_dir: '/g/It''s a: ''game'' #1'
+name: "Pok\xE9mon"
+runner: wine
+"#,
+        );
+        assert_eq!(cfg.name.as_deref(), Some("Pokémon"));
+        assert_eq!(cfg.runner.as_deref(), Some("wine"));
+        assert_eq!(cfg.args.as_deref(), Some("-w \"a b\" 'x' --caminho é"));
+        assert_eq!(
+            cfg.exe.as_deref(),
+            Some(
+                "/g/Pokémon/Jogos muito longos de verdade para passar das oitenta colunas/Pokémon Unbound/game.exe"
+            )
+        );
+        assert_eq!(
+            cfg.prefix.as_deref(),
+            Some(
+                "/home/u/Jogos muito longos de verdade para passar das oitenta colunas/O Jogo/prefixo"
+            )
+        );
+        assert_eq!(cfg.working_dir.as_deref(), Some("/g/It's a: 'game' #1"));
+        // Written by hand, and cut short.
+        let cfg = parse_lutris_yml("game:\n  exe: /g/a#b # the game\n  prefix: \"/p\\u00");
+        assert_eq!(cfg.exe.as_deref(), Some("/g/a#b"));
+        assert_eq!(cfg.prefix.as_deref(), Some("/p00"));
     }
 
     #[test]
@@ -3844,6 +3966,11 @@ mod tests {
             &vec![0; BIG],
         );
         write(&dir.join("Phoenix-Win64-Test.exe"), &vec![0; 4 * BIG]);
+        // A name whose last four bytes begin inside a letter.
+        write(
+            &dir.join("игра1"),
+            &[b"\x7fELF".as_slice(), &vec![0; BIG]].concat(),
+        );
         write(&dir.join("Observer.exe"), &vec![0; BIG / 2 + BIG]);
         assert_eq!(
             find_executables(&dir),
