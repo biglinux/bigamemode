@@ -15,12 +15,15 @@
 //! * [`GameOptimization`], one game's settings read from each owner and saved
 //!   back to each owner in one call.
 
+use std::path::{Path, PathBuf};
+
 use anyhow::Result;
 
 use crate::config::FalcondConfig;
+use crate::graphics::config::AiGraphicsConfig;
 use crate::graphics::rules::{self, Tech, Verdict};
 use crate::models::{FrameGenBackend, UpscalingSettings};
-use crate::profiles::GameProfile;
+use crate::profiles::{Agreed, GameProfile};
 use crate::text::N_;
 use crate::video_config::VideoConfig;
 
@@ -432,11 +435,25 @@ pub struct GameOptimization {
     pub frame_generation: FrameGeneration,
     /// `MangoHud`.
     pub mangohud: crate::mangohud::Mode,
+    /// The file this was read from, or last saved to.
+    opened: Option<Opened>,
+    /// The launch settings as saved, to know whether they changed. `None`
+    /// writes them whatever they are.
+    saved_launch: Option<crate::game_launch::GameLaunch>,
     /// `MangoHud` as saved, to know whether it changed.
     saved_mangohud: crate::mangohud::Mode,
     /// lsfg-vk's values as read, to know whether they changed: an entry the
     /// user keeps in lsfg-vk-ui is theirs until this page changes it.
     saved_frame_generation: FrameGeneration,
+}
+
+/// A profile's file, and the process it was for when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Opened {
+    stem: String,
+    process: String,
+    /// The user's file: a save writes over it, or moves it.
+    users: bool,
 }
 
 /// What a save did beyond the profile, which is saved first and whose
@@ -445,9 +462,17 @@ pub struct GameOptimization {
 pub struct SaveReport {
     /// The game's process name, which the profile is saved under.
     pub process: String,
+    /// A file this profile was read from, or replaces, is still there.
+    pub old_file: Option<anyhow::Error>,
+    /// What taking a renamed profile's old process out of its launchers did.
+    pub old_launchers: Option<crate::profiles::Deleted>,
+    /// Where the game's settings file is now, when it was damaged and was
+    /// set aside.
+    pub settings_set_aside: Option<PathBuf>,
     /// lsfg-vk's entry could not be written.
     pub frame_generation: Option<anyhow::Error>,
-    /// The game's own launch settings could not be written.
+    /// The game's own settings (its launch settings, an import's AI Graphics
+    /// choices) could not be written.
     pub launch: Option<anyhow::Error>,
     /// falcond is not installed: the performance profile was not written,
     /// since nothing would read it; every other part was.
@@ -479,13 +504,22 @@ impl GameOptimization {
     /// owner. A profile that does not read starts from the defaults.
     #[must_use]
     pub fn load(stem: &str) -> Self {
-        let mut profile = crate::profiles::load(stem).unwrap_or_else(|_| GameProfile {
+        let read = crate::profiles::load(stem);
+        // One that did not read is not opened: a save may not take the
+        // defaults shown for what is in it.
+        let opened = read.as_ref().ok().map(|p| Opened {
+            stem: stem.to_owned(),
+            process: p.name.clone(),
+            users: crate::profiles::is_users(stem),
+        });
+        let mut profile = read.unwrap_or_else(|_| GameProfile {
             name: stem.to_owned(),
             ..GameProfile::default()
         });
         // A profile written before 2.4.0 gets them at its next save.
         crate::profiles::keep_proton_protections(&mut profile);
         let mut me = Self::from_profile(profile);
+        me.opened = opened;
         let (multiplier, flow_scale, performance, hdr, present_mode) =
             crate::fg::read_profile_any(&me.profile.name);
         me.frame_generation = FrameGeneration {
@@ -496,14 +530,89 @@ impl GameOptimization {
             present_mode,
         };
         me.saved_frame_generation = me.frame_generation;
-        me.mangohud = crate::mangohud::mode_for(&me.profile.name);
-        me.saved_mangohud = me.mangohud;
-        me.launch = crate::game_settings::load(&me.profile.name)
-            .map(|s| s.launch)
-            .unwrap_or_default();
-        me.take_legacy_gamescope();
+        me.read_settings();
         me.sync_copy();
         me
+    }
+
+    /// The settings an imported profile asks for. It carries no launch
+    /// settings of its own and no `MangoHud`, so the game keeps those it has;
+    /// and one that generates no frames leaves lsfg-vk's entry alone.
+    #[must_use]
+    pub fn imported(mut profile: GameProfile) -> Self {
+        crate::profiles::keep_proton_protections(&mut profile);
+        let frame_generation = FrameGeneration {
+            multiplier: profile.fg_multiplier,
+            flow_scale: profile.fg_flow_scale,
+            performance: profile.fg_perf_mode,
+            hdr: profile.fg_hdr,
+            present_mode: profile.fg_present_mode,
+        };
+        let mut me = Self::from_profile(profile);
+        if frame_generation.on() {
+            me.frame_generation = frame_generation;
+        }
+        me.read_settings();
+        me.sync_copy();
+        me
+    }
+
+    /// Read what the game's settings file holds: `MangoHud` and the launch
+    /// settings.
+    fn read_settings(&mut self) {
+        self.mangohud = crate::mangohud::mode_for(&self.profile.name);
+        self.saved_mangohud = self.mangohud;
+        self.launch = crate::game_settings::load(&self.profile.name)
+            .map(|s| s.launch)
+            .unwrap_or_default();
+        self.saved_launch = Some(self.launch);
+        self.take_legacy_gamescope();
+    }
+
+    /// The file this was read from, or last saved to, as
+    /// [`crate::profiles::load`] takes it.
+    #[must_use]
+    pub fn stem(&self) -> Option<&str> {
+        self.opened.as_ref().map(|o| o.stem.as_str())
+    }
+
+    /// Whether that file is the user's, which can be deleted, and not one
+    /// falcond ships.
+    #[must_use]
+    pub fn is_users(&self) -> bool {
+        self.own().is_some()
+    }
+
+    fn own(&self) -> Option<&Opened> {
+        self.opened.as_ref().filter(|o| o.users)
+    }
+
+    /// The process the user's profile was for, when it is for another one
+    /// now: a save then renames it.
+    #[must_use]
+    pub fn renamed_from(&self) -> Option<&str> {
+        self.own()
+            .map(|o| o.process.as_str())
+            .filter(|old| !old.eq_ignore_ascii_case(&self.profile.name))
+    }
+
+    /// Make this a profile of its own, whose save leaves the one it was read
+    /// from as it is.
+    pub fn keep_original(&mut self) {
+        self.opened = None;
+        self.nothing_saved();
+    }
+
+    /// Nothing of the profile's process is as this was read: a save writes
+    /// every part, except frame generation that is off, which has no entry.
+    fn nothing_saved(&mut self) {
+        self.saved_launch = None;
+        self.saved_mangohud = crate::mangohud::mode_for(&self.profile.name);
+        self.saved_frame_generation = if self.frame_generation.on() {
+            FrameGeneration::default()
+        } else {
+            self.frame_generation
+        };
     }
 
     /// A profile's `[gamescope]` table, from an older version, becomes the
@@ -529,6 +638,8 @@ impl GameOptimization {
             launch: crate::game_launch::GameLaunch::default(),
             frame_generation: FrameGeneration::default(),
             mangohud: crate::mangohud::Mode::Off,
+            opened: None,
+            saved_launch: Some(crate::game_launch::GameLaunch::default()),
             saved_mangohud: crate::mangohud::Mode::Off,
             saved_frame_generation: FrameGeneration::default(),
         };
@@ -559,6 +670,16 @@ impl GameOptimization {
         }
     }
 
+    /// Whether the person set something here otherwise than in `other`: where
+    /// each came from, or what is saved of it, is no difference.
+    #[must_use]
+    pub fn differs_from(&self, other: &Self) -> bool {
+        self.profile != other.profile
+            || self.launch != other.launch
+            || self.frame_generation != other.frame_generation
+            || self.mangohud != other.mangohud
+    }
+
     /// Warnings a save should mention, and errors that stop it (marked for
     /// translation).
     #[must_use]
@@ -578,23 +699,67 @@ impl GameOptimization {
     /// Without falcond the profile is not written (nothing would read it, and
     /// its directory may not exist) and the rest is saved all the same.
     ///
+    /// What the user has already and this would lose, a profile for the game
+    /// other than the one this was read from included, goes only as `agreed`.
+    ///
     /// # Errors
-    /// Returns an error when the profile itself is not saved; then nothing
-    /// else is written.
-    pub fn save(&mut self) -> Result<SaveReport> {
-        self.save_with(crate::capabilities::which("falcond").is_some())
+    /// Returns an error when the profile itself is not saved, as
+    /// [`crate::profiles::save_file`] does; then nothing else is written.
+    pub fn save(&mut self, agreed: Agreed) -> Result<SaveReport> {
+        self.save_with_ai(None, agreed)
     }
 
-    fn save_with(&mut self, falcond: bool) -> Result<SaveReport> {
+    /// [`Self::save`], with an import's AI Graphics choices.
+    pub(crate) fn save_with_ai(
+        &mut self,
+        ai: Option<AiGraphicsConfig>,
+        agreed: Agreed,
+    ) -> Result<SaveReport> {
+        let falcond = crate::capabilities::which("falcond").is_some();
         self.sync_copy();
-        if falcond {
-            crate::profiles::save_file(&self.profile)?;
-        }
+        let name = self.profile.name.clone();
         let mut report = SaveReport {
-            process: self.profile.name.clone(),
+            process: name.clone(),
             falcond_missing: !falcond,
             ..SaveReport::default()
         };
+        let own = self.own().map(|o| o.stem.clone());
+        let renamed = self
+            .own()
+            .map(|o| o.process.clone())
+            .filter(|old| *old != name);
+        if falcond {
+            report.old_file =
+                crate::profiles::save_file(&mut self.profile, own.as_deref(), agreed)?;
+            // Before the new one's parts are written: the two can be the same
+            // game in Steam or Heroic. With its file still there, the old
+            // profile keeps its own.
+            if let Some(old) = &renamed
+                && report.old_file.is_none()
+            {
+                report.old_launchers = Some(crate::profiles::forget(old));
+            }
+            self.opened = Some(Opened {
+                stem: name.clone(),
+                process: name.clone(),
+                users: true,
+            });
+        } else {
+            if !agreed.replace {
+                crate::profiles::ensure_new(&name, own.as_deref())?;
+            }
+            if renamed.is_some() {
+                self.opened = None;
+            }
+        }
+        if agreed.replace
+            && let Err(e) = crate::fg::delete_profile(&name)
+        {
+            report.frame_generation = Some(e);
+        }
+        if renamed.is_some() || agreed.replace {
+            self.nothing_saved();
+        }
         // lsfg-vk's file only when this page changed its values: saving a
         // profile for its scheduler must not take over, or set aside, an
         // entry the user keeps in lsfg-vk-ui.
@@ -617,8 +782,19 @@ impl GameOptimization {
         if lsfg.is_ok() {
             self.saved_frame_generation = f;
         }
-        report.frame_generation = lsfg.err();
-        report.launch = self.save_launch().err();
+        report.frame_generation = lsfg.err().or(report.frame_generation);
+        match save_settings(
+            &crate::game_settings::dir(),
+            &self.profile.name,
+            (self.saved_launch != Some(self.launch)).then_some(self.launch),
+            ai,
+        ) {
+            Ok(aside) => {
+                report.settings_set_aside = aside;
+                self.saved_launch = Some(self.launch);
+            }
+            Err(e) => report.launch = Some(e),
+        }
         report.gamescope = Some(crate::steam_gamescope::apply(
             &self.profile.name,
             self.steam_wanted(),
@@ -643,17 +819,29 @@ impl GameOptimization {
     fn frame_generation_changed(&self) -> bool {
         self.frame_generation != self.saved_frame_generation
     }
+}
 
-    /// Write the game's own launch settings into its settings file, keeping
-    /// everything else there.
-    fn save_launch(&self) -> Result<()> {
-        let mut settings = crate::game_settings::load(&self.profile.name).unwrap_or_default();
-        if settings.launch == self.launch {
-            return Ok(());
-        }
-        settings.launch = self.launch;
-        crate::game_settings::save(&self.profile.name, &settings)
+/// Write what changed of the settings of the game `name` into its file in
+/// `folder`, keeping everything else there. A damaged file is set aside first
+/// ([`crate::game_settings::load_to_change_from`]), and where is returned.
+fn save_settings(
+    folder: &Path,
+    name: &str,
+    launch: Option<crate::game_launch::GameLaunch>,
+    ai: Option<AiGraphicsConfig>,
+) -> Result<Option<PathBuf>> {
+    let (mut settings, aside) = crate::game_settings::load_to_change_from(folder, name)?;
+    let before = settings.clone();
+    if let Some(launch) = launch {
+        settings.launch = launch;
     }
+    if let Some(ai) = ai {
+        settings.ai_graphics = ai;
+    }
+    if settings != before {
+        crate::game_settings::save_to(folder, name, &settings)?;
+    }
+    Ok(aside)
 }
 
 /// Bring every Steam game that has a Gamescope wrapper or variables from
@@ -1083,6 +1271,35 @@ mod tests {
     }
 
     #[test]
+    fn each_changed_part_is_a_difference() {
+        type Change = fn(&mut GameOptimization);
+        let opened = GameOptimization::new("game.exe");
+        let mut saved = opened.clone();
+        saved.opened = Some(Opened {
+            stem: "game.exe".into(),
+            process: "game.exe".into(),
+            users: true,
+        });
+        saved.saved_launch = None;
+        assert!(
+            !saved.differs_from(&opened),
+            "only what is known of its file"
+        );
+        let changes: [(&str, Change); 5] = [
+            ("name", |g| g.profile.name = "other.exe".into()),
+            ("switch", |g| g.profile.idle_inhibit = true),
+            ("launch", |g| g.launch.vkbasalt = Some(true)),
+            ("frames", |g| g.frame_generation.multiplier = 2),
+            ("overlay", |g| g.mangohud = crate::mangohud::Mode::Forced),
+        ];
+        for (part, change) in changes {
+            let mut edited = opened.clone();
+            change(&mut edited);
+            assert!(edited.differs_from(&opened), "{part}");
+        }
+    }
+
+    #[test]
     fn a_profiles_none_keeps_the_general_scheduler_as_falcond_does() {
         let g = general("lavd", "gaming", "none");
         let e = effective_scheduler(Some(&profile("none", "default", "none")), &g);
@@ -1265,6 +1482,66 @@ mod tests {
         assert!(!g.frame_generation_changed());
         g.frame_generation.flow_scale = 50;
         assert!(g.frame_generation_changed());
+    }
+
+    #[test]
+    fn an_import_without_frames_leaves_lsfg_vk() {
+        let mut profile = GameProfile {
+            name: "bgm-test-no-such-game.exe".into(),
+            scx_sched: String::new(),
+            ..GameProfile::default()
+        };
+        let mut g = GameOptimization::imported(profile.clone());
+        g.sync_copy();
+        assert!(!g.frame_generation_changed());
+        assert_eq!(g.profile.scx_sched, "none", "falcond takes no empty value");
+        profile.fg_multiplier = 2;
+        assert!(GameOptimization::imported(profile).frame_generation_changed());
+    }
+
+    #[test]
+    fn settings_save_keeps_the_rest_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("a.toml"), "mangohud = \"forced\"\n").unwrap();
+        let launch = crate::game_launch::GameLaunch {
+            frame_limit: 60,
+            ..crate::game_launch::GameLaunch::default()
+        };
+        let read = || crate::game_settings::load_from(d, "a").unwrap();
+        let mangohud = read().mangohud;
+        assert_ne!(mangohud, crate::mangohud::Mode::Off);
+        assert!(save_settings(d, "a", Some(launch), None).unwrap().is_none());
+        assert_eq!((read().launch, read().mangohud), (launch, mangohud));
+        // Unchanged on the page: what another page wrote since stays.
+        save_settings(d, "a", None, None).unwrap();
+        assert_eq!(read().launch, launch);
+        std::fs::write(d.join("a.toml"), "damaged").unwrap();
+        let aside = save_settings(d, "a", None, None).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "damaged");
+    }
+
+    #[test]
+    fn a_new_process_name_is_a_rename() {
+        let mut g = GameOptimization::new("Game.exe");
+        assert!(g.renamed_from().is_none(), "a new one renames nothing");
+        g.opened = Some(Opened {
+            stem: "The Game".into(),
+            process: "Game.exe".into(),
+            users: true,
+        });
+        assert!(g.renamed_from().is_none());
+        g.profile.name = "other.exe".into();
+        assert_eq!(g.renamed_from(), Some("Game.exe"));
+        g.keep_original();
+        assert!(g.renamed_from().is_none() && g.stem().is_none());
+        // One falcond ships stays as it is: the save makes the user's own.
+        g.opened = Some(Opened {
+            stem: "Game.exe".into(),
+            process: "Game.exe".into(),
+            users: false,
+        });
+        assert!(g.renamed_from().is_none() && !g.is_users());
     }
 
     #[test]
