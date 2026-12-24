@@ -329,9 +329,13 @@ impl LibraryView {
             .unwrap_or(0);
         *self.sources.borrow_mut() = sources;
         self.source_filter.set_selected(selected);
-        // One launcher: nothing to choose.
+    }
+
+    /// Show the launcher filter in `advanced` mode, when there is more than
+    /// one to choose from.
+    fn show_source_filter(&self, advanced: bool) {
         self.source_filter
-            .set_visible(self.sources.borrow().len() > 1);
+            .set_visible(advanced && self.sources.borrow().len() > 1);
     }
 }
 
@@ -563,7 +567,9 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         crate::settings::follow_advanced(move |on| {
             add_btn.set_visible(on);
             import_btn.set_visible(on);
-            source_filter.set_visible(on);
+            if let Some(view) = weak.upgrade() {
+                view.show_source_filter(on);
+            }
             status_filter.set_visible(on);
             second.set_visible(on);
             if !on {
@@ -1014,6 +1020,7 @@ fn editor(
         Some(_) => ui::Reach::Nothing,
         None => ui::Reach::Unknown,
     };
+    game.native = card.is_some_and(|c| c.game.linux_build);
 
     if !game.title.is_empty() {
         page.add(&ui::scope_banner(ui::Scope::Game(&game.title)));
@@ -1097,6 +1104,7 @@ fn editor(
         card: card.cloned(),
         is_new,
         save_btn: save_btn.downgrade(),
+        refused: glib::WeakRef::new(),
     });
     EDITORS.with_borrow_mut(|editors| editors.push(Rc::downgrade(&editor)));
     {
@@ -1177,6 +1185,8 @@ struct Editor {
     /// Never saved yet.
     is_new: bool,
     save_btn: glib::WeakRef<gtk4::Button>,
+    /// What the last save was refused with, on screen until the next one.
+    refused: glib::WeakRef<adw::Toast>,
 }
 
 impl Editor {
@@ -1252,10 +1262,14 @@ impl Editor {
         let Some(nav) = self.nav() else {
             return false;
         };
+        if let Some(refused) = self.refused.upgrade() {
+            refused.dismiss();
+        }
         let g = match self.edited() {
             Ok(g) => g,
             Err(errors) => {
-                toast::error(&nav, &i18n("The profile was not saved"), &errors);
+                let refused = toast::refused(&nav, &i18n("The profile was not saved"), &errors);
+                self.refused.set(refused.as_ref());
                 return false;
             }
         };
@@ -1317,7 +1331,8 @@ impl Editor {
             }
             ui::Saved::Cancelled => return false,
             ui::Saved::Failed(why) => {
-                toast::error(&nav, &i18n("The profile was not saved"), &why);
+                let refused = toast::refused(&nav, &i18n("The profile was not saved"), &why);
+                self.refused.set(refused.as_ref());
                 return false;
             }
         };
@@ -1813,6 +1828,7 @@ fn show_library(view: &Rc<LibraryView>, scanned: &Shown) {
         .collect();
     view.entries.borrow_mut().clone_from(&entries);
     view.set_sources(&entries);
+    view.show_source_filter(scanned.advanced);
     let mut cards = Vec::with_capacity(entries.len());
     for (index, entry) in entries.into_iter().enumerate() {
         let nav_activate = view.nav.clone();
@@ -2234,7 +2250,7 @@ fn open_profile(entry: &game_card::Entry, nav: &adw::NavigationView) {
 /// the application menu in the user's language.
 pub(crate) fn source_label(source: bigame_core::games::Source) -> String {
     match source {
-        bigame_core::games::Source::Native => i18n("Native"),
+        bigame_core::games::Source::Native => i18n("Application menu"),
         other => other.label().to_owned(),
     }
 }

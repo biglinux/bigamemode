@@ -1358,6 +1358,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
                 }
             });
         });
+        notice::return_focus(&dialog, &picker.row);
         dialog.present(Some(&picker.row));
     });
 }

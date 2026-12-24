@@ -36,7 +36,7 @@ use crate::widgets::number_row::NumberRow;
 use crate::widgets::optimization::{
     Game, Machine, Picker, Reach, Scope, missing_row, mode_items, scheduler_items,
     scheduler_summary, scheduler_unavailable_row, vcache_items, vcache_name,
-    vcache_unsupported_row,
+    vcache_unsupported_row, where_tuning_is,
 };
 use crate::widgets::resolution::{self, SizePicker};
 
@@ -127,6 +127,8 @@ struct Live {
     /// What `OptiScaler` does in the game: AI Graphics, opened from here,
     /// changes it.
     optiscaler: RefCell<Vec<Feature>>,
+    /// The game is a Linux build, which Wine FSR never reaches.
+    native: Cell<bool>,
     /// Set while the page itself moves the rows.
     quiet: Cell<bool>,
     /// Set while the user is asked which of two upscalers to keep: the
@@ -176,7 +178,7 @@ impl Live {
         let (launch, mode) = at;
         (
             launch.upscales(general, mode, !reach.launcher_written()),
-            launch.over(general, mode).wine_fsr_enabled,
+            !self.native.get() && launch.over(general, mode).wine_fsr_enabled,
         )
     }
 
@@ -284,9 +286,9 @@ impl PerformanceFields {
         let blocked = Notice::new(
             Kind::Warning,
             &i18n("Performance mode is off in Tuning"),
-            &i18n(
+            &where_tuning_is(i18n(
                 "falcond then gives no game the performance profile. Turn it on in Tuning → Performance.",
-            ),
+            )),
         );
         let general_on = m.general.enable_performance_mode;
         blocked.set_visible(g.profile.performance_mode && !general_on);
@@ -806,7 +808,7 @@ impl GamescopeFields {
                         caps.as_ref(),
                         bigame_core::hardware::detect_session(),
                     );
-                    explain.set_subtitle(&format!(
+                    let mut text = format!(
                         "{} — {}",
                         if d.use_gamescope {
                             i18n("Gamescope would run")
@@ -814,7 +816,18 @@ impl GamescopeFields {
                             i18n("Gamescope would not run")
                         },
                         tr(&d.reason)
-                    ));
+                    );
+                    if mode == Mode::Auto
+                        && !d.use_gamescope
+                        && own.render.is_some_and(|(w, h)| w > 0 && h > 0)
+                        && own.config(&general, mode).output_width == 0
+                    {
+                        text.push('\n');
+                        text.push_str(&i18n(
+                            "The render size takes effect once an output size is chosen, here or in Tuning.",
+                        ));
+                    }
+                    explain.set_subtitle(&text);
                 }
                 let optiscaler = live.optiscaler_does(Feature::OptiScalerUpscaling);
                 collide.set_visible(optiscaler && own.upscales(&general, mode, !written));
@@ -918,6 +931,8 @@ impl ImageQualityFields {
             let quality = launch::wine_fsr_mode_picker(true, own.wine_fsr_mode);
             quality.row.set_subtitle_lines(4);
             group.add(&quality.row);
+            wine.row.set_visible(!game.native);
+            quality.row.set_visible(!game.native);
             live.follow(&wine, |id, l, _| l.wine_fsr = tri_of(id));
             live.follow(&quality, |id, l, _| {
                 l.wine_fsr_mode = launch::wine_fsr_mode_of(id);
@@ -1015,9 +1030,9 @@ impl ImageQualityFields {
             {
                 let l = Rc::downgrade(live);
                 let reach = game.reach;
-                // Once resolved, the notice says what is on now instead of
-                // vanishing.
-                let (conflicted, resolved) = (Cell::new(false), Cell::new(false));
+                // Once resolved, the notice says which one was kept, for as
+                // long as that one alone is on.
+                let (conflicted, resolved) = (Cell::new(false), Cell::new(None));
                 let (wine_row, quality_row) = (wine.row, quality.row);
                 let vkbasalt_row = vkbasalt.as_ref().map(|v| v.row.clone());
                 let what = i18n(
@@ -1092,9 +1107,8 @@ impl ImageQualityFields {
                     if up && wine_on && !live.asking.get() {
                         conflicted.set(true);
                         legacy.set_visible(true);
-                    } else if conflicted.get() {
-                        conflicted.set(false);
-                        resolved.set(true);
+                    } else if conflicted.replace(false) && up != wine_on {
+                        resolved.set(Some((up, wine_on)));
                         let kept = if wine_on {
                             "Wine FSR".to_owned()
                         } else {
@@ -1106,7 +1120,8 @@ impl ImageQualityFields {
                             &i18n("Resolved: %s is the only upscaler").replace("%s", &kept),
                             "",
                         );
-                    } else if !resolved.get() {
+                    } else if resolved.get() != Some((up, wine_on)) {
+                        resolved.set(None);
                         legacy.set_visible(false);
                     }
                 });
@@ -1147,11 +1162,18 @@ fn ai_graphics_row(game: &Game, live: &Rc<Live>) -> adw::ActionRow {
     }
     {
         let (l, row, known) = (Rc::downgrade(live), ai.clone(), game.target.is_some());
+        let unknown = if game.native {
+            i18n("For Windows games: this one is a Linux build")
+        } else if game.title.is_empty() {
+            i18n("Set up from the game's own card, in Games")
+        } else {
+            i18n("Needs the game's install folder, which its launcher does not record")
+        };
         live.on_refresh(move || {
             let Some(live) = l.upgrade() else { return };
             let installed = !live.optiscaler.borrow().is_empty();
             row.set_subtitle(&if !known {
-                i18n("Needs the game's install folder, which its launcher does not record")
+                unknown.clone()
             } else if installed {
                 i18n("OptiScaler installed by Big Game Mode for this game")
             } else {
@@ -1647,9 +1669,15 @@ impl GameFields {
             crate::i18n::N_("Image quality"),
             format!(
                 "{reaches} {}",
-                i18n(
-                    "What is left on “General configuration” follows Tuning: Wine FSR from the session environment, vkBasalt in the games Steam or Big Game Mode starts."
-                )
+                if matches!(game.reach, Reach::Heroic { .. }) {
+                    i18n(
+                        "What is left on “General configuration” keeps Heroic's own settings for this game.",
+                    )
+                } else {
+                    i18n(
+                        "What is left on “General configuration” follows Tuning: Wine FSR from the session environment, vkBasalt in the games Steam or Big Game Mode starts.",
+                    )
+                }
             ),
         );
         let frame_group = section(
@@ -1669,6 +1697,7 @@ impl GameFields {
         *live.launch.borrow_mut() = g.launch;
         live.mode.set(g.profile.gamescope_mode);
         live.optiscaler.replace(game.optiscaler.clone());
+        live.native.set(game.native);
 
         let target = game.target.clone();
         let dialog_live = Rc::downgrade(&live);

@@ -102,6 +102,7 @@ fn open_detected(
     let name_entry = adw::EntryRow::builder()
         .title(i18n("Program name (what you see in Task Manager)"))
         .text(&process)
+        .activates_default(true)
         .build();
     let name_group = adw::PreferencesGroup::new();
     name_group.add_css_class("wizard-input-card");
@@ -110,7 +111,7 @@ fn open_detected(
         "game",
         &i18n("Program Name"),
         &i18n(
-            "Enter the exact name of the executable you want to trigger this profile.\nExamples: minecraft, dota2, steam",
+            "Enter the exact name of the executable you want to trigger this profile.\nExamples: minecraft, dota2",
         ),
         name_group.upcast_ref(),
     );
@@ -176,9 +177,9 @@ fn open_detected(
         add(
             "mangohud",
             "MangoHud",
-            &i18n(
+            &ui::where_tuning_is(i18n(
                 "The performance overlay: frame rate, frame times, processor and graphics card. How it looks is chosen in Tuning → Monitoring.",
-            ),
+            )),
             fields.mangohud.group.upcast_ref(),
         );
     }
@@ -274,6 +275,7 @@ fn open_detected(
     toolbar.set_content(Some(&toasts));
     toolbar.add_bottom_bar(&nav_bar);
     dialog.set_child(Some(&toolbar));
+    dialog.set_default_widget(Some(&next_btn));
 
     let shown = {
         let name_entry = name_entry.clone();
@@ -354,10 +356,15 @@ fn open_detected(
     let save = {
         let (named, shown, ai_checks) = (Rc::clone(&named), Rc::clone(&shown), ai_checks.clone());
         let (btn, dialog) = (next_btn.downgrade(), dialog.downgrade());
+        // What the last try was refused with, on screen until the next one.
+        let refused = Rc::new(glib::WeakRef::<adw::Toast>::new());
         Rc::new(move || {
             let Some(btn) = btn.upgrade() else {
                 return;
             };
+            if let Some(refused) = refused.upgrade() {
+                refused.dismiss();
+            }
             if !named() {
                 return;
             }
@@ -365,22 +372,24 @@ fn open_detected(
             let (errors, _) = g.problems();
             if !errors.is_empty() {
                 let errors: Vec<String> = errors.iter().map(|e| i18n(e)).collect();
-                crate::widgets::toast::error(
+                let toast = crate::widgets::toast::refused(
                     &stack,
                     &i18n("The profile was not saved"),
                     &errors.join("\n"),
                 );
+                refused.set(toast.as_ref());
                 return;
             }
             let label = btn.label().unwrap_or_default();
             btn.set_sensitive(false);
             btn.set_label(&i18n("Saving…"));
             let ai = ai_choice(&ai_checks);
-            let (stack, dialog, on_saved, parent_w) = (
+            let (stack, dialog, on_saved, parent_w, refused) = (
                 stack.clone(),
                 dialog.clone(),
                 Rc::clone(&on_saved),
                 parent_w.clone(),
+                Rc::clone(&refused),
             );
             gtk4::glib::spawn_future_local(async move {
                 tracing::info!(profile = %g.profile.name, "wizard save requested");
@@ -417,7 +426,7 @@ fn open_detected(
                                 None => crate::widgets::toast::show(
                                     &parent_w,
                                     &i18n(
-                                        "AI Graphics needs the game's install folder, and no installed game runs as this program",
+                                        "AI Graphics needs the game's install folder, and none is known for this program",
                                     ),
                                 ),
                             }
@@ -428,11 +437,14 @@ fn open_detected(
                         crate::views::profiles::open(&existing);
                     }
                     ui::Saved::Cancelled => {}
-                    ui::Saved::Failed(why) => crate::widgets::toast::error(
-                        &stack,
-                        &i18n("The profile was not saved"),
-                        &why,
-                    ),
+                    ui::Saved::Failed(why) => {
+                        let toast = crate::widgets::toast::refused(
+                            &stack,
+                            &i18n("The profile was not saved"),
+                            &why,
+                        );
+                        refused.set(toast.as_ref());
+                    }
                 }
             });
         })

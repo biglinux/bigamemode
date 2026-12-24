@@ -29,6 +29,7 @@ use bigame_core::profiles::{Agreed, ChangedSince, Deleted, LinesLeftOut, Profile
 use bigame_core::video_config::VideoConfig;
 
 use crate::i18n::{error_text, i18n};
+use crate::widgets::launch;
 use crate::widgets::status::Chip;
 
 // ── The machine ─────────────────────────────────────────────────────────────
@@ -145,6 +146,8 @@ pub struct Game {
     pub optiscaler: Vec<Feature>,
     /// How its own launch settings reach it.
     pub reach: Reach,
+    /// It is a Linux build, which runs without Proton or Wine.
+    pub native: bool,
 }
 
 impl Game {
@@ -168,11 +171,25 @@ impl Game {
                 opt::optiscaler_features(process)
             },
             reach: Reach::Unknown,
+            native: false,
         }
     }
 }
 
 // ── Page structure ──────────────────────────────────────────────────────────
+
+/// `text`, which sends the person to Tuning, with how to reach it while the
+/// advanced options are hidden.
+#[must_use]
+pub fn where_tuning_is(text: String) -> String {
+    if crate::settings::load().advanced_mode {
+        return text;
+    }
+    format!(
+        "{text} {}",
+        i18n("Tuning is on the Optimization page once “Show advanced options” is on in Settings.")
+    )
+}
 
 /// Which settings a page shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -680,6 +697,25 @@ pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
             i18n("Not installed")
         },
     ));
+    if let Some((w, h)) = g.launch.output {
+        rows.push((
+            i18n("Output size"),
+            if w > 0 && h > 0 {
+                format!("{w} × {h}")
+            } else {
+                i18n("The same as the render size")
+            },
+        ));
+    }
+    if let Some(filter) = g.launch.filter {
+        rows.push((i18n("Upscaling filter"), launch::filter_name(filter)));
+    }
+    if let Some(sharpness) = g.launch.sharpness {
+        rows.push((i18n("FSR sharpness"), sharpness.to_string()));
+    }
+    if g.launch.frame_limit > 0 {
+        rows.push((i18n("Frame limit"), format!("{} FPS", g.launch.frame_limit)));
+    }
     let own_or_general = |own: Option<bool>, general: bool| match own {
         Some(v) => yes_no(v),
         None => inherit_label(&yes_no(general)),
@@ -688,6 +724,12 @@ pub fn summary(g: &GameOptimization, m: &Machine) -> Vec<(String, String)> {
         "Wine FSR".to_owned(),
         own_or_general(g.launch.wine_fsr, m.video.upscaling.wine_fsr_enabled),
     ));
+    if let Some(mode) = g.launch.wine_fsr_mode {
+        rows.push((i18n("Wine FSR quality"), launch::wine_fsr_mode_name(mode)));
+    }
+    if g.launch.fsr4_upgrade_off {
+        rows.push((i18n("FSR 4 in place of the game's FSR 3.1"), i18n("Off")));
+    }
     if bigame_core::capabilities::vkbasalt_installed() {
         rows.push((
             "vkBasalt".to_owned(),
