@@ -243,7 +243,22 @@ fn autostart_path() -> Option<PathBuf> {
 /// Whether Big Game Mode starts in the background at login.
 #[must_use]
 pub fn starts_at_login() -> bool {
-    autostart_path().is_some_and(|p| p.exists())
+    autostart_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|entry| entry_starts(&entry))
+}
+
+/// Whether the desktop starts this autostart entry. Its own settings switch
+/// one off with either key instead of deleting it.
+fn entry_starts(entry: &str) -> bool {
+    !entry.lines().any(|line| {
+        line.split_once('=')
+            .is_some_and(|(key, value)| match (key.trim(), value.trim()) {
+                ("Hidden", "true") => true,
+                ("X-GNOME-Autostart-enabled", value) => value.eq_ignore_ascii_case("false"),
+                _ => false,
+            })
+    })
 }
 
 /// Start, or stop starting, in the background at login.
@@ -273,8 +288,16 @@ const AUTOSTART_ENTRY: &str = "[Desktop Entry]\nType=Application\nName=Big Game 
     TryExec=bigame-ui\nExec=bigame-ui --background\nIcon=com.biglinux.BiGameMode\n\
     NoDisplay=true\nX-GNOME-Autostart-enabled=true\n";
 
+/// What earlier versions wrote.
+const OLDER_ENTRIES: &[&str] = &[
+    "[Desktop Entry]\nType=Application\nName=BiGame-mode\nExec=bigame-ui --background\n\
+     Icon=com.biglinux.BiGameMode\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+    "[Desktop Entry]\nType=Application\nName=Big Game Mode\nExec=bigame-ui --background\n\
+     Icon=com.biglinux.BiGameMode\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+];
+
 /// Bring an autostart entry an older version wrote up to [`AUTOSTART_ENTRY`];
-/// no entry stays no entry.
+/// no entry stays no entry, and one changed since stays as it is.
 pub fn refresh_autostart_entry() {
     let Some(path) = autostart_path() else {
         return;
@@ -286,7 +309,9 @@ pub fn refresh_autostart_entry() {
 
 fn refresh_entry(path: &Path) -> std::io::Result<()> {
     match std::fs::read_to_string(path) {
-        Ok(text) if text != AUTOSTART_ENTRY => write_atomic(path, AUTOSTART_ENTRY.as_bytes()),
+        Ok(text) if OLDER_ENTRIES.contains(&text.as_str()) => {
+            write_atomic(path, AUTOSTART_ENTRY.as_bytes())
+        }
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
@@ -388,14 +413,26 @@ mod tests {
         refresh_entry(&path).unwrap();
         assert!(!path.exists());
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(&path, "[Desktop Entry]\nExec=bigame-ui --background\n").unwrap();
+        for older in OLDER_ENTRIES {
+            std::fs::write(&path, older).unwrap();
+            refresh_entry(&path).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), AUTOSTART_ENTRY);
+        }
+        // Switched off in the desktop's settings: it stays off.
+        let off = AUTOSTART_ENTRY.replace("enabled=true", "enabled=false");
+        std::fs::write(&path, &off).unwrap();
         refresh_entry(&path).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            text.contains("\nTryExec=bigame-ui\n")
-                && text.contains("\nExec=bigame-ui --background\n")
-        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), off);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_entry_switched_off_elsewhere_does_not_start() {
+        assert!(entry_starts(AUTOSTART_ENTRY));
+        assert!(!entry_starts(&format!("{AUTOSTART_ENTRY}Hidden=true\n")));
+        assert!(!entry_starts(
+            &AUTOSTART_ENTRY.replace("enabled=true", "enabled=false")
+        ));
     }
 
     #[test]

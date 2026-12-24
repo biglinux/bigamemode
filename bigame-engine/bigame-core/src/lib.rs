@@ -29,6 +29,7 @@ pub mod heroic_launch;
 pub mod inventory;
 pub mod isa;
 pub mod launcher;
+pub mod launcher_change;
 pub mod launchers;
 pub mod library;
 pub mod logs;

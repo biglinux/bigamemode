@@ -275,9 +275,9 @@ impl Manifest {
     pub fn save(&self, state_dir: &Path) -> Result<()> {
         let path = Self::path(state_dir, &self.game_key);
         let dir = path.parent().context("manifest path has no parent")?;
-        let new_dir = !dir.exists();
+        let first = !path.exists();
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        if new_dir {
+        if first {
             // The game's folder entry must survive a crash too.
             std::fs::File::open(state_dir)?.sync_all()?;
         }

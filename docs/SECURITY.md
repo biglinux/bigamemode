@@ -202,7 +202,9 @@ tests in `bigame-daemon/src/validate.rs`.
 - Steam's launch options are edited only while Steam is closed, with a backup
   of the file before the first change and a read-back; they are read and
   written in Steam's own escapes, and only the words Big Game Mode recorded
-  adding are ever removed. The app id they are filed under must be all
+  adding are ever removed; for a game set up before it kept that record,
+  turning FSR 4 off removes `FSR4_UPGRADE=1` alone, from every account, and
+  leaves `%command%`. The app id they are filed under must be all
   digits: one from a crafted `appmanifest` in a shared library could
   otherwise write a block for another game.
 - OptiScaler's log in a game folder is read for Logs and the support report

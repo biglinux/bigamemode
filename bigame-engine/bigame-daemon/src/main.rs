@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
+use bigame_core::config;
 use bigame_core::profiles::{USER_PROFILES_DIRS, user_dir};
 use tracing::{Level, error, info, warn};
 use tracing_subscriber::FmtSubscriber;
@@ -130,7 +131,8 @@ impl BiGameDaemon {
         }
     }
 
-    /// Replace falcond's global configuration and ask it to reload.
+    /// Set these settings (`key = value` lines) in falcond's general
+    /// configuration, the rest of the file as it is, and have falcond read it.
     #[zbus(name = "ApplyFalcondConfig")]
     async fn apply_falcond_config(
         &self,
@@ -140,20 +142,26 @@ impl BiGameDaemon {
         self.authorize(&hdr, actions::WRITE_CONFIG).await?;
         let mut write = self.writes.lock().await;
         let path = Path::new(FALCOND_CONFIG);
-        let before = std::fs::read_to_string(path).unwrap_or_default();
-        validate::config_over(config_payload, &before).map_err(invalid)?;
+        let asked = validate::config_settings(config_payload).map_err(invalid)?;
+        let before = match std::fs::read_to_string(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(failed(&format!("read falcond config: {e}")));
+            }
+            read => read.unwrap_or_default(),
+        };
+        let after = config::rewritten(&before, &asked);
 
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| failed(&format!("create {}: {e}", parent.display())))?;
         }
-        let restarts = startup_settings(&before) != startup_settings(config_payload);
+        let restarts = startup_settings(&before) != startup_settings(&after);
         if restarts {
             backend::before_new_settings(&self.connection)
                 .await
                 .map_err(|e| failed(&format!("record what falcond found: {e:#}")))?;
         }
-        write_atomic(path, config_payload.as_bytes(), 0o644)
+        write_atomic(path, after.as_bytes(), 0o644)
             .map_err(|e| failed(&format!("write falcond config: {e:#}")))?;
 
         info!(path = FALCOND_CONFIG, "falcond configuration written");
@@ -466,21 +474,12 @@ async fn main() -> Result<()> {
 /// `enable_performance_mode` decides at start-up whether it connects to
 /// power-profiles-daemon at all (falcond 2.0.2, `daemon.zig`). A change to
 /// any of them needs a restart to take effect; anything else, a reload.
-fn startup_settings(text: &str) -> Vec<(String, String)> {
-    const KEYS: &[&str] = &[
-        "enable_performance_mode",
-        "scx_sched",
-        "scx_sched_props",
-        "vcache_mode",
-    ];
-    // Read the strict way the payload was validated, so a setting cannot sit
-    // where this reader misses it and falcond does not.
-    let mut found: Vec<(String, String)> = validate::config_settings(text)
-        .into_iter()
-        .filter(|(k, _)| KEYS.contains(&k.as_str()))
-        .collect();
-    found.sort();
-    found
+fn startup_settings(text: &str) -> (bool, [String; 3]) {
+    let read = config::parse(text);
+    (
+        read.enable_performance_mode,
+        [read.scx_sched, read.scx_sched_props, read.vcache_mode],
+    )
 }
 
 #[cfg(test)]

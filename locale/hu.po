@@ -227,9 +227,17 @@ msgstr "%s hibával bezárult"
 msgid "%s code, without its DLL"
 msgstr "%s kód, a DLL-je nélkül"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s could not be fixed: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/launcher_notice.rs:277
 msgid "%s could not be opened again"
 msgstr "%s újranyitása nem sikerült"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "%s could not be removed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/game_info.rs
 msgid "%s did not answer and is asked again later"
@@ -366,6 +374,14 @@ msgstr "%s elindítva a Big Game Mode indítási beállításaival"
 msgid "%s starts %s"
 msgstr "%s indítja a következőt: %s"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: another profile already matches %s"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: it runs a script, which Big Game Mode does not save"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2853
 msgid "%s switched on in the game's settings"
 msgstr "%s bekapcsolva a játék beállításaiban"
@@ -401,6 +417,10 @@ msgstr "Kérve: %s, de nincs betöltött ütemező"
 #: bigame-engine/bigame-ui/src/widgets/launcher_notice.rs:261
 msgid "%s was reopened with the current settings"
 msgstr "%s újranyitva a jelenlegi beállításokkal"
+
+#: bigame-core/src/migration.rs
+msgid "%s was saved as %s, but the old profile could not be removed: %s"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:317
 msgid "%s was saved for the connection, but NetworkManager does not report it in use yet"
@@ -516,6 +536,10 @@ msgstr "%s: a munkamenet környezetében. A Steam már nyitva volt, és megtartj
 #: bigame-engine/bigame-core/src/booster/report.rs:150
 msgid "%s: no measurable change"
 msgstr "%s: nincs mérhető változás"
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "%s: not applied"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/migration.rs:318
 msgid "%s: removed fields falcond ignores"
@@ -673,6 +697,10 @@ msgstr "Mikrokompozitor a játék körül: méretezés, képkockakorlát, stabil
 msgid "A native Linux game is capped only when Big Game Mode starts it (Games → Launch)."
 msgstr "Natív linuxos játéknál a korlát csak akkor érvényes, ha a Big Game Mode indítja (Játékok → Indítás)."
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "A new file cannot take every line of this profile"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "A new layout: what used to be seven pages is six, each with one purpose, and the game library says how each game runs on Linux."
 msgstr "Új elrendezés: a korábbi hét oldalból hat lett, mindegyik egy céllal, a játékkönyvtár pedig megmutatja, hogyan fut minden egyes játék Linuxon."
@@ -688,6 +716,10 @@ msgstr "Profil minden játékhoz"
 #: data/com.biglinux.BiGameMode.metainfo.xml:53
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "Egy profil csak akkor jelenik meg alkalmazottként, ha a falcond megerősíti, és a Kezdőlap, a rendszertálca és a Részletek mindig ugyanazt mutatják"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
@@ -2120,10 +2152,6 @@ msgstr "Törlés"
 msgid "Delete Profile"
 msgstr "Profil törlése"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1358
-msgid "Delete Profile?"
-msgstr "Profil törlése?"
-
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1962
 msgid "Delete profile"
 msgstr "Profil törlése"
@@ -2929,6 +2957,10 @@ msgstr "A Gamescope nem futna"
 msgid "Gamescope would run"
 msgstr "A Gamescope futna"
 
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "Gamescope's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/rules.rs:89
 msgid "Gamescope's frame limit (-r)"
 msgstr "A Gamescope képkockakorlátja (-r)"
@@ -3470,6 +3502,10 @@ msgstr "Journal és naplófájlok"
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:207
 msgid "Keep %s"
 msgstr "%s megtartása"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Keep both"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1705
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1821
@@ -4635,6 +4671,10 @@ msgstr "Egy szabály végigvonul a projekten: semmit sem kínál fel, amire a g�
 msgid "One view"
 msgstr "Egy nézetben"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/game_info.rs
 msgid "Online game information is off in Settings"
 msgstr ""
@@ -4698,6 +4738,10 @@ msgstr "Egy játék elindítása után nyisd meg az Optimalizálás oldalt, hogy
 msgid "Open Tuning"
 msgstr "Hangolás megnyitása"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:221
 msgid "Open its menu (⋮) and choose Create with Wizard, or Edit when it already has a profile."
 msgstr "Nyisd meg a menüjét (⋮), és válaszd a Létrehozás varázslóval pontot, vagy a Szerkesztést, ha már van profilja."
@@ -4705,6 +4749,10 @@ msgstr "Nyisd meg a menüjét (⋮), és válaszd a Létrehozás varázslóval p
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1255
 msgid "Open official page"
 msgstr "Hivatalos oldal megnyitása"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open the existing one"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:115
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:127
@@ -5232,10 +5280,6 @@ msgstr "Profil ehhez: %s"
 msgid "Profile imported"
 msgstr "Profil importálva"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:729
-msgid "Profile imported via drag-and-drop"
-msgstr "Profil importálva húzás és ejtés segítségével"
-
 #: bigame-engine/bigame-core/src/profiles.rs:241
 #: bigame-engine/bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
@@ -5544,10 +5588,6 @@ msgstr "Újragenerálás"
 msgid "Reinstall falcond. If it keeps happening, report it and include the Support report."
 msgstr "Telepítse újra a falcondot. Ha ismét előfordul, jelentse, és csatolja a Támogatási jelentést."
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1359
-msgid "Remove \"%s\" permanently?"
-msgstr "\"%s\" végleges eltávolítása?"
-
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1081
 msgid "Remove the launch option"
 msgstr "Az indítási opció eltávolítása"
@@ -5555,6 +5595,14 @@ msgstr "Az indítási opció eltávolítása"
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2912
 msgid "Removing the launch option…"
 msgstr "Az indítási opció eltávolítása…"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename this profile?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:341
 #: bigame-engine/bigame-ui/src/views/tuning.rs:728
@@ -5595,6 +5643,10 @@ msgstr "A Javítás visszateszi a hiányzó fájlokat; egy módosított bináris
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr "A Javítás most semmit nem tesz vissza ebbe a játékba; a Játékgrafika visszaállítása eltávolítja, amit a Big Game Mode elhelyezett"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Replace it"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
 msgid "Report copied"
@@ -5826,6 +5878,14 @@ msgstr "Elmented előbb a profilt?"
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:860
 msgid "Save to file…"
 msgstr "Mentés fájlba…"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save without them"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save your changes?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2962
 msgid "Save your choice?"
@@ -6671,6 +6731,10 @@ msgstr "A legújabb stabil kiadás az OptiScaler GitHub-oldalán, soha nem rége
 msgid "The notice names what was in the game besides the game itself, read from the game while it ran, with the game's reason"
 msgstr "Az értesítés megnevezi, mi volt a játékban magán a játékon kívül, a futó játékból kiolvasva, a játék által megadott okkal együtt"
 
+#: bigame-engine/bigame-ui/src/profile_offer.rs
+msgid "The old profile is still there: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/app.rs:543
 msgid "The per-game optimization service failed, so games are not being optimized."
 msgstr "A játékonkénti optimalizálási szolgáltatás hibát jelzett, így a játékok nincsenek optimalizálva."
@@ -6728,6 +6792,10 @@ msgstr "A profil sched-ext ütemezőt kér, de ezen a gépen nem lehet átkapcso
 #: bigame-engine/bigame-ui/src/views/profiles.rs:2067
 msgid "The profile for %s will be removed. This cannot be undone."
 msgstr "%s profilja törlésre kerül. Ez nem vonható vissza."
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "The profile has changes that are not saved."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:357
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:410
@@ -6898,6 +6966,14 @@ msgstr "Ennek a játéknak a beállítása megmarad, és akkor érvényesül, am
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1255
 msgid "This game's settings"
 msgstr "A játék beállításai"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "This game's settings file is damaged, so its settings start over. The damaged file is kept as %s"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This is the profile for %a. Rename it, and it is for %b only; keep both, and %a keeps the profile it has."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:305
 msgid "This kernel has no sched-ext"
@@ -7833,6 +7909,10 @@ msgstr "Igen, a Hangolás szerint"
 msgid "Yes, by the game's profile (Always)"
 msgstr "Igen, a játék profilja szerint (Mindig)"
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "You already have a profile for %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1721
 msgid "Your choice"
 msgstr "A választásod"
@@ -7920,6 +8000,10 @@ msgstr "egy rendszergazda letiltotta a falcond szolgáltatását (masked), ezér
 #: bigame-engine/bigame-core/src/graphics/backend.rs:36
 msgid "an external component Big Game Mode does not distribute, install or remove"
 msgstr "egy külső komponens, amelyet a Big Game Mode nem terjeszt, nem telepít és nem távolít el"
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "an original could not go back, as its folder is not in the game any more; it was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/plan.rs:721
 msgid "another tool already hooks the game"
@@ -8319,6 +8403,10 @@ msgstr "A falcond általános Proton-profilja"
 msgid "falcond's general Proton profile is applied: this game has no profile of its own"
 msgstr "A falcond általános Proton-profilja alkalmazva: ennek a játéknak nincs saját profilja"
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "falcond's own profile for this game applies in its place."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:317
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "A falcond saját beállításai, a CPU governor, a sched-ext elérhetősége, az ezen build által elfogadott Gamescope-opciók és a környezeti fájl."
@@ -8517,6 +8605,10 @@ msgstr "a képkocka-generálása kísérleti, és késleltetést ad hozzá"
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr "a naplója megnevezi, mi hiányzik; a Big Game Mode nem módosítja a fájljait"
 
+#: bigame-engine/bigame-core/src/graphics/mod.rs
+msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:758
 msgid "jitter"
 msgstr "jitter"
@@ -8649,6 +8741,10 @@ msgstr "Az lsfg-vk könnyebb modellje"
 #: bigame-engine/bigame-core/src/fg.rs:722
 msgid "lsfg-vk's profile “%s” also covers other games; change this game's frame generation in lsfg-vk-ui"
 msgstr "az lsfg-vk „%s” profilja más játékokra is vonatkozik; ennek a játéknak a képkocka-generálását az lsfg-vk-ui-ban módosítsd"
+
+#: bigame-core/src/fg.rs
+msgid "lsfg-vk's settings file is of a version Big Game Mode does not write; change it in lsfg-vk-ui instead"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:305
 msgid "lsfg-vk: the global switch, your Lossless.dll and each game's multiplier. It raises the frame rate you see, not the one the game renders."
@@ -9149,6 +9245,10 @@ msgstr "a futtatható fájl 32 bites, a Direct3D 12-es játékok pedig 64 bitese
 msgid "the executable links %s"
 msgstr "a futtatható fájl ezt linkeli: %s"
 
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:261
 msgid "the game has just started; OptiScaler has not reported yet"
 msgstr "a játék épp most indult; az OptiScaler még nem jelzett vissza"
@@ -9417,10 +9517,6 @@ msgstr "a PROTON_FSR4_UPGRADE=1 (GE-Proton, amely a szolgáltatót is letölti) 
 #: bigame-engine/bigame-core/src/vkbasalt.rs:280
 msgid "the vkBasalt shaders are not all in place"
 msgstr "a vkBasalt shaderei nincsenek mind a helyükön"
-
-#: bigame-engine/bigame-ui/src/profile_offer.rs:333
-msgid "the worker thread failed"
-msgstr "a munkaszál hibát jelzett"
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:326
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:612

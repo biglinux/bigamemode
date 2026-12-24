@@ -370,14 +370,25 @@ pub(super) fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String> {
 /// Returns an error — and removes anything partly written — if the listing
 /// or the result is not acceptable or `bsdtar` fails.
 pub fn extract_safely(archive: &Path, dest: &Path) -> Result<()> {
+    extract_up_to(archive, dest, MAX_UNPACKED, listed_size)
+}
+
+/// [`extract_safely`] with its size limit, and what reads the size an archive
+/// says it unpacks to: an archive can say less than it holds.
+fn extract_up_to(
+    archive: &Path,
+    dest: &Path,
+    max: u64,
+    listed: fn(&str) -> Option<u64>,
+) -> Result<()> {
     ensure!(!dest.exists(), "{} already exists", dest.display());
     let verbose = run("bsdtar", &["-tvf".as_ref(), archive.as_os_str()])?;
     let names = run("bsdtar", &["-tf".as_ref(), archive.as_os_str()])?;
     check_listing(&verbose, &names)?;
     // The sizes it lists, checked before anything is written; what was
     // written is checked again after.
-    if let Some(listed) = listed_size(&verbose) {
-        ensure!(listed <= MAX_UNPACKED, "archive lists {listed} bytes");
+    if let Some(listed) = listed(&verbose) {
+        ensure!(listed <= max, "archive lists {listed} bytes");
     }
     let tmp = dest.with_extension("unpacking");
     let _ = std::fs::remove_dir_all(&tmp);
@@ -409,7 +420,7 @@ pub fn extract_safely(archive: &Path, dest: &Path) -> Result<()> {
                 }
             }
         }
-        ensure!(total <= MAX_UNPACKED, "archive unpacks to {total} bytes");
+        ensure!(total <= max, "archive unpacks to {total} bytes");
         std::fs::rename(&tmp, dest)?;
         Ok(())
     })();
@@ -430,6 +441,17 @@ pub fn extract_safely(archive: &Path, dest: &Path) -> Result<()> {
 /// # Errors
 /// Returns an error if the download fails or does not match the release.
 pub fn fetch(cache: &Path, release: &Release) -> Result<Cached> {
+    fetch_with(cache, release, &|part, url| {
+        run("curl", &download_args(&release.size.to_string(), part, url)).map(drop)
+    })
+}
+
+/// [`fetch`], with `get` to download a URL to a file.
+fn fetch_with(
+    cache: &Path,
+    release: &Release,
+    get: &dyn Fn(&Path, &str) -> Result<()>,
+) -> Result<Cached> {
     if let Some(c) = cached(cache, release) {
         return Ok(c);
     }
@@ -455,12 +477,11 @@ pub fn fetch(cache: &Path, release: &Release) -> Result<Cached> {
     let archive = dir.join(&release.asset);
     // The archive is kept beside what it unpacked to: a damaged copy is
     // unpacked again from it, once it still hashes as published.
-    let kept = archive.is_file() && sha256_file(&archive)? == release.sha256;
-    if kept {
+    if archive.is_file() && check_hash(release, &archive).is_ok() {
         tracing::info!(target: "graphics", version = %release.version,
             "unpacking the kept OptiScaler archive again");
     } else {
-        download(release, &url, &dir, &archive)?;
+        download(release, &url, &dir, &archive, get)?;
     }
     let unpacked = dir.join("files");
     match std::fs::remove_dir_all(&unpacked) {
@@ -489,7 +510,13 @@ pub fn fetch(cache: &Path, release: &Release) -> Result<Cached> {
 
 /// Download `release` from `url` to `archive`, checked by its hash before
 /// it is given that name.
-fn download(release: &Release, url: &str, dir: &Path, archive: &Path) -> Result<()> {
+fn download(
+    release: &Release,
+    url: &str,
+    dir: &Path,
+    archive: &Path,
+    get: &dyn Fn(&Path, &str) -> Result<()>,
+) -> Result<()> {
     let part = dir.join("download.part");
     match std::fs::remove_file(&part) {
         Ok(()) => {}
@@ -497,42 +524,54 @@ fn download(release: &Release, url: &str, dir: &Path, archive: &Path) -> Result<
         Err(e) => return Err(e).with_context(|| format!("remove {}", part.display())),
     }
     tracing::info!(target: "graphics", %url, "downloading OptiScaler");
-    run(
-        "curl",
-        &[
-            // First, or it is ignored: no ~/.curlrc may change what this does.
-            "--disable".as_ref(),
-            "--fail".as_ref(),
-            "--silent".as_ref(),
-            "--show-error".as_ref(),
-            "--location".as_ref(),
-            "--proto".as_ref(),
-            "=https".as_ref(),
-            "--proto-redir".as_ref(),
-            "=https".as_ref(),
-            "--max-filesize".as_ref(),
-            release.size.to_string().as_ref(),
-            // A stalled server fails the download instead of hanging it.
-            "--connect-timeout".as_ref(),
-            "20".as_ref(),
-            "--speed-limit".as_ref(),
-            "1024".as_ref(),
-            "--speed-time".as_ref(),
-            "60".as_ref(),
-            "--output".as_ref(),
-            part.as_os_str(),
-            url.as_ref(),
-        ],
-    )?;
-    let got = sha256_file(&part)?;
-    if got != release.sha256 {
+    get(&part, url)?;
+    if let Err(e) = check_hash(release, &part) {
         let _ = std::fs::remove_file(&part);
-        bail!(UserError::with(
-            N_("download does not match %s: SHA-256 %s"),
-            [release.tag.clone(), got]
-        ));
+        return Err(e);
     }
     std::fs::rename(&part, archive)?;
+    Ok(())
+}
+
+/// What `curl` is run with to download `url` to `part`, refusing more than
+/// `size` bytes.
+fn download_args<'a>(size: &'a str, part: &'a Path, url: &'a str) -> [&'a std::ffi::OsStr; 20] {
+    [
+        // First, or it is ignored: no ~/.curlrc may change what this does.
+        "--disable".as_ref(),
+        "--fail".as_ref(),
+        "--silent".as_ref(),
+        "--show-error".as_ref(),
+        "--location".as_ref(),
+        "--proto".as_ref(),
+        "=https".as_ref(),
+        "--proto-redir".as_ref(),
+        "=https".as_ref(),
+        "--max-filesize".as_ref(),
+        size.as_ref(),
+        // A stalled server fails the download instead of hanging it.
+        "--connect-timeout".as_ref(),
+        "20".as_ref(),
+        "--speed-limit".as_ref(),
+        "1024".as_ref(),
+        "--speed-time".as_ref(),
+        "60".as_ref(),
+        "--output".as_ref(),
+        part.as_os_str(),
+        url.as_ref(),
+    ]
+}
+
+/// Refuse a file that is not the asset `release` publishes.
+fn check_hash(release: &Release, file: &Path) -> Result<()> {
+    let got = sha256_file(file)?;
+    ensure!(
+        got == release.sha256,
+        UserError::with(
+            N_("download does not match %s: SHA-256 %s"),
+            [release.tag.clone(), got]
+        )
+    );
     Ok(())
 }
 
@@ -1355,6 +1394,170 @@ mod tests {
         );
     }
 
+    /// A release archive in `dir`, and the release that names it.
+    fn packed(dir: &Path) -> (PathBuf, Release) {
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("OptiScaler.dll"), b"MZ optiscaler").unwrap();
+        let archive = dir.join("packed.zip");
+        run(
+            "bsdtar",
+            &[
+                "--format".as_ref(),
+                "zip".as_ref(),
+                "-cf".as_ref(),
+                archive.as_os_str(),
+                "-C".as_ref(),
+                src.as_os_str(),
+                "OptiScaler.dll".as_ref(),
+            ],
+        )
+        .unwrap();
+        let release = Release {
+            tag: "v9.9.9".into(),
+            version: "9.9.9".into(),
+            asset: "Optiscaler_9.9.9.7z".into(),
+            sha256: sha256_file(&archive).unwrap(),
+            size: std::fs::metadata(&archive).unwrap().len(),
+            published: String::new(),
+        };
+        (archive, release)
+    }
+
+    #[test]
+    fn a_download_that_is_not_the_release_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, release) = packed(dir.path());
+        let cache = dir.path().join("cache");
+        let kept = cache.join("9.9.9").join(&release.asset);
+        let wrong = |part: &Path, _: &str| Ok(std::fs::write(part, b"something else")?);
+        assert!(fetch_with(&cache, &release, &wrong).is_err());
+        let left: Vec<_> = std::fs::read_dir(cache.join("9.9.9"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, [".lock"], "nothing of it is kept");
+        // A kept archive that was changed is not unpacked, but fetched again.
+        std::fs::write(&kept, b"changed").unwrap();
+        assert!(fetch_with(&cache, &release, &|_, _| bail!("offline")).is_err());
+        let right = |part: &Path, url: &str| {
+            assert_eq!(url, release.url());
+            std::fs::copy(&archive, part)?;
+            Ok(())
+        };
+        fetch_with(&cache, &release, &right).unwrap();
+        assert_eq!(sha256_file(&kept).unwrap(), release.sha256);
+        // Larger than any release: refused before it is asked for.
+        let huge = Release {
+            version: "9.9.8".into(),
+            size: MAX_ARCHIVE + 1,
+            ..release.clone()
+        };
+        assert!(fetch_with(&cache, &huge, &right).is_err());
+    }
+
+    #[test]
+    fn two_fetches_at_once_download_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, release) = packed(dir.path());
+        let cache = dir.path().join("cache");
+        let downloads = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    fetch_with(&cache, &release, &|part, _| {
+                        downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        std::fs::copy(&archive, part)?;
+                        Ok(())
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(downloads.into_inner(), 1);
+    }
+
+    #[test]
+    fn a_cached_copy_of_something_else_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, release) = packed(dir.path());
+        let cache = dir.path().join("cache");
+        let c = fetch_with(&cache, &release, &|part, _| {
+            std::fs::copy(&archive, part)?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(cached(&cache, &release).is_some());
+        // The same version, published again with other contents.
+        let again = Release {
+            sha256: "ab".repeat(32),
+            ..release.clone()
+        };
+        assert!(cached(&cache, &again).is_none());
+        // A link to the same bytes is not the file that was unpacked.
+        let dll = c.dir.join("OptiScaler.dll");
+        std::fs::remove_file(&dll).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("src/OptiScaler.dll"), &dll).unwrap();
+        assert!(cached(&cache, &release).is_none());
+        // A version is a name in the cache, never a path out of it.
+        let evil = Cached {
+            release: Release {
+                version: "../evil".into(),
+                ..release
+            },
+            ..c
+        };
+        std::fs::create_dir(dir.path().join("evil")).unwrap();
+        std::fs::write(
+            dir.path().join("evil/release.json"),
+            serde_json::to_string(&evil).unwrap(),
+        )
+        .unwrap();
+        assert!(cached_version(&cache, "../evil").is_none());
+    }
+
+    #[test]
+    fn curl_takes_https_alone_and_no_more_than_the_release() {
+        let args = download_args(
+            "55",
+            Path::new("/c/download.part"),
+            "https://x.invalid/a.7z",
+        );
+        assert_eq!(
+            args[0], "--disable",
+            "only as the first is ~/.curlrc left out"
+        );
+        for (name, value) in [
+            ("--proto", "=https"),
+            ("--proto-redir", "=https"),
+            ("--max-filesize", "55"),
+            ("--output", "/c/download.part"),
+        ] {
+            assert!(
+                args.windows(2).any(|w| w[0] == name && w[1] == value),
+                "{name} {value}"
+            );
+        }
+        assert!(args.contains(&"--fail".as_ref()));
+        assert_eq!(args.last().unwrap(), &"https://x.invalid/a.7z");
+    }
+
+    #[test]
+    fn an_archive_larger_than_the_limit_is_not_unpacked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, _) = packed(dir.path());
+        let out = dir.path().join("out");
+        let gone = || !out.exists() && !out.with_extension("unpacking").exists();
+        // By what it lists, and by what it holds when it lists nothing.
+        assert!(extract_up_to(&archive, &out, 1 << 20, |_| Some(1 << 21)).is_err());
+        assert!(gone());
+        assert!(extract_up_to(&archive, &out, 5, |_| None).is_err());
+        assert!(gone());
+        extract_up_to(&archive, &out, 1 << 20, listed_size).unwrap();
+        assert!(out.join("OptiScaler.dll").is_file());
+    }
+
     #[test]
     fn frame_generation_adds_its_runtime_and_ini_keys() {
         let mut o = opts(Input::Xess, Output::Fsr, Api::Dx12);
@@ -1671,6 +1874,9 @@ mod tests {
         );
         assert!(one(&json.replace(r#""prerelease":false"#, r#""prerelease":true"#)).is_none());
         assert!(one(&json.replace("sha256:ABCDEF", "md5:ABCDEF")).is_none());
+        assert!(one(&json.replace("sha256:ABCDEF", "sha256:ABCDE")).is_none());
+        assert!(one(&json.replace("sha256:ABCDEF", "sha256:XBCDEF")).is_none());
+        assert!(one(&json.replace("-final.7z", "-$(id).7z")).is_none());
         assert!(one(&json.replace(".7z", ".7z/../../x")).is_none());
         let two = json.replace("}]}", r#"},{"name":"b.7z","size":1,"digest":null}]}"#);
         assert!(one(&two).is_none());

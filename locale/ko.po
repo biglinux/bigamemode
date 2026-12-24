@@ -210,9 +210,17 @@ msgstr "%s이(가) 오류로 종료됨"
 msgid "%s code, without its DLL"
 msgstr "%s 코드, DLL 없음"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s could not be fixed: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/launcher_notice.rs:277
 msgid "%s could not be opened again"
 msgstr "%s을(를) 다시 열 수 없습니다"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "%s could not be removed"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/game_info.rs
 msgid "%s did not answer and is asked again later"
@@ -349,6 +357,14 @@ msgstr "%s이(가) Big Game Mode의 실행 설정으로 시작됨"
 msgid "%s starts %s"
 msgstr "%s이(가) %s을(를) 시작합니다"
 
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: another profile already matches %s"
+msgstr ""
+
+#: bigame-engine/bigame-core/src/migration.rs
+msgid "%s stays as it is: it runs a script, which Big Game Mode does not save"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2853
 msgid "%s switched on in the game's settings"
 msgstr "게임 설정에서 %s 켜짐"
@@ -384,6 +400,10 @@ msgstr "%s을(를) 요청했지만 로드된 스케줄러가 없습니다"
 #: bigame-engine/bigame-ui/src/widgets/launcher_notice.rs:261
 msgid "%s was reopened with the current settings"
 msgstr "현재 설정으로 %s을(를) 다시 열었습니다"
+
+#: bigame-core/src/migration.rs
+msgid "%s was saved as %s, but the old profile could not be removed: %s"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/dns.rs:317
 msgid "%s was saved for the connection, but NetworkManager does not report it in use yet"
@@ -499,6 +519,10 @@ msgstr "%s: 세션 환경에 설정됨. Steam이 이미 열려 있었고 시작�
 #: bigame-engine/bigame-core/src/booster/report.rs:150
 msgid "%s: no measurable change"
 msgstr "%s: 측정 가능한 변화 없음"
+
+#: bigame-engine/bigame-ui/src/views/home.rs
+msgid "%s: not applied"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/migration.rs:318
 msgid "%s: removed fields falcond ignores"
@@ -656,6 +680,10 @@ msgstr "게임을 감싸는 마이크로 컴포지터: 스케일링, 프레임 �
 msgid "A native Linux game is capped only when Big Game Mode starts it (Games → Launch)."
 msgstr "네이티브 Linux 게임은 Big Game Mode가 실행할 때만 프레임이 제한됩니다(게임 → 실행)."
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "A new file cannot take every line of this profile"
+msgstr ""
+
 #: data/com.biglinux.BiGameMode.metainfo.xml:49
 msgid "A new layout: what used to be seven pages is six, each with one purpose, and the game library says how each game runs on Linux."
 msgstr "새 레이아웃: 일곱 페이지였던 것이 각각 하나의 목적을 가진 여섯 페이지가 되었고, 게임 라이브러리는 각 게임이 Linux에서 어떻게 실행되는지 알려 줍니다."
@@ -671,6 +699,10 @@ msgstr "게임마다 프로필"
 #: data/com.biglinux.BiGameMode.metainfo.xml:53
 msgid "A profile is shown as applied only when falcond confirms it, and Home, the tray and Details always agree"
 msgstr "프로필은 falcond가 확인한 경우에만 적용됨으로 표시되며, 홈, 트레이, 세부 정보는 항상 일치합니다"
+
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "A profile's name takes only letters without accents, digits, spaces and . _ - +"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:131
 msgid "A sched-ext scheduler can smooth frame times in some games. Leave it on the general configuration unless a game stutters; the (i) buttons explain each choice."
@@ -2102,10 +2134,6 @@ msgstr "삭제"
 msgid "Delete Profile"
 msgstr "프로필 삭제"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1358
-msgid "Delete Profile?"
-msgstr "프로필을 삭제하시겠습니까?"
-
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1962
 msgid "Delete profile"
 msgstr "프로필 삭제"
@@ -2911,6 +2939,10 @@ msgstr "Gamescope가 실행되지 않음"
 msgid "Gamescope would run"
 msgstr "Gamescope가 실행됨"
 
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "Gamescope's FSR 1 upscales the finished image from outside the game: spatial, less sharp than a temporal upscaler, but it needs nothing from the game"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/rules.rs:89
 msgid "Gamescope's frame limit (-r)"
 msgstr "Gamescope의 프레임 제한 (-r)"
@@ -3452,6 +3484,10 @@ msgstr "Journal과 로그 파일"
 #: bigame-engine/bigame-ui/src/widgets/notice.rs:207
 msgid "Keep %s"
 msgstr "%s 유지"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Keep both"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1705
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1821
@@ -4617,6 +4653,10 @@ msgstr "프로젝트 전체를 관통하는 규칙이 하나 있습니다: 컴�
 msgid "One view"
 msgstr "한눈에"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Only an administrator can write these lines there, by hand:"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/game_info.rs
 msgid "Online game information is off in Settings"
 msgstr ""
@@ -4680,6 +4720,10 @@ msgstr "게임을 시작한 후 최적화를 열어 실제로 적용된 내용�
 msgid "Open Tuning"
 msgstr "조정 열기"
 
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:221
 msgid "Open its menu (⋮) and choose Create with Wizard, or Edit when it already has a profile."
 msgstr "메뉴(⋮)를 열고 마법사로 만들기를 선택하거나, 이미 프로필이 있으면 편집을 선택하세요."
@@ -4687,6 +4731,10 @@ msgstr "메뉴(⋮)를 열고 마법사로 만들기를 선택하거나, 이미 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1255
 msgid "Open official page"
 msgstr "공식 페이지 열기"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Open the existing one"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/records/crashes.rs:115
 #: bigame-engine/bigame-ui/src/widgets/crash_notice.rs:127
@@ -5214,10 +5262,6 @@ msgstr "%s 프로필"
 msgid "Profile imported"
 msgstr "프로필 가져오기 완료"
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:729
-msgid "Profile imported via drag-and-drop"
-msgstr "드래그 앤 드롭으로 가져온 프로필"
-
 #: bigame-engine/bigame-core/src/profiles.rs:241
 #: bigame-engine/bigame-core/src/profiles.rs:297
 msgid "Profile name contains invalid path characters"
@@ -5526,10 +5570,6 @@ msgstr "다시 생성"
 msgid "Reinstall falcond. If it keeps happening, report it and include the Support report."
 msgstr "falcond를 다시 설치하세요. 계속 발생하면 지원 보고서를 첨부해 보고하세요."
 
-#: bigame-engine/bigame-ui/src/views/profiles.rs:1359
-msgid "Remove \"%s\" permanently?"
-msgstr "\"%s\"을(를) 영구적으로 제거하시겠습니까?"
-
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1081
 msgid "Remove the launch option"
 msgstr "실행 옵션 제거"
@@ -5537,6 +5577,14 @@ msgstr "실행 옵션 제거"
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2912
 msgid "Removing the launch option…"
 msgstr "실행 옵션 제거 중…"
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "Rename this profile?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/pipeline.rs:341
 #: bigame-engine/bigame-ui/src/views/tuning.rs:728
@@ -5577,6 +5625,10 @@ msgstr "복구하면 누락된 파일이 되돌아옵니다. 변경된 바이너
 #: bigame-engine/bigame-core/src/graphics/mod.rs:1593
 msgid "Repair puts nothing back in this game now; Restore Game Graphics removes what Big Game Mode placed"
 msgstr "지금은 복구가 이 게임에 되돌릴 것이 없습니다. 게임 그래픽 복원은 Big Game Mode가 배치한 것을 제거합니다"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Replace it"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:917
 msgid "Report copied"
@@ -5808,6 +5860,14 @@ msgstr "먼저 프로필을 저장할까요?"
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:860
 msgid "Save to file…"
 msgstr "파일로 저장…"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save without them"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "Save your changes?"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:2962
 msgid "Save your choice?"
@@ -6652,6 +6712,10 @@ msgstr "OptiScaler GitHub 페이지의 최신 안정 릴리스로, 테스트된 
 msgid "The notice names what was in the game besides the game itself, read from the game while it ran, with the game's reason"
 msgstr "알림에는 게임 자체 외에 게임에 들어 있던 것(게임이 실행되는 동안 읽은 것)과 게임이 밝힌 이유가 표시됩니다"
 
+#: bigame-engine/bigame-ui/src/profile_offer.rs
+msgid "The old profile is still there: %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/app.rs:543
 msgid "The per-game optimization service failed, so games are not being optimized."
 msgstr "게임별 최적화 서비스가 실패하여 게임이 최적화되지 않고 있습니다."
@@ -6709,6 +6773,10 @@ msgstr "프로필이 sched-ext 스케줄러를 요청하지만 이 컴퓨터에�
 #: bigame-engine/bigame-ui/src/views/profiles.rs:2067
 msgid "The profile for %s will be removed. This cannot be undone."
 msgstr "%s의 프로필이 제거됩니다. 이 작업은 되돌릴 수 없습니다."
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "The profile has changes that are not saved."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:357
 #: bigame-engine/bigame-ui/src/views/profile_wizard.rs:410
@@ -6878,6 +6946,14 @@ msgstr "이 게임의 설정은 유지되며, 조정에서 lsfg-vk를 켜면 적
 #: bigame-engine/bigame-ui/src/views/profiles.rs:1255
 msgid "This game's settings"
 msgstr "이 게임의 설정"
+
+#: bigame-engine/bigame-ui/src/widgets/optimization.rs
+msgid "This game's settings file is damaged, so its settings start over. The damaged file is kept as %s"
+msgstr ""
+
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "This is the profile for %a. Rename it, and it is for %b only; keep both, and %a keeps the profile it has."
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/views/details/performance.rs:305
 msgid "This kernel has no sched-ext"
@@ -7812,6 +7888,10 @@ msgstr "예, 조정에 따름"
 msgid "Yes, by the game's profile (Always)"
 msgstr "예, 게임 프로필에 따름 (항상)"
 
+#: bigame-engine/bigame-core/src/profiles.rs
+msgid "You already have a profile for %s"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/ai_graphics.rs:1721
 msgid "Your choice"
 msgstr "사용자 선택"
@@ -7899,6 +7979,10 @@ msgstr "관리자가 falcond 서비스를 차단하여(masked) 시작되지 않�
 #: bigame-engine/bigame-core/src/graphics/backend.rs:36
 msgid "an external component Big Game Mode does not distribute, install or remove"
 msgstr "Big Game Mode가 배포, 설치, 제거하지 않는 외부 구성 요소"
+
+#: bigame-engine/bigame-ui/src/views/ai_graphics.rs
+msgid "an original could not go back, as its folder is not in the game any more; it was kept in %s"
+msgstr ""
 
 #: bigame-engine/bigame-core/src/graphics/plan.rs:721
 msgid "another tool already hooks the game"
@@ -8297,6 +8381,10 @@ msgstr "falcond의 일반 Proton 프로필"
 msgid "falcond's general Proton profile is applied: this game has no profile of its own"
 msgstr "falcond의 일반 Proton 프로필이 적용됨: 이 게임에는 자체 프로필이 없습니다"
 
+#: bigame-engine/bigame-ui/src/views/profiles.rs
+msgid "falcond's own profile for this game applies in its place."
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:317
 msgid "falcond's own settings, the CPU governor, sched-ext availability, the Gamescope options this build accepts, and the environment file."
 msgstr "falcond 자체 설정, CPU 거버너, sched-ext 사용 가능 여부, 이 빌드가 받아들이는 Gamescope 옵션, 환경 파일."
@@ -8495,6 +8583,10 @@ msgstr "프레임 생성은 실험적이며 지연 시간을 늘립니다"
 msgid "its log names what is missing; Big Game Mode does not change its files"
 msgstr "로그에 누락된 항목이 나옵니다. Big Game Mode는 해당 파일을 변경하지 않습니다"
 
+#: bigame-engine/bigame-core/src/graphics/mod.rs
+msgid "its record (%s) does not name the game's process and folder; restore it from the game's AI Graphics page"
+msgstr ""
+
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:758
 msgid "jitter"
 msgstr "지터"
@@ -8627,6 +8719,10 @@ msgstr "lsfg-vk 경량 모델"
 #: bigame-engine/bigame-core/src/fg.rs:722
 msgid "lsfg-vk's profile “%s” also covers other games; change this game's frame generation in lsfg-vk-ui"
 msgstr "lsfg-vk의 프로필 “%s”은(는) 다른 게임에도 적용됩니다. 이 게임의 프레임 생성은 lsfg-vk-ui에서 변경하세요"
+
+#: bigame-core/src/fg.rs
+msgid "lsfg-vk's settings file is of a version Big Game Mode does not write; change it in lsfg-vk-ui instead"
+msgstr ""
 
 #: bigame-engine/bigame-ui/src/widgets/tutorial.rs:305
 msgid "lsfg-vk: the global switch, your Lossless.dll and each game's multiplier. It raises the frame rate you see, not the one the game renders."
@@ -9126,6 +9222,10 @@ msgstr "실행 파일이 32비트이고 Direct3D 12 게임은 64비트입니다.
 msgid "the executable links %s"
 msgstr "실행 파일이 %s을(를) 링크함"
 
+#: bigame-engine/bigame-core/src/graphics/plan.rs
+msgid "the folder %s cannot be read, so it was not checked for anti-cheat and nothing is injected into this game"
+msgstr ""
+
 #: bigame-engine/bigame-core/src/graphics/diagnose.rs:261
 msgid "the game has just started; OptiScaler has not reported yet"
 msgstr "게임이 막 시작되었습니다. OptiScaler가 아직 보고하지 않았습니다"
@@ -9394,10 +9494,6 @@ msgstr "이 게임의 Heroic 설정에 있는 변수 PROTON_FSR4_UPGRADE=1(GE-Pr
 #: bigame-engine/bigame-core/src/vkbasalt.rs:280
 msgid "the vkBasalt shaders are not all in place"
 msgstr "vkBasalt 셰이더가 모두 제자리에 있지 않습니다"
-
-#: bigame-engine/bigame-ui/src/profile_offer.rs:333
-msgid "the worker thread failed"
-msgstr "작업자 스레드가 실패했습니다"
 
 #: bigame-engine/bigame-ui/src/crash_watch.rs:326
 #: bigame-engine/bigame-ui/src/views/details/extras.rs:612

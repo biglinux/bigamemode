@@ -48,12 +48,14 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::error::UserError;
 use crate::game_launch::Size;
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{self, Begun, For, HeroicFile, LauncherChange, OwnFile, Turn};
 use crate::launchers::Launcher;
 use crate::text::N_;
 
@@ -709,15 +711,6 @@ pub enum Applied {
     Written,
 }
 
-/// One settings file's change, worked out before anything is written.
-struct Plan<'a> {
-    target: &'a Target,
-    file: PathBuf,
-    current: String,
-    next: String,
-    written: Written,
-}
-
 /// Write what `wanted` gives each Heroic game whose process is `process`
 /// into its settings, taking out what Big Game Mode wrote there before.
 ///
@@ -730,8 +723,18 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
     if targets.is_empty() {
         return Ok(Applied::NotHeroic);
     }
-    let mut settings = crate::game_settings::load(process)?;
-    let mut plans = Vec::new();
+    let running = |launcher| Applied::HeroicRunning {
+        launcher,
+        game_running: crate::launchers::ensure_launcher_idle(launcher).is_err(),
+    };
+    let begun = Turn::begin(For::Heroic)?;
+    let turn = match begun {
+        Begun::Ready(turn) => turn,
+        Begun::Open(launcher) => return Ok(running(launcher)),
+    };
+    let settings = crate::game_settings::load(process)?;
+    let mut heroic = Vec::new();
+    let mut records = settings.heroic.clone();
     for target in &targets {
         let file = target.file();
         let key = file.to_string_lossy().into_owned();
@@ -741,57 +744,44 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
             .find(|w| w.file == key)
             .cloned()
             .unwrap_or_default();
-        let current = match std::fs::read_to_string(&file) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
-        };
+        let before = launcher_change::read(&file)?;
+        let current = before.as_deref().unwrap_or_default();
         let (next, mut written) = transform(
-            &current,
+            current,
             &target.app_name,
             &previous,
             &wanted(target),
             &Defaults::read(&target.config_dir),
         )?;
         written.file = key;
-        plans.push(Plan {
-            target,
-            file,
-            current,
-            next,
-            written,
-        });
-    }
-    let changed = plans.iter().any(|p| p.next != p.current);
-    for p in plans.iter().filter(|p| p.next != p.current) {
-        let launcher = p.target.launcher;
-        if crate::launchers::is_open(launcher) {
-            return Ok(Applied::HeroicRunning {
-                launcher,
-                game_running: crate::launchers::ensure_launcher_idle(launcher).is_err(),
+        records.retain(|w| w.file != written.file);
+        if !written.is_empty() {
+            records.push(written);
+        }
+        if next != current {
+            heroic.push(HeroicFile {
+                launcher: target.launcher,
+                file,
+                before,
+                after: next,
             });
         }
     }
-    for p in plans.iter().filter(|p| p.next != p.current) {
-        crate::mangohud::write_keeping_backup(&p.file, &p.next)?;
-    }
-    let files: Vec<String> = plans.iter().map(|p| p.written.file.clone()).collect();
-    let mut records: Vec<Written> = settings
-        .heroic
+    if let Some(open) = heroic
         .iter()
-        .filter(|w| !files.contains(&w.file))
-        .cloned()
-        .collect();
-    records.extend(
-        plans
-            .into_iter()
-            .map(|p| p.written)
-            .filter(|w| !w.is_empty()),
-    );
-    if records != settings.heroic {
-        settings.heroic = records;
-        crate::game_settings::save(process, &settings)?;
+        .find(|h| crate::launchers::is_open(h.launcher))
+    {
+        return Ok(running(open.launcher));
     }
+    let changed = !heroic.is_empty();
+    turn.make(LauncherChange {
+        own: vec![OwnFile::changed(
+            crate::game_settings::path(process)?,
+            |settings: &mut GameSettings| settings.heroic = records,
+        )?],
+        heroic,
+        ..LauncherChange::default()
+    })?;
     Ok(if changed {
         Applied::Written
     } else {
