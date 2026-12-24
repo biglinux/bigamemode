@@ -63,16 +63,32 @@ pub struct GameSettings {
     /// whose variable is taken out wherever it is, and nothing else.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steam_fsr4_upgrade: Option<Vec<crate::graphics::fsr4_upgrade::Added>>,
-    /// The profile was deleted while Steam was open: the upgrade is still to
-    /// come out of the launch options
-    /// (`crate::graphics::fsr4_upgrade::sync_deleted`).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub steam_fsr4_owed_off: bool,
+    /// What is still to come out of the game's Steam launch options.
+    #[serde(skip_serializing_if = "SteamOwedOff::is_nothing")]
+    pub steam_owed_off: SteamOwedOff,
     /// What Big Game Mode wrote into the game's settings in Heroic, one entry
     /// per settings file, so it can replace or remove exactly that
     /// (`crate::heroic_launch`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub heroic: Vec<crate::heroic_launch::Written>,
+}
+
+/// What an open Steam kept in a game's launch options when its profile was
+/// deleted or renamed, to be taken out once Steam is closed
+/// (`crate::turbo_preset::follow_owed`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SteamOwedOff {
+    /// Gamescope and the game's variables.
+    pub launch: bool,
+    /// Proton's FSR 4 upgrade.
+    pub fsr4: bool,
+}
+
+impl SteamOwedOff {
+    fn is_nothing(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl GameSettings {

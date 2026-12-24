@@ -181,7 +181,7 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
             crate::game_settings::path(process)?,
             |settings: &mut GameSettings| {
                 settings.steam_fsr4_upgrade = record;
-                settings.steam_fsr4_owed_off = false;
+                settings.steam_owed_off.fsr4 = false;
             },
         )?],
         steam,
@@ -200,7 +200,7 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
 pub fn sync_deleted() -> Vec<(String, Result<Applied>)> {
     let mut out = Vec::new();
     for process in crate::game_settings::names() {
-        if !crate::game_settings::load(&process).is_ok_and(|s| s.steam_fsr4_owed_off) {
+        if !crate::game_settings::load(&process).is_ok_and(|s| s.steam_owed_off.fsr4) {
             continue;
         }
         match crate::steam_gamescope::written_apps(&process) {

@@ -679,6 +679,22 @@ fn recorded_targets(recorded: &[Written]) -> Vec<Target> {
     })
 }
 
+/// Whether `recorded` was written for another Heroic game than the one whose
+/// process is `process`.
+pub(crate) fn is_of_another_game(recorded: &[Written], process: &str) -> bool {
+    if recorded.is_empty() {
+        return false;
+    }
+    let targets = targets(process);
+    !targets.is_empty()
+        && !targets.iter().any(|target| {
+            let file = target.file();
+            recorded
+                .iter()
+                .any(|written| Path::new(&written.file) == file)
+        })
+}
+
 fn targets_where(is_wanted: impl Fn(&crate::games::DetectedGame, &Target) -> bool) -> Vec<Target> {
     let mut out: Vec<Target> = Vec::new();
     for g in crate::games::detect_all() {

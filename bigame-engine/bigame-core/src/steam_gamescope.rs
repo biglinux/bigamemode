@@ -319,6 +319,7 @@ pub fn apply(process: &str, wanted: Wanted) -> Result<Applied> {
                     settings.steam_gamescope = gamescope;
                     settings.steam_env = wanted.env;
                     settings.steam_wine_fsr_off = wanted.wine_fsr_off;
+                    settings.steam_owed_off.launch = false;
                 },
             )?,
         ],

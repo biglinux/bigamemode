@@ -1103,20 +1103,23 @@ pub fn delete(name: &str) -> Result<Deleted> {
     Ok(delete_from_launchers(&process))
 }
 
+/// Note that the FSR 4 upgrade of `process`, which an open Steam kept in its
+/// launch options, is still to come out.
+pub(crate) fn owe_fsr4(process: &str, deleted: &mut Deleted) {
+    use crate::graphics::fsr4_upgrade::Applied as Fsr4;
+
+    let mut results = deleted.fsr4.iter();
+    if results.any(|r| matches!(r, Ok(Fsr4::SteamRunning))) {
+        let owed = crate::game_settings::change(process, |s| s.steam_owed_off.fsr4 = true);
+        deleted.settings = deleted.settings.take().or(owed.err());
+    }
+}
+
 /// [`remove_from_launchers`] for a game whose profile is gone: what no one
 /// will ask for again is owed, or said to be still there.
 pub(crate) fn delete_from_launchers(process: &str) -> Deleted {
-    use crate::graphics::fsr4_upgrade::Applied as Fsr4;
-
     let mut deleted = remove_from_launchers(process);
-    if deleted
-        .fsr4
-        .iter()
-        .any(|r| matches!(r, Ok(Fsr4::SteamRunning)))
-    {
-        let owed = crate::game_settings::change(process, |s| s.steam_fsr4_owed_off = true);
-        deleted.settings = deleted.settings.or(owed.err());
-    }
+    owe_fsr4(process, &mut deleted);
     let recorded = crate::game_settings::load(process).unwrap_or_default();
     let has_segment = recorded.steam_gamescope.is_some()
         && matches!(
@@ -1178,6 +1181,15 @@ pub(crate) fn remove_from_launchers(process: &str) -> Deleted {
         process,
         crate::steam_gamescope::Wanted::default(),
     ));
+    if matches!(
+        deleted.steam_launch,
+        Some(Ok(crate::steam_gamescope::Applied::SteamRunning))
+    ) {
+        let owed = crate::game_settings::change(process, |settings| {
+            settings.steam_owed_off.launch = settings.has_launch_options();
+        });
+        deleted.settings = deleted.settings.take().or(owed.err());
+    }
     // Only where it recorded adding it: with no record, a variable in the
     // options may be the user's own.
     if fsr4 {

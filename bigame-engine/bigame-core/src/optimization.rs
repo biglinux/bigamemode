@@ -923,11 +923,13 @@ impl GameOptimization {
 
 /// Take what Big Game Mode wrote for the process `old`, which `had` those
 /// settings, out of its launchers. The game known as `name` now keeps the FSR 4
-/// upgrade in its Steam launch options.
+/// upgrade in its Steam launch options; another game does not get it, since AI
+/// Graphics has not looked at that one (it can have anti-cheat).
 fn move_in_launchers(old: &str, had: &crate::game_settings::GameSettings, name: &str) -> Deleted {
     use crate::graphics::fsr4_upgrade;
 
     let apps = crate::steam_gamescope::steam_apps(name);
+    let is_old_known = !crate::steam_gamescope::steam_apps(old).is_empty();
     let mut unnamed = Ok(());
     if had.steam_gamescope.is_some() && had.steam_gamescope_apps.is_empty() {
         // Written before the apps were recorded: they are the renamed game's.
@@ -937,17 +939,27 @@ fn move_in_launchers(old: &str, had: &crate::game_settings::GameSettings, name: 
     }
     let mut out = crate::profiles::remove_from_launchers(old);
     out.settings = out.settings.or(unnamed.err());
-    let had_fsr4 = had.steam_fsr4_upgrade.as_ref();
-    if had_fsr4.is_some_and(|added| !added.is_empty()) {
-        // An older record names no app, and one that does can be `name`'s
-        // already: with no game known as `old`, it is the renamed one's.
-        let is_left = out.fsr4.is_empty();
-        for app in apps {
-            if is_left {
-                out.fsr4.push(fsr4_upgrade::apply(old, Some(&app), false));
-            }
-            out.fsr4.push(fsr4_upgrade::apply(name, Some(&app), true));
+    let had_fsr4 = had.steam_fsr4_upgrade.as_deref().unwrap_or_default();
+    // An older record names no app: with no game known as `old`, it is the
+    // renamed one's.
+    let has_upgrade = |app: &String| {
+        had_fsr4.iter().any(|added| {
+            added
+                .app
+                .as_ref()
+                .map_or(!is_old_known, |recorded| recorded == app)
+        })
+    };
+    let renamed: Vec<String> = apps.into_iter().filter(has_upgrade).collect();
+    if renamed.is_empty() {
+        crate::profiles::owe_fsr4(old, &mut out);
+    }
+    let is_left = out.fsr4.is_empty();
+    for app in renamed {
+        if is_left {
+            out.fsr4.push(fsr4_upgrade::apply(old, Some(&app), false));
         }
+        out.fsr4.push(fsr4_upgrade::apply(name, Some(&app), true));
     }
     out
 }
@@ -991,6 +1003,8 @@ fn save_settings(
     carried: &[crate::game_settings::GameSettings],
 ) -> Result<Option<PathBuf>> {
     crate::game_settings::change_or_start_over(folder, name, |settings| {
+        // The process has a profile again: what a deleted one left is its own.
+        settings.steam_owed_off = crate::game_settings::SteamOwedOff::default();
         if let Some(launch) = launch {
             settings.launch = launch;
         }
@@ -998,7 +1012,8 @@ fn save_settings(
             if settings.ai_graphics == AiGraphicsConfig::default() {
                 settings.ai_graphics = had.ai_graphics.clone();
             }
-            settings.heroic_fsr4_upgrade |= had.heroic_fsr4_upgrade;
+            settings.heroic_fsr4_upgrade |= had.heroic_fsr4_upgrade
+                && !crate::heroic_launch::is_of_another_game(&had.heroic, name);
         }
         if let Some(ai) = ai {
             settings.ai_graphics = ai;
@@ -1036,8 +1051,11 @@ pub fn refresh_steam_gamescope() -> Vec<(String, anyhow::Result<crate::steam_gam
                 continue;
             }
         }
-        let game = GameOptimization::for_process(&name);
-        let wanted = game.steam_wanted();
+        let wanted = if settings.steam_owed_off.launch {
+            crate::steam_gamescope::Wanted::default()
+        } else {
+            GameOptimization::for_process(&name).steam_wanted()
+        };
         out.push((name.clone(), crate::steam_gamescope::apply(&name, wanted)));
     }
     out
@@ -1890,7 +1908,7 @@ mod tests {
             |home| {
                 record_for_gone_exe(home, Some("7"));
                 assert!(crate::graphics::fsr4_upgrade::sync_deleted().is_empty());
-                crate::game_settings::change("Gone.exe", |s| s.steam_fsr4_owed_off = true).unwrap();
+                crate::game_settings::change("Gone.exe", |s| s.steam_owed_off.fsr4 = true).unwrap();
                 assert_eq!(crate::graphics::fsr4_upgrade::sync_deleted().len(), 1);
                 assert_eq!(
                     options_of_the_game(home),
@@ -1898,6 +1916,69 @@ mod tests {
                 );
                 assert!(crate::graphics::fsr4_upgrade::sync_deleted().is_empty());
             },
+        );
+    }
+
+    #[test]
+    fn another_game_does_not_get_the_fsr4_upgrade() {
+        with_a_steam_game(
+            "another_game_does_not_get_the_fsr4_upgrade",
+            "MINE=1 %command%",
+            |home| {
+                record_for_gone_exe(home, Some("9"));
+                let had = crate::game_settings::load("Gone.exe").unwrap();
+                move_in_launchers("Gone.exe", &had, "New.exe");
+                assert_eq!(options_of_the_game(home), "MINE=1 %command%");
+                let new = crate::game_settings::load("New.exe").unwrap();
+                assert!(new.steam_fsr4_upgrade.is_none());
+            },
+        );
+    }
+
+    #[test]
+    fn owed_launch_options_come_out() {
+        with_a_steam_game(
+            "owed_launch_options_come_out",
+            "WINE_FULLSCREEN_FSR=0 MINE=1 %command%",
+            |home| {
+                let write = |is_owed| {
+                    crate::game_settings::change("New.exe", |settings| {
+                        settings.steam_env = Some("WINE_FULLSCREEN_FSR=0".into());
+                        settings.steam_wine_fsr_off = true;
+                        settings.steam_owed_off.launch = is_owed;
+                    })
+                    .unwrap();
+                };
+                write(false);
+                let _ = refresh_steam_gamescope();
+                assert_eq!(
+                    options_of_the_game(home),
+                    "WINE_FULLSCREEN_FSR=0 MINE=1 %command%"
+                );
+                write(true);
+                let _ = refresh_steam_gamescope();
+                assert_eq!(options_of_the_game(home), "MINE=1 %command%");
+                assert_eq!(
+                    crate::game_settings::load("New.exe").unwrap(),
+                    crate::game_settings::GameSettings::default()
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_new_profile_owes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        crate::game_settings::change_or_start_over(d, "a.exe", |settings| {
+            settings.steam_owed_off.launch = true;
+            settings.steam_owed_off.fsr4 = true;
+        })
+        .unwrap();
+        save_settings(d, "a.exe", None, None, &[]).unwrap();
+        assert_eq!(
+            crate::game_settings::load_from(d, "a.exe").unwrap(),
+            crate::game_settings::GameSettings::default()
         );
     }
 
