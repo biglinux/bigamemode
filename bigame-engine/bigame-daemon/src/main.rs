@@ -423,16 +423,16 @@ fn write_all_cpus(attr: &str, value: &str, label: &str) -> Result<(), zbus::fdo:
         }
     }
 
-    if written == 0 {
-        return Err(zbus::fdo::Error::NotSupported(format!(
-            "no CPU exposes {attr} on this system"
-        )));
-    }
     if !failures.is_empty() {
         return Err(failed(&format!(
             "{label} applied to {written} CPUs but failed on {}: {}",
             failures.len(),
             failures.join("; ")
+        )));
+    }
+    if written == 0 {
+        return Err(zbus::fdo::Error::NotSupported(format!(
+            "no CPU exposes {attr} on this system"
         )));
     }
     info!(cpus = written, value, "{label} set");

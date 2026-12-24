@@ -113,7 +113,7 @@ pub async fn state(connection: &zbus::Connection) -> zbus::Result<UnitState> {
 
 /// Record what the unit looks like, once, before the first change.
 async fn take_ownership(connection: &zbus::Connection) -> anyhow::Result<()> {
-    if Path::new(OWNERSHIP_RECORD).exists() {
+    if Ownership::load()?.is_some() {
         return Ok(());
     }
     let found = state(connection).await?;
