@@ -29,6 +29,7 @@ use libadwaita as adw;
 use bigame_core::profiles::{self, Agreed};
 use bigame_core::recommend::{self, Recommendation};
 use bigame_core::running::GameIdentity;
+use bigame_core::standing::AppliedProfile;
 
 use crate::i18n::{error_text, i18n, tr};
 use crate::widgets::optimization::{Saved, save_or_ask};
@@ -45,6 +46,8 @@ thread_local! {
     /// The pid last announced, so a second report of it is not a second notification.
     static ANNOUNCED: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     static LAST_GAME: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// falcond applied a profile while that game ran.
+    static HAD_PROFILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Games the user asked never to be asked about again.
@@ -172,6 +175,12 @@ pub fn install(app: &adw::Application) {
     app.add_action(&review);
     app.add_action(&never);
 
+    crate::standing::subscribe(|standing| {
+        if standing.game.is_some() && standing.profile != AppliedProfile::None {
+            HAD_PROFILE.set(true);
+        }
+    });
+
     crate::game_watch::subscribe(glib::clone!(
         #[weak]
         app,
@@ -188,6 +197,7 @@ pub fn install(app: &adw::Application) {
 fn game_changed(app: &adw::Application, game: Option<&GameIdentity>) {
     let Some(game) = game.cloned() else {
         app.withdraw_notification(NOTIFICATION_ID);
+        let had_profile = HAD_PROFILE.take();
         if let Some(name) = LAST_GAME.with(|g| g.borrow_mut().take())
             && crate::settings::load().notifications_enabled
         {
@@ -199,9 +209,11 @@ fn game_changed(app: &adw::Application, game: Option<&GameIdentity>) {
                     return;
                 }
                 let n = gio::Notification::new(&i18n("%s closed").replace("%s", &name));
-                n.set_body(Some(&i18n(
-                    "Everything the game's profile changed has been put back.",
-                )));
+                if had_profile && gio::spawn_blocking(profile_was_left).await.unwrap_or(false) {
+                    n.set_body(Some(&i18n(
+                        "Everything the game's profile changed has been put back.",
+                    )));
+                }
                 app.send_notification(Some("game-exit"), &n);
             });
         }
@@ -212,6 +224,7 @@ fn game_changed(app: &adw::Application, game: Option<&GameIdentity>) {
     if ANNOUNCED.with(|a| a.replace(Some(game.pid))) == Some(game.pid) {
         return;
     }
+    HAD_PROFILE.set(false);
     LAST_GAME.with(|g| *g.borrow_mut() = Some(game.display_name.clone()));
     let app = app.clone();
     glib::spawn_future_local(async move {
@@ -278,6 +291,18 @@ fn detected_profile() -> Option<String> {
         Some("Proton") => i18n("falcond's general Proton profile"),
         Some(p) => p.to_owned(),
     })
+}
+
+/// Whether falcond says, within a few seconds, that no profile is applied any
+/// more. For a worker thread.
+fn profile_was_left() -> bool {
+    for _ in 0..20 {
+        if running_falcond().is_some_and(|s| s.active_profile.is_none()) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    false
 }
 
 /// What the falcond running now says of itself.
