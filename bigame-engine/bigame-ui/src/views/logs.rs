@@ -524,10 +524,10 @@ fn level_tag(level: Level) -> Option<&'static str> {
     }
 }
 
-fn time_label(us: u64) -> String {
+fn time_label(us: u64, format: &str) -> String {
     let secs = i64::try_from(us / 1_000_000).unwrap_or(0);
     glib::DateTime::from_unix_local(secs)
-        .and_then(|t| t.format("%H:%M:%S"))
+        .and_then(|t| t.format(format))
         .map(|s| s.to_string())
         .unwrap_or_default()
 }
@@ -558,7 +558,8 @@ fn entry_text(time: &str, entry: &Entry) -> String {
 
 /// Write `entry` at `at`, the start of a line.
 fn write_entry(buffer: &gtk4::TextBuffer, at: &mut gtk4::TextIter, entry: &Entry) {
-    let time = time_label(entry.time_us);
+    // As journalctl writes it: twelve hours can hold two days.
+    let time = time_label(entry.time_us, "%b %d %H:%M:%S");
     let mut start = at.offset();
     // GTK would start a line at the first two, which `State::lines` does not
     // count, and refuses a text with the third.
@@ -611,7 +612,7 @@ fn export_to_file(anchor: &gtk4::Button, state: &State) {
         .to_owned();
     let mut text = String::new();
     for e in visible(state) {
-        text += &entry_text(&time_label(e.time_us), e);
+        text += &entry_text(&time_label(e.time_us, "%F %T"), e);
     }
     let text = bigame_core::logs::redact(&text, &home, &user, &host);
     let dialog = gtk4::FileDialog::builder()
