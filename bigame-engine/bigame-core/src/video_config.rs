@@ -36,7 +36,8 @@ fn config_dir() -> PathBuf {
 }
 
 /// The launch settings kept, or the defaults: with no file, and with one that
-/// does not parse, which is set aside.
+/// is not TOML, of which a copy is kept beside it. A value this version does
+/// not know, of a newer one, reads as its default and stays in the file.
 #[must_use]
 pub fn load() -> VideoConfig {
     load_from(&config_path())
@@ -49,13 +50,42 @@ pub fn load() -> VideoConfig {
 /// threads races them and can write into the real user profile.
 #[must_use]
 pub fn load_from(path: &Path) -> VideoConfig {
-    crate::whole_file::read(path, |text| toml::from_str(text)).unwrap_or_default()
+    crate::whole_file::read(path, str::parse::<toml::Table>)
+        .map(known)
+        .unwrap_or_default()
+}
+
+/// The settings `file` holds, each value that does not read left at its
+/// default.
+fn known(file: toml::Table) -> VideoConfig {
+    if let Ok(cfg) = file.clone().try_into() {
+        return cfg;
+    }
+    let mut good = toml::Table::new();
+    for (section, values) in file {
+        let toml::Value::Table(values) = values else {
+            continue;
+        };
+        for (key, value) in values {
+            let mut with = good.clone();
+            let entry = with
+                .entry(&section)
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let toml::Value::Table(entry) = entry {
+                entry.insert(key, value);
+            }
+            if with.clone().try_into::<VideoConfig>().is_ok() {
+                good = with;
+            }
+        }
+    }
+    good.try_into().unwrap_or_default()
 }
 
 /// Change the launch settings from `was` to `now`: only the values that
 /// differ are written, over the file as it is at this moment, so a change
-/// made elsewhere and a key of another version stay. A copy of a file that
-/// does not parse is kept beside it, as `video.toml.unusable`.
+/// made elsewhere and what another version wrote stay. A copy of a file that
+/// is not TOML is kept beside it, as `video.toml.unusable`.
 ///
 /// Also writes the corresponding systemd user environment.d snippet so the
 /// computed env vars (Wine FSR, vkBasalt) reach game processes spawned
@@ -95,15 +125,12 @@ fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoC
     // Written in one rename: a file cut short by a crash or a full disk
     // reads as no file, and every setting in it would fall back to default.
     crate::whole_file::save(path, &content).context("write video config")?;
-    file.try_into().context("read video config back")
+    Ok(known(file))
 }
 
-/// What a settings file holds, unknown keys included; an error when it does
-/// not read as launch settings.
+/// What a settings file holds, unknown keys and values included.
 fn settings_table(bytes: &[u8]) -> Result<toml::Table> {
-    let text = std::str::from_utf8(bytes)?;
-    toml::from_str::<VideoConfig>(text)?;
-    Ok(text.parse()?)
+    Ok(std::str::from_utf8(bytes)?.parse()?)
 }
 
 /// Bring `file` to every value `now` has and `was` does not.
@@ -653,6 +680,26 @@ mod tests {
         assert_eq!(saved.upscaling.vkbasalt_config_path, None);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("later = 1") && text.contains("other = true"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn an_unknown_value_leaves_the_others_as_they_are() {
+        let path = temp_config("newer");
+        std::fs::write(
+            &path,
+            "[upscaling]\ngamescope_enabled = true\nwine_fsr_mode = \"ultra_plus\"\n\n[frame_gen]\nenabled = true\n",
+        )
+        .unwrap();
+        let was = load_from(&path);
+        assert!(was.upscaling.gamescope_enabled && was.frame_gen.enabled);
+        let mut now = was.clone();
+        now.upscaling.vkbasalt_enabled = !was.upscaling.vkbasalt_enabled;
+        assert_eq!(change_at(&path, &was, &now).unwrap(), now);
+        assert_eq!(load_from(&path), now);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("wine_fsr_mode = \"ultra_plus\""), "{text}");
+        assert!(!path.with_file_name("video.toml.unusable").exists());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
