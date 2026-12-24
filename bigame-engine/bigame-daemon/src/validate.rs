@@ -493,13 +493,16 @@ fn accepted<'a>(
 /// assignment on its own line.
 ///
 /// falcond does not start with a quoted name or one it does not know, so a
-/// value is a bare word it has. Which schedulers there are depends on the
-/// falcond installed; any plain name passes.
+/// value is a bare word it has; `schedulers` are those the installed one
+/// takes.
 ///
 /// # Errors
 /// Returns an error for a key that is not one of [`config::KEYS`], a value it
 /// cannot take, or anything [`assignments`] refuses.
-pub fn config_settings(content: &str) -> Result<Vec<(&str, &str)>, String> {
+pub fn config_settings<'a>(
+    content: &'a str,
+    schedulers: &[String],
+) -> Result<Vec<(&'a str, &'a str)>, String> {
     let settings = assignments(content)?;
     for (key, value) in &settings {
         let names = match *key {
@@ -514,7 +517,11 @@ pub fn config_settings(content: &str) -> Result<Vec<(&str, &str)>, String> {
         if !config::KEYS.contains(key) {
             return Err(format!("{key} is not a setting accepted here"));
         }
-        if !is_plain || !(names.is_empty() || optimization::find(names, value).is_some()) {
+        let is_known = match *key {
+            "scx_sched" => *value == "none" || schedulers.iter().any(|name| name == value),
+            _ => names.is_empty() || optimization::find(names, value).is_some(),
+        };
+        if !is_plain || !is_known {
             return Err(format!("{key} cannot be {value}"));
         }
     }
@@ -668,7 +675,11 @@ mod tests {
     #[test]
     fn booleans_and_the_scan_interval_take_only_their_values() {
         assert!(
-            config_settings("poll_interval_ms = 9000\nenable_performance_mode = true\n").is_ok()
+            config_settings(
+                "poll_interval_ms = 9000\nenable_performance_mode = true\n",
+                &[]
+            )
+            .is_ok()
         );
         for bad in [
             "poll_interval_ms = 0\n",
@@ -676,7 +687,7 @@ mod tests {
             "poll_interval_ms = fast\n",
             "enable_performance_mode = yes\n",
         ] {
-            assert!(config_settings(bad).is_err(), "{bad}");
+            assert!(config_settings(bad, &[]).is_err(), "{bad}");
         }
         let profile = "name = \"game.exe\"\nperformance_mode = 1\n";
         assert!(profile_payload(profile).is_err());
@@ -820,7 +831,8 @@ mod tests {
 
     #[test]
     fn the_general_configuration_takes_only_its_settings() {
-        use super::config_settings;
+        let config_settings =
+            |content| super::config_settings(content, &["lavd".to_owned(), "bpfland".to_owned()]);
         assert_eq!(
             config_settings("scx_sched = lavd\nscx_sched_props = gaming\nprofile_mode = htpc\n"),
             Ok(vec![
@@ -838,6 +850,7 @@ mod tests {
             "profile_mode = \"none\"\n",
             "poll_interval_ms = \"9000\"\n",
             "scx_sched = la.vd\n",
+            "scx_sched = chaos\n",
             "scx_sched_props = nosuch\n",
             "vcache_mode = nosuch\n",
             "profile_mode = nosuch\n",
