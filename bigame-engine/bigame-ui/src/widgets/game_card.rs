@@ -14,7 +14,8 @@
 //!
 //! * hovering *or focusing* a card reveals its actions. A pointer-only
 //!   affordance is unreachable by keyboard, so the reveal is driven by focus
-//!   as well, and the card is a focusable widget in the tab order.
+//!   as well: the grid's cell takes the focus, named after the game, and
+//!   Enter opens it.
 //! * colours come from the libadwaita palette rather than fixed hexes, so the
 //!   grid follows the desktop's light/dark and accent settings instead of
 //!   imposing its own.
@@ -118,6 +119,16 @@ impl Entry {
         }
     }
 
+    /// Whether `running` is this game.
+    #[must_use]
+    pub fn is(&self, running: &bigame_core::running::GameIdentity) -> bool {
+        self.key.eq_ignore_ascii_case(&running.process_name)
+            || self
+                .game
+                .steam
+                .is_some_and(|id| running.steam_app_id == Some(id.to_string()))
+    }
+
     /// CSS class for the status dot, or `None` when there is no profile.
     #[must_use]
     pub fn status_css(&self) -> Option<&'static str> {
@@ -195,6 +206,39 @@ impl<K: std::hash::Hash + Eq + Clone, V: Clone> Recent<K, V> {
 /// What a card's Play button runs.
 pub type Play = Rc<dyn Fn(&Entry)>;
 
+/// A card on screen, and what of it changes while it is there.
+pub struct Card {
+    /// The grid's cell with the card in it.
+    pub cell: gtk4::FlowBoxChild,
+    /// The card's game information.
+    pub badges: Badges,
+    status: gtk4::Label,
+    status_text: String,
+    source: String,
+    play: Option<gtk4::Button>,
+}
+
+impl Card {
+    /// Say whether the card's game is open: a second start would open a
+    /// second copy.
+    pub fn show_running(&self, running: bool) {
+        let status = if running {
+            i18n("Running")
+        } else {
+            self.status_text.clone()
+        };
+        self.status.set_label(&status);
+        self.cell
+            .update_property(&[gtk4::accessible::Property::Description(&format!(
+                "{} · {status}",
+                self.source
+            ))]);
+        if let Some(play) = &self.play {
+            play.set_sensitive(!running);
+        }
+    }
+}
+
 /// Build a card for `entry`.
 ///
 /// `on_activate` fires when the card is activated, and its primary button
@@ -203,39 +247,35 @@ pub type Play = Rc<dyn Fn(&Entry)>;
 /// `on_menu` fires for the overflow button.
 #[must_use]
 #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
-pub fn build<A, M>(
-    entry: &Entry,
-    play: Option<Play>,
-    on_activate: A,
-    on_menu: M,
-) -> (gtk4::Widget, Badges)
+pub fn build<A, M>(entry: &Entry, play: Option<Play>, on_activate: A, on_menu: M) -> Card
 where
     A: Fn(&Entry) + 'static,
     M: Fn(&Entry, &gtk4::Widget) + 'static,
 {
     // ── Actions, overlaid on the poster ─────────────────────────────────
+    let (label, name) = if play.is_some() {
+        (i18n("Play"), i18n("Play %s"))
+    } else if entry.has_profile {
+        (i18n("Edit"), i18n("Edit %s"))
+    } else {
+        (i18n("Optimize"), i18n("Optimize %s"))
+    };
     let primary = gtk4::Button::builder()
-        .label(if play.is_some() {
-            i18n("Play")
-        } else if entry.has_profile {
-            i18n("Edit")
-        } else {
-            i18n("Optimize")
-        })
+        .label(label)
         .hexpand(true)
         .css_classes(["suggested-action"])
         .build();
-    if play.is_some() {
-        primary.update_property(&[gtk4::accessible::Property::Label(
-            &i18n("Play %s").replace("%s", &entry.title),
-        )]);
-    }
+    primary.update_property(&[gtk4::accessible::Property::Label(
+        &name.replace("%s", &entry.title),
+    )]);
 
     let menu = gtk4::Button::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text(i18n("More options"))
         .build();
-    menu.update_property(&[gtk4::accessible::Property::Label(&i18n("More options"))]);
+    menu.update_property(&[gtk4::accessible::Property::Label(
+        &i18n("More options for %s").replace("%s", &entry.title),
+    )]);
 
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     actions.add_css_class("game-card-actions");
@@ -296,14 +336,8 @@ where
     card.append(&poster);
     card.append(&text);
 
-    // The card itself is focusable so keyboard users can reach every title,
-    // and focus reveals the same actions a pointer hover does.
-    card.set_focusable(true);
-    card.set_can_focus(true);
-    card.update_property(&[
-        gtk4::accessible::Property::Label(&entry.title),
-        gtk4::accessible::Property::Description(&format!("{} · {}", entry.source, entry.status())),
-    ]);
+    let cell = gtk4::FlowBoxChild::builder().child(&card).build();
+    cell.update_property(&[gtk4::accessible::Property::Label(&entry.title)]);
 
     let reveal = move |shown: bool| {
         if shown {
@@ -321,14 +355,14 @@ where
         let motion = gtk4::EventControllerMotion::new();
         let r_enter = reveal.clone();
         motion.connect_enter(move |_, _, _| r_enter(true));
-        let card_ref = card.downgrade();
+        let cell = cell.downgrade();
         motion.connect_leave(move |_| {
             // Keep the actions up while something inside the card has focus,
             // otherwise tabbing into a button would hide the button.
-            let focused = card_ref.upgrade().is_some_and(|card| {
-                card.root()
+            let focused = cell.upgrade().is_some_and(|cell| {
+                cell.root()
                     .and_then(|r| r.focus())
-                    .is_some_and(|f| f.is_ancestor(&card) || f == card)
+                    .is_some_and(|f| f.is_ancestor(&cell) || f == cell)
             });
             if !focused {
                 reveal(false);
@@ -341,11 +375,12 @@ where
         let r_in = reveal.clone();
         focus.connect_enter(move |_| r_in(true));
         focus.connect_leave(move |_| reveal(false));
-        card.add_controller(focus);
+        cell.add_controller(focus);
     }
 
     // ── Activation ──────────────────────────────────────────────────────
     let on_activate = Rc::new(on_activate);
+    let play_button = play.is_some().then(|| primary.clone());
     {
         let entry = entry.clone();
         if let Some(play) = play {
@@ -367,28 +402,26 @@ where
         card.add_controller(click);
     }
     {
-        // Enter and Space activate the focused card, as they would a button.
+        // Enter and Space, on the focused cell.
         let entry = entry.clone();
-        let handler = Rc::clone(&on_activate);
-        let keys = gtk4::EventControllerKey::new();
-        keys.connect_key_pressed(move |_, key, _, _| {
-            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space) {
-                handler(&entry);
-                glib::Propagation::Stop
-            } else {
-                glib::Propagation::Proceed
-            }
-        });
-        card.add_controller(keys);
+        cell.connect_activate(move |_| on_activate(&entry));
     }
     {
         let entry = entry.clone();
-        let menu_btn = menu.clone();
-        menu.connect_clicked(move |_| on_menu(&entry, menu_btn.upcast_ref::<gtk4::Widget>()));
+        menu.connect_clicked(move |b| on_menu(&entry, b.upcast_ref()));
     }
 
     let badges = Badges::new(&entry.game, &entry.title, &tags, &players);
-    (card.upcast(), badges)
+    let card = Card {
+        cell,
+        badges,
+        status,
+        status_text: entry.status(),
+        source: entry.source.clone(),
+        play: play_button,
+    };
+    card.show_running(false);
+    card
 }
 
 /// The fixed-size poster: placeholder underneath, cover painted over it, and
