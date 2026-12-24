@@ -633,13 +633,14 @@ impl Pipeline {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let found = gio::spawn_blocking(|| {
+                let state = bigame_core::graphics::state_dir();
                 bigame_core::graphics::installed()
                     .into_iter()
                     .map(|t| {
                         let status = bigame_core::graphics::status(&t);
                         let version = bigame_core::graphics::manifest::Manifest::load(
-                            &bigame_core::graphics::state_dir(),
-                            &t.key(),
+                            &state,
+                            &bigame_core::graphics::record_key(&state, &t),
                         )
                         .ok()
                         .flatten()

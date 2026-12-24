@@ -541,9 +541,12 @@ of it needs root.
     application next starts.
   - A record follows a game moved with Steam's "Move install folder" (the old
     folder is gone); while the old folder still exists, nothing is changed in
-    either. A record that cannot be read blocks Apply but still protects
-    launches. A file already there in another letter case is the one backed
-    up and replaced; a symlink where a file was placed is left alone.
+    either. A game with no Steam id is recorded under a hash of its folder, so
+    a moved one is found by its process and title, and only when the new
+    folder holds a file that was placed (`graphics::record_key`). A record
+    that cannot be read blocks Apply but still protects launches. A file
+    already there in another letter case is the one backed up and replaced; a
+    symlink where a file was placed is left alone.
   - Restore puts the files back even when the game's own registry setting
     cannot be put back yet (the prefix was deleted: nothing to restore); the
     setting stays recorded and the next Restore tries again. Edited

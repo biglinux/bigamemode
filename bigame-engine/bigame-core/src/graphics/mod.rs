@@ -50,18 +50,20 @@ enum ForProcess {
     Unreadable,
 }
 
+/// The record of the game that runs as `process`: by the name it was recorded
+/// under, or by that of the game its Unreal Engine bootstrap starts.
 fn record_for_process(state: &Path, process: &str) -> Option<ForProcess> {
-    let ours = |p: Option<&str>| p.is_some_and(|p| p.eq_ignore_ascii_case(process));
+    let ours = |p: Option<&str>, root: &Path| p.is_some_and(|p| goes_by(root, p, process));
     std::fs::read_dir(state).ok()?.flatten().find_map(|d| {
         let key = d.file_name().to_string_lossy().into_owned();
         match manifest::Manifest::load(state, &key) {
             Ok(Some(m)) => (m.state == manifest::State::Installed
                 && !m.entries.is_empty()
-                && ours(m.process.as_deref()))
+                && ours(m.process.as_deref(), &m.install_root))
             .then(|| ForProcess::Files(Box::new(m))),
             Ok(None) => None,
             Err(_) => manifest::Manifest::peek(state, &key)
-                .filter(|(p, _)| ours(p.as_deref()))
+                .filter(|(p, root)| ours(p.as_deref(), root))
                 .map(|_| ForProcess::Unreadable),
         }
     })
@@ -143,19 +145,22 @@ fn optiscaler_frame_gen_on(m: &manifest::Manifest) -> bool {
 /// still offered for it.
 #[must_use]
 pub fn installed() -> Vec<Target> {
-    let state = state_dir();
-    let Ok(dirs) = std::fs::read_dir(&state) else {
+    installed_in(&state_dir())
+}
+
+fn installed_in(state: &Path) -> Vec<Target> {
+    let Ok(dirs) = std::fs::read_dir(state) else {
         return Vec::new();
     };
     let mut out: Vec<Target> = dirs
         .flatten()
         .filter_map(|d| {
             let key = d.file_name().to_string_lossy().into_owned();
-            let (title, process, root) = if let Ok(m) = manifest::Manifest::load(&state, &key) {
+            let (title, process, root) = if let Ok(m) = manifest::Manifest::load(state, &key) {
                 let m = m?;
                 (m.title, m.process?, m.install_root)
             } else {
-                let (process, root) = manifest::Manifest::peek(&state, &key)?;
+                let (process, root) = manifest::Manifest::peek(state, &key)?;
                 (None, process?, root)
             };
             Some(Target {
@@ -184,10 +189,60 @@ pub struct Target {
 }
 
 impl Target {
-    /// The manifest key.
+    /// The key a new record of the game gets. The one it has may be another
+    /// ([`record_key`]).
     #[must_use]
     pub fn key(&self) -> String {
         manifest::game_key(self.app_id.as_deref(), &self.process, &self.install_root)
+    }
+}
+
+/// The key of `target`'s record under `state`: [`Target::key`], or, for a
+/// game with no Steam id, the key it was recorded under before it was moved.
+/// That key holds a hash of the old folder. The record is the game's when its
+/// folder is this one, or when that folder is gone, it names the same process
+/// and title, and this folder holds a file that was placed; of two such
+/// records neither is taken.
+#[must_use]
+pub fn record_key(state: &Path, target: &Target) -> String {
+    let key = target.key();
+    if key.starts_with("steam-") || manifest::Manifest::path(state, &key).exists() {
+        return key;
+    }
+    let mut moved = Vec::new();
+    for d in std::fs::read_dir(state).into_iter().flatten().flatten() {
+        let other = d.file_name().to_string_lossy().into_owned();
+        if other.starts_with("steam-") {
+            continue;
+        }
+        let Ok(Some(m)) = manifest::Manifest::load(state, &other) else {
+            continue;
+        };
+        if !m
+            .process
+            .as_deref()
+            .is_some_and(|p| p.eq_ignore_ascii_case(&target.process))
+        {
+            continue;
+        }
+        if m.is_for(&target.install_root) {
+            return other;
+        }
+        let same_title = m.title.as_ref().is_none_or(|t| *t == target.name);
+        if same_title
+            && followed(&m, &target.install_root).is_some_and(|m| {
+                m.entries.is_empty()
+                    || transaction::verify(&m)
+                        .iter()
+                        .any(|(_, s)| *s == transaction::FileState::Intact)
+            })
+        {
+            moved.push(other);
+        }
+    }
+    match <[String; 1]>::try_from(moved) {
+        Ok([only]) => only,
+        Err(_) => key,
     }
 }
 
@@ -262,7 +317,7 @@ fn unusable_status(r: &Record) -> Option<runtime::Status> {
 /// record that followed the game to a new folder is saved so; one for
 /// another folder, or one that does not load, is refused.
 fn installed_manifest(state: &Path, target: &Target) -> anyhow::Result<manifest::Manifest> {
-    match record_in(state, &target.key(), &target.install_root) {
+    match record_in(state, &record_key(state, target), &target.install_root) {
         Record::Nothing => Err(UserError::with(
             N_("Big Game Mode has installed nothing in %s"),
             [&target.name],
@@ -480,9 +535,16 @@ fn choice_facts(a: &Analysis) -> ChoiceFacts {
 /// starts). Without the second, a running game would read as closed, and
 /// its files would not be protected from a change while in use.
 fn running_as(target: &Target) -> Option<crate::running::GameIdentity> {
-    let names = scan::runs_as(&target.install_root, &target.process);
     crate::running::detect()
-        .filter(|g| names.iter().any(|n| g.process_name.eq_ignore_ascii_case(n)))
+        .filter(|g| goes_by(&target.install_root, &target.process, &g.process_name))
+}
+
+/// Whether the game in `root` recorded as `recorded` runs as `process`.
+fn goes_by(root: &Path, recorded: &str, process: &str) -> bool {
+    recorded.eq_ignore_ascii_case(process)
+        || scan::runs_as(root, recorded)
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(process))
 }
 
 /// What else is configured that the plan has to reconcile.
@@ -528,7 +590,8 @@ pub fn analyze(target: &Target, cfg: &config::AiGraphicsConfig) -> Analysis {
     let running = running_as(target);
     let scanned = scan::scan(&target.install_root, Some(&target.process));
     let state = state_dir();
-    let record = record_in(&state, &target.key(), &target.install_root);
+    let key = record_key(&state, target);
+    let record = record_in(&state, &key, &target.install_root);
     let unusable = unusable_status(&record);
     let installed = match record {
         Record::Installed(m, _) => Some(*m),
@@ -583,7 +646,7 @@ pub fn analyze(target: &Target, cfg: &config::AiGraphicsConfig) -> Analysis {
         "graphics backend selection");
     let pending_changes = installed
         .as_ref()
-        .is_some_and(|m| pending_in(&state, &target.key(), m, &plan));
+        .is_some_and(|m| pending_in(&state, &key, m, &plan));
     let installed_frame_generation = installed.as_ref().map(optiscaler_frame_gen_on);
     let game_setting_off = installed
         .as_ref()
@@ -630,12 +693,19 @@ fn switch_game_setting_on_again_in(
 /// ([`transaction::lock`]), so a second change to the game — a double click,
 /// the page and the Profiles menu at once — waits for the first and then
 /// finds what it left, instead of backing up its files as the originals.
+/// The lock of the key a new record gets is always taken; that of the record
+/// the game has under another key ([`record_key`]) after it.
 fn locked<R>(
     state: &Path,
     target: &Target,
     change: impl FnOnce() -> anyhow::Result<R>,
 ) -> anyhow::Result<R> {
-    let _lock = transaction::lock(state, &target.key())?;
+    let key = target.key();
+    let _lock = transaction::lock(state, &key)?;
+    let recorded = record_key(state, target);
+    let _recorded_lock = (recorded != key)
+        .then(|| transaction::lock(state, &recorded))
+        .transpose()?;
     change()
 }
 
@@ -660,57 +730,18 @@ fn status_of(
 /// once-every-few-seconds refresh while a game runs.
 #[must_use]
 pub fn status(target: &Target) -> runtime::Status {
-    let state = state_dir();
-    let record = record_in(&state, &target.key(), &target.install_root);
+    status_in(&state_dir(), target, || running_as(target).map(|g| g.pid))
+}
+
+/// [`status`], from the records under `state` and the process `pid` gives for
+/// the running game, asked only when there is something installed.
+fn status_in(state: &Path, target: &Target, pid: impl FnOnce() -> Option<u32>) -> runtime::Status {
+    let record = record_in(state, &record_key(state, target), &target.install_root);
     if let Some(s) = unusable_status(&record) {
         return s;
     }
-    let installed = match record {
-        Record::Installed(m, _) => Some(*m),
-        Record::Nothing | Record::Elsewhere(_) | Record::Unreadable(_) => {
-            return runtime::Status::NotInstalled;
-        }
-    };
-    let running = running_as(target);
-    let exe_dir = installed
-        .as_ref()
-        .and_then(|m| {
-            m.entries
-                .iter()
-                .find(|e| {
-                    e.path
-                        .file_name()
-                        .is_some_and(|n| n.eq_ignore_ascii_case("OptiScaler.ini"))
-                })
-                .map(|e| {
-                    m.install_root
-                        .join(e.path.parent().unwrap_or_else(|| Path::new("")))
-                })
-        })
-        .unwrap_or_else(|| target.install_root.clone());
-    let live = running
-        .as_ref()
-        .and_then(|g| runtime::process_age(g.pid).map(|age| (g.pid, age)));
-    runtime::status(
-        installed.as_ref(),
-        live.map(|(pid, age)| (pid, exe_dir.as_path(), age)),
-        &|pid| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok(),
-        &runtime::fresh_log,
-    )
-}
-
-/// The status for a game that is running, from its identity — no process
-/// scan. `None` when Big Game Mode has installed nothing in it.
-#[must_use]
-pub fn status_running(game: &crate::running::GameIdentity) -> Option<runtime::Status> {
-    let root = game.install_path.as_ref()?;
-    let key = manifest::game_key(game.steam_app_id.as_deref(), &game.process_name, root);
-    let record = record_in(&state_dir(), &key, root);
-    if let Some(s) = unusable_status(&record) {
-        return Some(s);
-    }
     let Record::Installed(installed, _) = record else {
-        return None;
+        return runtime::Status::NotInstalled;
     };
     let exe_dir = installed
         .entries
@@ -721,20 +752,80 @@ pub fn status_running(game: &crate::running::GameIdentity) -> Option<runtime::St
                 .is_some_and(|n| n.eq_ignore_ascii_case("OptiScaler.ini"))
         })
         .map_or_else(
-            || root.clone(),
+            || target.install_root.clone(),
             |e| {
                 installed
                     .install_root
                     .join(e.path.parent().unwrap_or_else(|| Path::new("")))
             },
         );
-    let age = runtime::process_age(game.pid)?;
-    Some(runtime::status(
+    let live = pid().and_then(|pid| runtime::process_age(pid).map(|age| (pid, age)));
+    runtime::status(
         Some(&installed),
-        Some((game.pid, exe_dir.as_path(), age)),
+        live.map(|(pid, age)| (pid, exe_dir.as_path(), age)),
         &|pid| std::fs::read_to_string(format!("/proc/{pid}/maps")).ok(),
         &runtime::fresh_log,
-    ))
+    )
+}
+
+/// The status for a game that is running, from its identity — no process
+/// scan. `None` when Big Game Mode has installed nothing in it.
+#[must_use]
+pub fn status_running(game: &crate::running::GameIdentity) -> Option<runtime::Status> {
+    status_running_in(&state_dir(), game, &target_for_process)
+}
+
+fn status_running_in(
+    state: &Path,
+    game: &crate::running::GameIdentity,
+    library: &dyn Fn(&str) -> Option<Target>,
+) -> Option<runtime::Status> {
+    let target = recorded_target(state, game, library)?;
+    match status_in(state, &target, || Some(game.pid)) {
+        runtime::Status::NotInstalled => None,
+        status => Some(status),
+    }
+}
+
+/// The running game as its record knows it. A Steam game is found by its id;
+/// any other by the name it was recorded under, since its identity has no
+/// folder, and in the folder `library` gives when the recorded one is gone.
+/// With two games of one name, it is the one whose files the process has
+/// mapped, or none.
+fn recorded_target(
+    state: &Path,
+    game: &crate::running::GameIdentity,
+    library: &dyn Fn(&str) -> Option<Target>,
+) -> Option<Target> {
+    if let (Some(id), Some(root)) = (&game.steam_app_id, &game.install_path) {
+        return Some(Target {
+            name: game.display_name.clone(),
+            process: game.process_name.clone(),
+            app_id: Some(id.clone()),
+            install_root: root.clone(),
+        });
+    }
+    let mut found: Vec<Target> = installed_in(state)
+        .into_iter()
+        .filter(|t| t.app_id.is_none())
+        .filter_map(|t| {
+            if t.install_root.is_dir() {
+                Some(t)
+            } else {
+                library(&t.process)
+            }
+        })
+        .filter(|t| goes_by(&t.install_root, &t.process, &game.process_name))
+        .collect();
+    if found.len() > 1 {
+        let maps = std::fs::read_to_string(format!("/proc/{}/maps", game.pid)).ok()?;
+        let mapped = runtime::mapped_paths(&maps);
+        found.retain(|t| {
+            std::fs::canonicalize(&t.install_root)
+                .is_ok_and(|root| mapped.iter().any(|m| m.starts_with(&root)))
+        });
+    }
+    <[Target; 1]>::try_from(found).ok().map(|[only]| only)
 }
 
 /// Whether the running game's own FSR path can reach FSR 4 on this machine:
@@ -933,7 +1024,7 @@ fn apply_release(
     exe_dir: &Path,
     carry: &[optiscaler::IniValue],
 ) -> anyhow::Result<manifest::Manifest> {
-    let key = target.key();
+    let key = record_key(state, target);
     let staging = state.join(&key).join("staging");
     let next = state.join(&key).join(manifest::unique_name("staging-"));
     remove_dir_if_there(&next)?;
@@ -1077,8 +1168,9 @@ fn install_in(
 #[must_use]
 pub fn pending_changes(target: &Target, plan: &plan::Plan) -> bool {
     let state = state_dir();
-    match record_in(&state, &target.key(), &target.install_root) {
-        Record::Installed(m, _) => pending_in(&state, &target.key(), &m, plan),
+    let key = record_key(&state, target);
+    match record_in(&state, &key, &target.install_root) {
+        Record::Installed(m, _) => pending_in(&state, &key, &m, plan),
         Record::Nothing | Record::Elsewhere(_) | Record::Unreadable(_) => false,
     }
 }
@@ -1199,7 +1291,7 @@ fn reinstall_in(
     // executable found, and the release downloaded and checked.
     exe_dir(target)?;
     optiscaler::fetch(env.cache, &release_for(env.cache, version)?)?;
-    let staged = staged_ini(env.state, &target.key());
+    let staged = staged_ini(env.state, &record_key(env.state, target));
     let removed = remove_in(env.state, env.running, target)?;
     let carry = user_ini_edits(staged.as_deref(), &removed);
     install_in(env, target, plan, version, &carry).map_err(|e| {
@@ -1344,8 +1436,9 @@ pub fn go_back(target: &Target, plan: &plan::Plan) -> anyhow::Result<manifest::M
 /// thread. `None` when Big Game Mode has installed nothing.
 #[must_use]
 pub fn update_offer(target: &Target, cfg: &config::AiGraphicsConfig) -> Option<versions::Offer> {
-    let Record::Installed(m, _) = record_in(&state_dir(), &target.key(), &target.install_root)
-    else {
+    let state = state_dir();
+    let key = record_key(&state, target);
+    let Record::Installed(m, _) = record_in(&state, &key, &target.install_root) else {
         return None;
     };
     let usable = m.state == manifest::State::Installed
@@ -1531,7 +1624,7 @@ pub fn restore_all() -> Vec<(String, anyhow::Result<Restoration>)> {
             app_id: key.strip_prefix("steam-").map(str::to_owned),
             install_root: m.install_root,
         };
-        if target.key() != key {
+        if record_key(&state, &target) != key {
             out.push((
                 target.name,
                 Err(anyhow::anyhow!(
@@ -2170,6 +2263,128 @@ mod tests {
         };
         assert!(reinstall_in(&s.env(), &s.game, &empty, &pinned()).is_err());
         assert_eq!(s.files(), before);
+    }
+
+    /// A game of another launcher, with its executable, in a new `folder`.
+    fn other_game(s: &Setup, folder: &str) -> Target {
+        Target {
+            app_id: None,
+            ..steam_game(s.state.parent().unwrap(), folder)
+        }
+    }
+
+    #[test]
+    fn a_moved_game_of_another_launcher_keeps_its_record() {
+        let s = installed_game();
+        let game = other_game(&s, "heroic/Game");
+        std::fs::write(game.install_root.join("dxgi.dll"), b"the game's own").unwrap();
+        s.install(&game).unwrap();
+        let moved = Target {
+            install_root: game.install_root.with_file_name("Moved"),
+            ..game.clone()
+        };
+        std::fs::rename(&game.install_root, &moved.install_root).unwrap();
+        assert_ne!(game.key(), moved.key());
+        assert_eq!(record_key(&s.state, &moved), game.key());
+        // Another game of that process, or a new copy without the files, does
+        // not take the record.
+        let other = Target {
+            name: "Another".into(),
+            ..moved.clone()
+        };
+        assert_eq!(record_key(&s.state, &other), other.key());
+        let fresh = other_game(&s, "fresh/Game");
+        assert_eq!(record_key(&s.state, &fresh), fresh.key());
+
+        // A second Apply finds what is installed, and does not take it for
+        // the game's own.
+        assert!(s.install(&moved).is_err());
+        std::fs::remove_file(moved.install_root.join("OptiScaler.ini")).unwrap();
+        repair_in(&s.env(), &moved).unwrap();
+        // Followed and saved so, it is still found, by restore_all too.
+        let m = manifest::Manifest::load(&s.state, &game.key())
+            .unwrap()
+            .unwrap();
+        assert!(m.is_for(&moved.install_root));
+        assert_eq!(record_key(&s.state, &moved), game.key());
+        reinstall_in(&s.env(), &moved, &optiscaler_plan(), &pinned()).unwrap();
+        let done = locked(&s.state, &moved, || restore_in(&s.state, &closed, &moved)).unwrap();
+        assert!(done.settings_error.is_none());
+        assert_eq!(
+            std::fs::read(moved.install_root.join("dxgi.dll")).unwrap(),
+            b"the game's own"
+        );
+        for key in [game.key(), moved.key()] {
+            assert!(manifest::Manifest::load(&s.state, &key).unwrap().is_none());
+        }
+    }
+
+    fn identity(process: &str) -> crate::running::GameIdentity {
+        crate::running::GameIdentity {
+            display_name: process.into(),
+            steam_app_id: None,
+            install_path: None,
+            compatdata_path: None,
+            pid: std::process::id(),
+            process_name: process.into(),
+            executable: process.into(),
+            runtime: crate::running::Runtime::Wine,
+            graphics: crate::running::Graphics::Unknown,
+            render_card: None,
+            tree: vec![],
+        }
+    }
+
+    #[test]
+    fn a_running_game_of_another_launcher_is_known_by_its_record() {
+        let s = installed_game();
+        let nowhere = |_: &str| None;
+        let game = other_game(&s, "heroic/Game");
+        // The launcher records an Unreal bootstrap; the game runs as another.
+        let mut stub = b"BootstrapPackagedGame\0\0".to_vec();
+        stub.extend(
+            "Proj\\Binaries\\Win64\\Proj-Win64-Shipping.exe\0"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        );
+        std::fs::write(game.install_root.join("Game.exe"), stub).unwrap();
+        let bin = game.install_root.join("Proj/Binaries/Win64");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("Proj-Win64-Shipping.exe"), b"MZ").unwrap();
+        for name in ["Game.exe", "Proj-Win64-Shipping.exe"] {
+            assert_eq!(status_running_in(&s.state, &identity(name), &nowhere), None);
+        }
+        s.install(&game).unwrap();
+        assert!(bin.join("dxgi.dll").is_file());
+        let settings = s.state.with_file_name("settings");
+        for name in ["Game.exe", "proj-win64-shipping.exe"] {
+            // This process has not mapped it.
+            assert!(
+                matches!(
+                    status_running_in(&s.state, &identity(name), &nowhere),
+                    Some(runtime::Status::NotDetected | runtime::Status::Starting)
+                ),
+                "{name}"
+            );
+            assert!(
+                launch_disables(&s.state, &settings, name).contains(&rules::Tech::WineFsr),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            status_running_in(&s.state, &identity("Else.exe"), &nowhere),
+            None
+        );
+        // Moved since: found in the folder its launcher has now.
+        let moved = Target {
+            install_root: game.install_root.with_file_name("Moved"),
+            ..game.clone()
+        };
+        std::fs::rename(&game.install_root, &moved.install_root).unwrap();
+        let library = |_: &str| Some(moved.clone());
+        assert!(
+            status_running_in(&s.state, &identity("Proj-Win64-Shipping.exe"), &library).is_some()
+        );
     }
 
     #[test]
