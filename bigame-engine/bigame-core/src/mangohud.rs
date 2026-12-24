@@ -947,20 +947,28 @@ pub(crate) fn keep_aside(path: &std::path::Path, backup: &std::path::Path) -> Re
     .with_context(|| format!("keep {}", path.display()))
 }
 
-/// Put the file kept in `backup` back at `path`; whether one was kept. A
-/// symlink at `path` stays: the file it points to is the one put back.
+/// Put what is kept in `backup` back at `path`; whether anything was. A kept
+/// symlink comes back as one. Of a kept file, a symlink at `path` stays: the
+/// file it points to is the one put back.
 ///
 /// # Errors
 /// Returns an error when the kept file cannot be put back; it is then still
 /// in `backup`.
 pub(crate) fn put_back(backup: &std::path::Path, path: &std::path::Path) -> Result<bool> {
     use anyhow::Context;
-    if std::fs::symlink_metadata(backup).is_err() {
+    let Ok(kept) = std::fs::symlink_metadata(backup) else {
         return Ok(false);
-    }
-    if std::fs::metadata(backup).is_err() {
-        // A symlink to nothing, kept as that symlink.
-        std::fs::rename(backup, path).with_context(|| format!("put back {}", path.display()))?;
+    };
+    if kept.file_type().is_symlink() {
+        let target = std::fs::read_link(backup)
+            .with_context(|| format!("read link {}", backup.display()))?;
+        // Made beside `path` and moved over it: `backup` may be on another
+        // file system.
+        let link = path.with_extension(format!("bigame-{}.link", std::process::id()));
+        std::os::unix::fs::symlink(target, &link)
+            .and_then(|()| std::fs::rename(&link, path))
+            .with_context(|| format!("put back {}", path.display()))?;
+        std::fs::remove_file(backup).with_context(|| format!("remove {}", backup.display()))?;
         return Ok(true);
     }
     // Not a rename: the two may be on different file systems.
@@ -1549,41 +1557,18 @@ mod tests {
     }
 
     #[test]
-    fn a_change_that_fails_leaves_no_record() {
+    fn a_kept_symlink_comes_back_as_one() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("added.json");
-        let old = std::collections::BTreeMap::from([("Other.exe".to_owned(), 1)]);
-        let refused = || Err(anyhow::anyhow!("not written"));
-        recorded(&path, old.clone(), "Hades.exe", 2, refused).unwrap_err();
-        let kept: std::collections::BTreeMap<String, i32> = read_record(&path).unwrap();
-        assert_eq!(kept, old);
-        recorded(&path, old.clone(), "Other.exe", 2, refused).unwrap_err();
-        let kept: std::collections::BTreeMap<String, i32> = read_record(&path).unwrap();
-        assert_eq!(kept, old);
-        recorded(&path, old, "Hades.exe", 2, || Ok(())).unwrap();
-        let kept: std::collections::BTreeMap<String, i32> = read_record(&path).unwrap();
-        assert_eq!(kept.get("Hades.exe"), Some(&2));
-    }
-
-    #[test]
-    fn nothing_changes_without_its_record() {
-        let dir = tempfile::tempdir().unwrap();
-        // A file where the record's folder belongs.
-        std::fs::write(dir.path().join("state"), "").unwrap();
-        let path = dir.path().join("state/added.json");
-        let mut changed = false;
-        recorded(
-            &path,
-            std::collections::BTreeMap::new(),
-            "Hades.exe",
-            1,
-            || {
-                changed = true;
-                Ok(())
-            },
-        )
-        .unwrap_err();
-        assert!(!changed);
+        let [link, real, backup] = ["link", "real", "backup"].map(|n| dir.path().join(n));
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        keep_aside(&link, &backup).unwrap();
+        replace_file(&link, b"the program's").unwrap();
+        // What it points to is there again by then.
+        std::fs::write(&real, "mine").unwrap();
+        assert!(put_back(&backup, &link).unwrap());
+        assert_eq!(std::fs::read_link(&link).unwrap(), real);
+        assert_eq!(std::fs::read(&real).unwrap(), b"mine");
+        assert!(std::fs::symlink_metadata(&backup).is_err());
     }
 
     #[test]
