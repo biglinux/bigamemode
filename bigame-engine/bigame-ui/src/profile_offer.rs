@@ -26,7 +26,7 @@ use gtk4::gio;
 use gtk4::glib;
 use libadwaita as adw;
 
-use bigame_core::profiles::{self, IfExists};
+use bigame_core::profiles::{self, Agreed};
 use bigame_core::recommend::{self, Recommendation};
 use bigame_core::running::GameIdentity;
 
@@ -320,8 +320,8 @@ struct Created {
     left: Option<anyhow::Error>,
 }
 
-fn save_and_verify(rec: &Recommendation, exists: IfExists) -> anyhow::Result<Created> {
-    let left = profiles::save_recommended(rec, exists)?;
+fn save_and_verify(rec: &Recommendation, agreed: Agreed) -> anyhow::Result<Created> {
+    let left = profiles::save_recommended(rec, agreed)?;
     // falcond reloads and rescans; the specific profile supersedes the
     // generic Proton one for the running game. Seen within a few seconds.
     for _ in 0..40 {
@@ -350,12 +350,12 @@ fn create_for(app: &adw::Application, process: &str) {
             return;
         };
         let saving = rec.clone();
-        let save = move |exists| save_and_verify(&saving, exists);
+        let save = move |agreed| save_and_verify(&saving, agreed);
         // No question over the game: the notification says what is there, and
         // opens it.
         let outcome = match window_in_front(&app) {
             Some(window) => save_or_ask(&window, save).await,
-            None => match gio::spawn_blocking(move || save(IfExists::Refuse)).await {
+            None => match gio::spawn_blocking(move || save(Agreed::default())).await {
                 Ok(Ok(created)) => Saved::Done(created),
                 Ok(Err(e)) => Saved::Failed(crate::i18n::error_text(&e)),
                 Err(_) => Saved::Failed(i18n("the worker thread stopped")),

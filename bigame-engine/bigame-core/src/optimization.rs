@@ -23,7 +23,7 @@ use crate::config::FalcondConfig;
 use crate::graphics::config::AiGraphicsConfig;
 use crate::graphics::rules::{self, Tech, Verdict};
 use crate::models::{FrameGenBackend, UpscalingSettings};
-use crate::profiles::{GameProfile, IfExists};
+use crate::profiles::{Agreed, GameProfile};
 use crate::text::N_;
 use crate::video_config::VideoConfig;
 
@@ -689,22 +689,21 @@ impl GameOptimization {
     /// Without falcond the profile is not written (nothing would read it, and
     /// its directory may not exist) and the rest is saved all the same.
     ///
-    /// A profile the user has for the game already, other than the one this
-    /// was read from, is replaced only when `exists` says so.
+    /// What the user has already and this would lose, a profile for the game
+    /// other than the one this was read from included, goes only as `agreed`.
     ///
     /// # Errors
-    /// Returns an error when the profile itself is not saved, one caused by
-    /// [`crate::profiles::ProfileExists`] when that is why; then nothing else
-    /// is written.
-    pub fn save(&mut self, exists: IfExists) -> Result<SaveReport> {
-        self.save_with_ai(None, exists)
+    /// Returns an error when the profile itself is not saved, as
+    /// [`crate::profiles::save_file`] does; then nothing else is written.
+    pub fn save(&mut self, agreed: Agreed) -> Result<SaveReport> {
+        self.save_with_ai(None, agreed)
     }
 
     /// [`Self::save`], with an import's AI Graphics choices.
     pub(crate) fn save_with_ai(
         &mut self,
         ai: Option<AiGraphicsConfig>,
-        exists: IfExists,
+        agreed: Agreed,
     ) -> Result<SaveReport> {
         let falcond = crate::capabilities::which("falcond").is_some();
         self.sync_copy();
@@ -720,7 +719,8 @@ impl GameOptimization {
             .map(|o| o.process.clone())
             .filter(|old| *old != name);
         if falcond {
-            report.old_file = crate::profiles::save_file(&self.profile, own.as_deref(), exists)?;
+            report.old_file =
+                crate::profiles::save_file(&mut self.profile, own.as_deref(), agreed)?;
             // Before the new one's parts are written: the two can be the same
             // game in Steam or Heroic. With its file still there, the old
             // profile keeps its own.
@@ -735,19 +735,19 @@ impl GameOptimization {
                 users: true,
             });
         } else {
-            if exists == IfExists::Refuse {
+            if !agreed.replace {
                 crate::profiles::ensure_new(&name, own.as_deref())?;
             }
             if renamed.is_some() {
                 self.opened = None;
             }
         }
-        if exists == IfExists::Replace
+        if agreed.replace
             && let Err(e) = crate::fg::delete_profile(&name)
         {
             report.frame_generation = Some(e);
         }
-        if renamed.is_some() || exists == IfExists::Replace {
+        if renamed.is_some() || agreed.replace {
             self.nothing_saved();
         }
         // lsfg-vk's file only when this page changed its values: saving a

@@ -381,7 +381,7 @@ fn open_detected(
             );
             gtk4::glib::spawn_future_local(async move {
                 tracing::info!(profile = %g.profile.name, "wizard save requested");
-                let saved = ui::save_or_ask(&stack, move |exists| g.clone().save(exists)).await;
+                let saved = ui::save_or_ask(&stack, move |agreed| g.clone().save(agreed)).await;
                 btn.set_sensitive(true);
                 btn.set_label(&i18n("Create Profile"));
                 let close = || {

@@ -744,8 +744,8 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
 fn import_profile(view: &Rc<LibraryView>, path: std::path::PathBuf) {
     let view = Rc::clone(view);
     glib::spawn_future_local(async move {
-        let saved = ui::save_or_ask(&view.nav, move |exists| {
-            bigame_core::profiles::import(&path, exists)
+        let saved = ui::save_or_ask(&view.nav, move |agreed| {
+            bigame_core::profiles::import(&path, agreed)
         })
         .await;
         match saved {
@@ -1090,9 +1090,9 @@ impl Editor {
             }
         }
         self.set_saving(true);
-        let saved = ui::save_or_ask(&page, move |exists| {
+        let saved = ui::save_or_ask(&page, move |agreed| {
             let mut g = g.clone();
-            g.save(exists).map(|report| (g, report))
+            g.save(agreed).map(|report| (g, report))
         })
         .await;
         self.set_saving(false);

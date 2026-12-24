@@ -25,7 +25,7 @@ use bigame_core::optimization::{
     self as opt, Feature, GameOptimization, SCHEDULER_MODES, VCACHE_MODES,
 };
 use bigame_core::overview::State;
-use bigame_core::profiles::{Deleted, IfExists, ProfileExists};
+use bigame_core::profiles::{Agreed, Deleted, LinesLeftOut, ProfileExists, refusal};
 use bigame_core::video_config::VideoConfig;
 
 use crate::i18n::i18n;
@@ -706,47 +706,71 @@ pub enum Saved<T> {
 }
 
 /// Run `save` off the main thread (the helper may wait on a Polkit prompt)
-/// and, when the user has a profile for the game already, ask over `parent`
-/// whether to open it or replace it.
+/// and ask over `parent` before it loses anything the user has.
 pub async fn save_or_ask<T: Send + 'static>(
     parent: &impl IsA<gtk4::Widget>,
-    save: impl Fn(IfExists) -> anyhow::Result<T> + Clone + Send + 'static,
+    save: impl Fn(Agreed) -> anyhow::Result<T> + Clone + Send + 'static,
 ) -> Saved<T> {
-    let run = |exists| {
+    let mut agreed = Agreed::default();
+    loop {
         let save = save.clone();
-        gio::spawn_blocking(move || save(exists))
-    };
-    let mut result = run(IfExists::Refuse).await;
-    if let Ok(Err(e)) = &result
-        && let Some(there) = ProfileExists::in_error(e)
-    {
-        let dialog = adw::AlertDialog::builder()
-            .heading(crate::i18n::error_text(e))
-            .body(i18n(
-                "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back.",
-            ))
-            .build();
-        dialog.add_response("cancel", &i18n("Cancel"));
-        dialog.add_response("replace", &i18n("Replace it"));
-        dialog.add_response("open", &i18n("Open the existing one"));
-        dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("open"));
-        dialog.set_close_response("cancel");
-        match dialog.choose_future(parent).await.as_str() {
-            "replace" => {}
-            "open" => return Saved::Open(there.stem.clone()),
-            _ => return Saved::Cancelled,
-        }
-        result = run(IfExists::Replace).await;
-    }
-    match result {
-        Ok(Ok(done)) => Saved::Done(done),
-        Ok(Err(e)) => {
+        let e = match gio::spawn_blocking(move || save(agreed)).await {
+            Ok(Ok(done)) => return Saved::Done(done),
+            Ok(Err(e)) => e,
+            Err(_) => return Saved::Failed(i18n("the worker thread stopped")),
+        };
+        if let Some(there) = refusal::<ProfileExists>(&e) {
+            match ask_to_replace(parent, &e).await.as_str() {
+                "replace" => agreed.replace = true,
+                "open" => return Saved::Open(there.stem.clone()),
+                _ => return Saved::Cancelled,
+            }
+        } else if let Some(LinesLeftOut(lines)) = refusal(&e) {
+            if ask_to_leave_out(parent, lines).await != "save" {
+                return Saved::Cancelled;
+            }
+            agreed.leave_lines_out = true;
+        } else {
             tracing::warn!(error = %format!("{e:#}"), "profile not saved");
-            Saved::Failed(crate::i18n::error_text(&e))
+            return Saved::Failed(crate::i18n::error_text(&e));
         }
-        Err(_) => Saved::Failed(i18n("the worker thread stopped")),
     }
+}
+
+/// Ask whether a new profile replaces the one there (`replace`), or that one
+/// is opened (`open`).
+async fn ask_to_replace(parent: &impl IsA<gtk4::Widget>, refused: &anyhow::Error) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(crate::i18n::error_text(refused))
+        .body(i18n(
+            "Open it to change it there, or replace every setting in it with the new ones. A replaced profile cannot be brought back.",
+        ))
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("replace", &i18n("Replace it"));
+    dialog.add_response("open", &i18n("Open the existing one"));
+    dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("open"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
+}
+
+/// Ask whether a profile is saved without `lines` (`save`).
+async fn ask_to_leave_out(parent: &impl IsA<gtk4::Widget>, lines: &[String]) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(i18n("A new file cannot take every line of this profile"))
+        .body(format!(
+            "{}\n\n{}",
+            i18n("Only an administrator can write these lines there, by hand:"),
+            lines.join("\n")
+        ))
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("save", &i18n("Save without them"));
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
 }
 
 /// What a deleted profile left in its game's launchers: one that was open

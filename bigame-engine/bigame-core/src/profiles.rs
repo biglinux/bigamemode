@@ -444,7 +444,11 @@ pub fn load(name: &str) -> Result<GameProfile> {
     let path = resolve_path(name);
     let content = std::fs::read_to_string(&path)
         .with_context(|| format!("read profile: {}", path.display()))?;
-    Ok(parse_profile_toml(&content).unwrap_or_else(|_| parse_profile_otter_conf(&content)))
+    Ok(parse_profile(&content))
+}
+
+fn parse_profile(content: &str) -> GameProfile {
+    parse_profile_toml(content).unwrap_or_else(|_| parse_profile_otter_conf(content))
 }
 
 /// Parse a profile that is TOML: an export, an older version's file, or one
@@ -590,13 +594,20 @@ fn serialize_profile_otter_conf(profile: &GameProfile) -> String {
     out
 }
 
-/// What a save does when the user has a profile for the game already.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IfExists {
-    /// Write nothing and fail with [`ProfileExists`].
-    Refuse,
-    /// The person chose to replace it.
-    Replace,
+/// What the person agreed that a save may lose. One that would lose more
+/// writes nothing and fails with the reason, for the caller to ask.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Agreed {
+    /// The profile the user has for the game already ([`ProfileExists`]).
+    pub replace: bool,
+    /// The lines that cannot go to a new file ([`LinesLeftOut`]).
+    pub leave_lines_out: bool,
+}
+
+/// The `T` that caused `err`, if one did.
+#[must_use]
+pub fn refusal<T: std::error::Error + 'static>(err: &anyhow::Error) -> Option<&T> {
+    err.chain().find_map(|e| e.downcast_ref())
 }
 
 /// Why a save was refused: the user has a profile for the game that the save
@@ -607,14 +618,6 @@ pub struct ProfileExists {
     pub stem: String,
 }
 
-impl ProfileExists {
-    /// The one that caused `err`, if any.
-    #[must_use]
-    pub fn in_error(err: &anyhow::Error) -> Option<&Self> {
-        err.chain().find_map(|e| e.downcast_ref())
-    }
-}
-
 impl std::fmt::Display for ProfileExists {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.stem)
@@ -622,6 +625,20 @@ impl std::fmt::Display for ProfileExists {
 }
 
 impl std::error::Error for ProfileExists {}
+
+/// Why a save was refused: these lines of the profile, a script or a setting
+/// this build does not know, are not in the file it writes, and the helper
+/// lets no one add them there.
+#[derive(Debug)]
+pub struct LinesLeftOut(pub Vec<String>);
+
+impl std::fmt::Display for LinesLeftOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.join("; "))
+    }
+}
+
+impl std::error::Error for LinesLeftOut {}
 
 /// Who writes the user's profile files: the privileged helper.
 trait Writer {
@@ -647,18 +664,76 @@ impl Writer for Helper {
 /// file it was read from; `None` for a new one.
 ///
 /// The file it was read from, and any it replaces, go once it is written.
-/// Returns why one of them is still there, if one is.
+/// Returns why one of them is still there, if one is. Lines left out, as
+/// `agreed`, are taken out of `profile` too.
 ///
 /// # Errors
-/// Returns an error caused by [`ProfileExists`] when `exists` refuses, or one
-/// of the helper's; then nothing was written.
+/// Returns an error caused by [`ProfileExists`] or [`LinesLeftOut`] when that
+/// was not `agreed`, or one of the helper's; then nothing was written.
 pub fn save_file(
-    profile: &GameProfile,
+    profile: &mut GameProfile,
     opened: Option<&str>,
-    exists: IfExists,
+    agreed: Agreed,
 ) -> Result<Option<anyhow::Error>> {
-    let content = serialize_profile_otter_conf(profile);
-    save_in(user_dir(), &Helper, &profile.name, &content, opened, exists)
+    save_profile_in(user_dir(), &Helper, profile, opened, agreed)
+}
+
+fn save_profile_in(
+    dir: &Path,
+    writer: &impl Writer,
+    profile: &mut GameProfile,
+    opened: Option<&str>,
+    agreed: Agreed,
+) -> Result<Option<anyhow::Error>> {
+    let there = std::fs::read_to_string(dir.join(format!("{}.conf", profile.name)))
+        .map(|content| parse_profile(&content))
+        .ok()
+        .filter(|there| there.name == profile.name);
+    let mut kept = profile.clone();
+    let left_out = take_lines_left_out(&mut kept, there.as_ref());
+    if !left_out.is_empty() && !agreed.leave_lines_out {
+        return Err(
+            UserError::plain(N_("A new file cannot take every line of this profile"))
+                .caused_by(LinesLeftOut(left_out))
+                .into(),
+        );
+    }
+    let content = serialize_profile_otter_conf(&kept);
+    let left = save_in(dir, writer, &kept.name, &content, opened, agreed)?;
+    *profile = kept;
+    Ok(left)
+}
+
+/// Take out of `profile` the lines the helper accepts only over a file that
+/// has them already, when `there`, the profile in the file it is saved to,
+/// does not. Returns them.
+fn take_lines_left_out(profile: &mut GameProfile, there: Option<&GameProfile>) -> Vec<String> {
+    let mut left_out = Vec::new();
+    for (key, script, has) in [
+        (
+            "start_script",
+            &mut profile.start_script,
+            there.and_then(|t| t.start_script.as_ref()),
+        ),
+        (
+            "stop_script",
+            &mut profile.stop_script,
+            there.and_then(|t| t.stop_script.as_ref()),
+        ),
+    ] {
+        if let Some(command) = script.take_if(|s| !s.is_empty() && has != Some(s)) {
+            left_out.push(format!("{key} = \"{command}\""));
+        }
+    }
+    profile.extra.retain(|key, value| {
+        let taken = PROTON_PROTECTIONS.contains(&key.as_str())
+            || there.is_some_and(|t| t.extra.get(key) == Some(value));
+        if !taken {
+            left_out.push(format!("{key} = {value}"));
+        }
+        taken
+    });
+    left_out
 }
 
 /// Save a recommended profile, new for its game, as [`save_file`] does.
@@ -667,7 +742,7 @@ pub fn save_file(
 /// As [`save_file`].
 pub fn save_recommended(
     rec: &crate::recommend::Recommendation,
-    exists: IfExists,
+    agreed: Agreed,
 ) -> Result<Option<anyhow::Error>> {
     save_in(
         user_dir(),
@@ -675,7 +750,7 @@ pub fn save_recommended(
         &rec.name,
         &rec.to_falcond(),
         None,
-        exists,
+        agreed,
     )
 }
 
@@ -685,7 +760,7 @@ fn save_in(
     name: &str,
     content: &str,
     opened: Option<&str>,
-    exists: IfExists,
+    agreed: Agreed,
 ) -> Result<Option<anyhow::Error>> {
     anyhow::ensure!(
         valid_name(name),
@@ -694,7 +769,7 @@ fn save_in(
         ))
     );
     let others = others_in(dir, name, opened)?;
-    if exists == IfExists::Refuse {
+    if !agreed.replace {
         refuse_existing(name, &others)?;
     }
     writer.write(name, content)?;
@@ -1016,11 +1091,11 @@ pub fn imported_ai_graphics(
 /// # Errors
 /// Returns an error if the file is unreadable, is no profile or names no
 /// game, and as the save does.
-pub fn import(src: &Path, exists: IfExists) -> Result<crate::optimization::SaveReport> {
+pub fn import(src: &Path, agreed: Agreed) -> Result<crate::optimization::SaveReport> {
     let content =
         std::fs::read_to_string(src).with_context(|| format!("read import: {}", src.display()))?;
     let (profile, ai) = parse_import(&content)?;
-    crate::optimization::GameOptimization::imported(profile).save_with_ai(ai, exists)
+    crate::optimization::GameOptimization::imported(profile).save_with_ai(ai, agreed)
 }
 
 /// The profile in an import file, and its AI Graphics choices if it has them.
@@ -1068,6 +1143,11 @@ mod tests {
         }
     }
 
+    const REPLACE: Agreed = Agreed {
+        replace: true,
+        leave_lines_out: false,
+    };
+
     /// The files of `dir`, sorted, with what each holds.
     fn files(dir: &Path) -> Vec<(String, String)> {
         let mut all: Vec<_> = std::fs::read_dir(dir)
@@ -1084,8 +1164,8 @@ mod tests {
         all
     }
 
-    fn save_new(dir: &Path, name: &str, exists: IfExists) -> Result<Option<anyhow::Error>> {
-        save_in(dir, &Folder(dir), name, "new", None, exists)
+    fn save_new(dir: &Path, name: &str, agreed: Agreed) -> Result<Option<anyhow::Error>> {
+        save_in(dir, &Folder(dir), name, "new", None, agreed)
     }
 
     #[test]
@@ -1101,9 +1181,9 @@ mod tests {
             let d = dir.path();
             std::fs::write(d.join(format!("{there}.conf")), holds).unwrap();
             let before = files(d);
-            let refused = save_new(d, new, IfExists::Refuse).unwrap_err();
+            let refused = save_new(d, new, Agreed::default()).unwrap_err();
             assert_eq!(
-                ProfileExists::in_error(&refused).map(|e| e.stem.as_str()),
+                refusal::<ProfileExists>(&refused).map(|e| e.stem.as_str()),
                 Some(there),
                 "{new}"
             );
@@ -1117,11 +1197,7 @@ mod tests {
         let d = dir.path();
         std::fs::write(d.join("The Game.conf"), "name = \"GAME.exe\"\n").unwrap();
         std::fs::write(d.join("other.exe.conf"), "name = \"other.exe\"\n").unwrap();
-        assert!(
-            save_new(d, "Game.exe", IfExists::Replace)
-                .unwrap()
-                .is_none()
-        );
+        assert!(save_new(d, "Game.exe", REPLACE).unwrap().is_none());
         assert_eq!(
             files(d),
             [
@@ -1147,7 +1223,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let d = dir.path();
             std::fs::write(d.join(format!("{stem}.conf")), "name = \"Game.exe\"\n").unwrap();
-            let left = save_in(d, &Folder(d), name, "new", Some(stem), IfExists::Refuse).unwrap();
+            let left = save_in(d, &Folder(d), name, "new", Some(stem), Agreed::default()).unwrap();
             assert!(left.is_none());
             assert_eq!(files(d), [(format!("{name}.conf"), "new".to_owned())]);
         }
@@ -1167,11 +1243,69 @@ mod tests {
             "b.exe",
             "new",
             Some("a.exe"),
-            IfExists::Refuse,
+            Agreed::default(),
         )
         .unwrap_err();
-        assert!(ProfileExists::in_error(&refused).is_some());
+        assert!(refusal::<ProfileExists>(&refused).is_some());
         assert_eq!(files(d), before);
+    }
+
+    #[test]
+    fn a_new_file_drops_lines_only_when_agreed() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let own = ["start_script = \"/opt/x\"", "new_key = 5"];
+        let text = format!(
+            "name = \"Game.exe\"\nscx_sched = lavd\ndmem_protect = true\n{}\n",
+            own.join("\n")
+        );
+        std::fs::write(d.join("The Game.conf"), &text).unwrap();
+        let before = files(d);
+        let mut profile = parse_profile(&text);
+        let mut save =
+            |agreed| save_profile_in(d, &Folder(d), &mut profile, Some("The Game"), agreed);
+        let refused = save(Agreed::default()).unwrap_err();
+        assert_eq!(refusal::<LinesLeftOut>(&refused).unwrap().0, own);
+        assert_eq!(files(d), before);
+
+        let left = save(Agreed {
+            leave_lines_out: true,
+            ..Agreed::default()
+        });
+        assert!(left.unwrap().is_none());
+        let after = files(d);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].0, "Game.exe.conf");
+        assert!(after[0].1.contains("dmem_protect = true\n"));
+        for line in own {
+            assert!(!after[0].1.contains(line), "{}", after[0].1);
+        }
+        assert_eq!(profile.start_script, None);
+    }
+
+    #[test]
+    fn lines_the_file_has_are_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let file = d.join("Game.exe.conf");
+        let text = "name = \"Game.exe\"\nstart_script = \"/opt/x\"\nnew_key = 5\n";
+        std::fs::write(&file, text).unwrap();
+        let mut profile = parse_profile(text);
+        profile.idle_inhibit = true;
+        let save = |profile: &mut GameProfile| {
+            save_profile_in(d, &Folder(d), profile, Some("Game.exe"), Agreed::default())
+        };
+        save(&mut profile).unwrap();
+        let written = std::fs::read_to_string(&file).unwrap();
+        for line in [
+            "idle_inhibit = true",
+            "start_script = \"/opt/x\"",
+            "new_key = 5",
+        ] {
+            assert!(written.lines().any(|l| l == line), "{written}");
+        }
+        profile.extra.insert("new_key".into(), "6".into());
+        assert!(save(&mut profile).is_err());
     }
 
     #[test]
@@ -1180,7 +1314,7 @@ mod tests {
         for name in ["", " a", "a ", ".a", "a..b", "a/b", "Pok\u{e9}mon", "a(1)"] {
             assert!(!valid_name(name), "{name:?}");
             let dir = tempfile::tempdir().unwrap();
-            assert!(save_new(dir.path(), name, IfExists::Replace).is_err());
+            assert!(save_new(dir.path(), name, REPLACE).is_err());
             assert!(files(dir.path()).is_empty(), "{name:?}");
         }
         for name in ["Game.exe", "7 Days+.x86_64", "a-b_c", &"a".repeat(128)] {
