@@ -42,6 +42,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -240,19 +241,34 @@ fn dxvk_cap(fps: u32) -> String {
 /// The user's `DXVK_CONFIG` without its frame caps, then `cap` in DXVK's own
 /// words. Their other options (a vendor id, a HUD) stay.
 #[must_use]
-pub fn merge_dxvk_config(user: &str, cap: String) -> String {
-    let mut options: Vec<String> = user
-        .split(';')
-        .map(str::trim)
-        .filter(|o| !o.is_empty())
-        .filter(|o| {
-            let key = o.split_once('=').map_or(*o, |(k, _)| k).trim();
-            !DXVK_CAPS.contains(&key)
-        })
-        .map(str::to_owned)
-        .collect();
+pub fn merge_dxvk_config(user: &str, cap: &str) -> String {
+    let mut options: Vec<&str> = dxvk_options(user).filter(|o| !is_dxvk_cap(o)).collect();
     options.push(cap);
     options.join("; ")
+}
+
+/// `now`, which the user edited after [`merge_dxvk_config`] made `merged` of
+/// their `before`, with the merged cap taken out and their own put back. A
+/// cap they changed is theirs, and `now` stays as it is.
+pub(crate) fn unmerge_dxvk_config(now: &str, merged: &str, before: &str) -> String {
+    let caps: Vec<&str> = dxvk_options(merged).filter(|o| is_dxvk_cap(o)).collect();
+    if !dxvk_options(now).any(|o| caps.contains(&o)) {
+        return now.to_owned();
+    }
+    let options: Vec<&str> = dxvk_options(now)
+        .filter(|o| !caps.contains(o))
+        .chain(dxvk_options(before).filter(|o| is_dxvk_cap(o)))
+        .collect();
+    options.join("; ")
+}
+
+fn dxvk_options(config: &str) -> impl Iterator<Item = &str> {
+    config.split(';').map(str::trim).filter(|o| !o.is_empty())
+}
+
+fn is_dxvk_cap(option: &str) -> bool {
+    let key = option.split_once('=').map_or(option, |(key, _)| key);
+    DXVK_CAPS.contains(&key.trim())
 }
 
 /// The variables a preset sets for `levers` in a game Big Game Mode starts:
@@ -293,7 +309,7 @@ fn preset_keys_over(levers: Levers, before: &BTreeMap<String, String>) -> HashMa
         let user = before.get("DXVK_CONFIG").map_or("", String::as_str);
         env.insert(
             "DXVK_CONFIG".into(),
-            merge_dxvk_config(user, dxvk_cap(fps.get())),
+            merge_dxvk_config(user, &dxvk_cap(fps.get())),
         );
         env.insert("DXVK_FRAME_RATE".into(), fps.to_string());
         env.insert("VKD3D_FRAME_RATE".into(), fps.to_string());
@@ -498,7 +514,7 @@ struct Stored {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     before: BTreeMap<String, String>,
     /// The boot `before` was read in; empty in a record from before this was
-    /// kept, whose values are taken as they are.
+    /// kept, whose values are taken as this boot's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     boot: String,
 }
@@ -512,12 +528,23 @@ impl Stored {
         boot: &str,
         session: impl FnOnce() -> Result<HashMap<String, String>>,
     ) -> Result<Self> {
-        if !self.boot.is_empty() && !boot.is_empty() && self.boot != boot {
-            self.before = user_values(&session()?);
-            boot.clone_into(&mut self.boot);
+        if boot.is_empty() || self.boot == boot {
+            return Ok(self);
         }
+        if !self.boot.is_empty() {
+            self.before = user_values(&session()?);
+        }
+        boot.clone_into(&mut self.boot);
         Ok(self)
     }
+}
+
+/// Held while the record of the preset in force is replaced or removed.
+/// Nothing else is locked under it.
+static RECORDING: Mutex<()> = Mutex::new(());
+
+fn recording() -> MutexGuard<'static, ()> {
+    RECORDING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn chosen_path() -> PathBuf {
@@ -651,22 +678,26 @@ pub fn activate(preset: Preset) -> Result<Vec<String>> {
     let path = active_path();
     let boot = crate::booster::journal::Journal::current_boot_id();
     let before = values_before(&path, &boot, crate::video_config::session_environment)?;
-    write(
-        &path,
-        &Stored {
-            preset,
-            before,
-            boot,
-        },
-    )?;
+    {
+        let _alone = recording();
+        write(
+            &path,
+            &Stored {
+                preset,
+                before,
+                boot,
+            },
+        )?;
+    }
     let set = crate::video_config::sync_session_env(&crate::video_config::load())?;
     follow_in_launchers();
     Ok(set)
 }
 
 /// The user's own values from before the first preset: those the record at
-/// `path` keeps in this boot, `boot`, else those `session` holds. With a record that does not
-/// parse the session's may be the preset's, so none is taken for theirs.
+/// `path` keeps in this boot, `boot`, else those `session` holds. With a
+/// record that does not parse the session's may be the preset's, so none is
+/// taken for theirs.
 fn values_before(
     path: &Path,
     boot: &str,
@@ -694,7 +725,21 @@ fn renew_record(
     if record.boot == was {
         return Ok(());
     }
+    let _alone = recording();
+    // Asking the session took time: a preset switched since has a record of
+    // its own, and its variables may be what the session answered with.
+    if read_stored(path).is_none_or(|there| there.boot != was) {
+        return Ok(());
+    }
     write(path, &record)
+}
+
+fn renew_active_record() -> Result<()> {
+    renew_record(
+        &active_path(),
+        &crate::booster::journal::Journal::current_boot_id(),
+        crate::video_config::session_environment,
+    )
 }
 
 /// Whether a preset's record is there, readable or not. [`active`] reads an
@@ -728,7 +773,11 @@ fn follow_in_launchers() {
     // What a deleted profile left in Steam's options while it was open.
     let mangohud = crate::mangohud::sync_turned_off()
         .into_iter()
-        .map(|(game, r)| (game, r.map(|a| a == crate::mangohud::Applied::SteamRunning)));
+        .map(|(game, r)| {
+            use crate::mangohud::Applied;
+            let is_waiting = |a| matches!(a, Applied::SteamRunning | Applied::LauncherRunning(_));
+            (game, r.map(is_waiting))
+        });
     let fsr4 = crate::graphics::fsr4_upgrade::sync_deleted()
         .into_iter()
         .map(|(game, r)| {
@@ -810,6 +859,7 @@ fn follow_in_launchers_at(
 /// Returns an error when the session's environment cannot be set or the
 /// record cannot be removed.
 pub fn deactivate() -> Result<Vec<String>> {
+    renew_active_record()?;
     deactivate_in(
         &active_path(),
         &cas_config_path(),
@@ -849,7 +899,10 @@ fn deactivate_in(
     };
     let had_record = layer.owns_preset_keys;
     let set = sync(&layer)?;
-    remove_if_any(record)?;
+    {
+        let _alone = recording();
+        remove_if_any(record)?;
+    }
     // The session no longer names it, and nothing of Tuning's does: a
     // preset leaves nothing behind once it is gone.
     if let Err(e) = remove_if_any(cas) {
@@ -898,16 +951,12 @@ pub fn switch(preset: Preset) -> Result<Vec<String>> {
 /// Returns an error when the session's environment cannot be set.
 pub fn resync(turbo_on: bool) -> Result<()> {
     if has_record() {
-        renew_record(
-            &active_path(),
-            &crate::booster::journal::Journal::current_boot_id(),
-            crate::video_config::session_environment,
-        )?;
         if !turbo_on {
             // Brings the launchers along itself.
             deactivate()?;
             return Ok(());
         }
+        renew_active_record()?;
         crate::video_config::sync_session_env(&crate::video_config::load())?;
     }
     follow_owed();
@@ -1385,12 +1434,12 @@ multiplier = 1
             "dxvk.maxFrameRate = 144; dxgi.customVendorId = 10de",
         ] {
             assert_eq!(
-                merge_dxvk_config(theirs, dxvk_cap(60)),
+                merge_dxvk_config(theirs, &dxvk_cap(60)),
                 "dxgi.customVendorId = 10de; dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60",
                 "{theirs}"
             );
         }
-        assert_eq!(merge_dxvk_config("", dxvk_cap(60)), dxvk_cap(60));
+        assert_eq!(merge_dxvk_config("", &dxvk_cap(60)), dxvk_cap(60));
     }
 
     #[test]
@@ -1420,7 +1469,16 @@ multiplier = 1
             let renewed = read_stored(&record).unwrap();
             assert_eq!(renewed.before, rate(expected), "{recorded_in}");
             assert_eq!(renewed.preset, Preset::Pretty);
+            assert_eq!(renewed.boot, "one", "{recorded_in}");
         }
+        // Turbo switched on while the session was asked: its record stays.
+        write(&record, &stored("another")).unwrap();
+        renew_record(&record, "one", || {
+            write(&record, &stored("one"))?;
+            session()
+        })
+        .unwrap();
+        assert_eq!(read_stored(&record).unwrap().before, rate("144"));
     }
 
     #[test]

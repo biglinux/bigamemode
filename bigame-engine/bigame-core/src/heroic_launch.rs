@@ -410,6 +410,14 @@ fn undo(game: &mut Map<String, Value>, previous: &Written) {
                 continue;
             };
             if env_value(&env[i]) != Some(o.written.as_str()) {
+                if o.key == "DXVK_CONFIG"
+                    && let Some(now) = env_value(&env[i])
+                {
+                    let before = o.before.as_deref().unwrap_or_default();
+                    env[i]["value"] = json!(crate::turbo_preset::unmerge_dxvk_config(
+                        now, &o.written, before
+                    ));
+                }
                 continue;
             }
             match (&o.before, env[i].as_object_mut()) {
@@ -522,7 +530,7 @@ fn redo(game: &mut Map<String, Value>, wanted: &Wanted, defaults: &Defaults, nex
                 // One variable holds all of DXVK's options: theirs stay.
                 let value = &match before.as_deref() {
                     Some(theirs) if key == "DXVK_CONFIG" => {
-                        crate::turbo_preset::merge_dxvk_config(theirs, value.clone())
+                        crate::turbo_preset::merge_dxvk_config(theirs, value)
                     }
                     _ => value.clone(),
                 };
@@ -1100,6 +1108,18 @@ mod tests {
             json(&change(&on, &written, &Wanted::default()).0),
             json(file)
         );
+        // Edited in Heroic since: only the limit written here goes.
+        for (edited, left) in [
+            (
+                "dxvk.hud = fps; dxvk.maxFrameRate=60",
+                "dxvk.hud = fps; dxgi.maxFrameRate = 144",
+            ),
+            ("dxvk.maxFrameRate=90", "dxvk.maxFrameRate=90"),
+        ] {
+            let now = on.replace("dxgi.customVendorId = 10de; dxvk.maxFrameRate=60", edited);
+            let (off, _) = change(&now, &written, &Wanted::default());
+            assert_eq!(json(&off)["cb3bf"]["enviromentOptions"][0]["value"], left);
+        }
     }
 
     #[test]
