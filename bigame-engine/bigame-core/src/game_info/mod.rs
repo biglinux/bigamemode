@@ -218,6 +218,20 @@ pub struct Store {
     pub steam_by_title: BTreeMap<String, Cached<Option<steam_search::Found>>>,
     /// When each such title was last in the library.
     pub titles_seen: BTreeMap<String, u64>,
+    /// When a source last gave no answer for a game, which then waits its turn
+    /// behind the others.
+    refused: Refused,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Refused {
+    /// `ProtonDB`, by Steam `AppID`.
+    ratings: BTreeMap<u32, u64>,
+    /// Steam's current count, by Steam `AppID`.
+    counts: BTreeMap<u32, u64>,
+    /// Steam's store search, by title.
+    titles: BTreeMap<String, u64>,
 }
 
 /// Where the information is kept.
@@ -570,6 +584,8 @@ enum Job {
 enum Answer {
     Rating(u32, protondb::Rating),
     Current(u32, Option<u64>),
+    /// None: the source refused.
+    Refused(Job),
 }
 
 /// Why a source gave no answer for one game.
@@ -806,7 +822,10 @@ fn refresh_in(
             .filter(|id| !(installed.contains(id) && store.native.contains(id)))
             .map(|id| (store.protondb.get(id).map(|c| c.at), *id))
             .filter(|(at, _)| at.is_none_or(|at| due(at, PROTONDB_TTL)))
-            .map(|(at, id)| (at.unwrap_or(0), id))
+            .map(|(at, id)| {
+                let refused = store.refused.ratings.get(&id).copied();
+                (at.max(refused).unwrap_or(0), id)
+            })
             .collect();
         // The oldest first, or a large library's last games never have a turn.
         due.sort_unstable();
@@ -814,11 +833,14 @@ fn refresh_in(
         jobs.extend(first.map(|(_, id)| Job::Rating(id)));
     }
     if wants.players && !store.resting(Source::Steam, now) {
-        jobs.extend(
-            ids.iter()
-                .filter(|id| store.current.get(id).is_none_or(|c| due(c.at, PLAYERS_TTL)))
-                .map(|id| Job::Current(*id)),
-        );
+        let mut due: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|id| store.current.get(id).is_none_or(|c| due(c.at, PLAYERS_TTL)))
+            .collect();
+        // The refused last, or enough of them end every pass before the rest.
+        due.sort_by_key(|id| store.refused.counts.get(id).copied());
+        jobs.extend(due.into_iter().map(Job::Current));
     }
     let queue = Mutex::new(jobs.into_iter());
     let ratings = Mutex::new(Heard::default());
@@ -839,12 +861,12 @@ fn refresh_in(
                         Job::Rating(id) if !ended(&ratings) => {
                             let r = rating_in((net.rating)(id));
                             let r = locked(&ratings).note(r);
-                            r.map(|r| Answer::Rating(id, r))
+                            Some(r.map_or(Answer::Refused(job), |r| Answer::Rating(id, r)))
                         }
                         Job::Current(id) if !ended(&counts) => {
                             let r = count_in((net.current)(id));
                             let r = locked(&counts).note(r);
-                            r.map(|r| Answer::Current(id, r))
+                            Some(r.map_or(Answer::Refused(job), |r| Answer::Current(id, r)))
                         }
                         _ => None,
                     };
@@ -859,12 +881,21 @@ fn refresh_in(
     let heard = counts.into_inner().unwrap_or_else(whole);
     heard.settle(store, Source::Steam, now);
     for answer in answers.into_inner().unwrap_or_else(PoisonError::into_inner) {
-        done.changed = true;
         match answer {
+            Answer::Refused(Job::Rating(id)) => {
+                store.refused.ratings.insert(id, now);
+            }
+            Answer::Refused(Job::Current(id)) => {
+                store.refused.counts.insert(id, now);
+            }
             Answer::Rating(id, value) => {
+                done.changed = true;
+                store.refused.ratings.remove(&id);
                 store.protondb.insert(id, Cached { value, at: now });
             }
             Answer::Current(id, value) => {
+                done.changed = true;
+                store.refused.counts.remove(&id);
                 store.current.insert(id, Cached { value, at: now });
                 if let Some(count) = value {
                     players::record(store.samples.entry(id).or_default(), now, count);
@@ -883,6 +914,8 @@ fn refresh_in(
     for id in gone {
         store.last_seen.remove(&id);
         store.protondb.remove(&id);
+        store.refused.ratings.remove(&id);
+        store.refused.counts.remove(&id);
         store.current.remove(&id);
         store.samples.remove(&id);
         store.anticheat_seen.remove(&id);
@@ -898,6 +931,7 @@ fn refresh_in(
     for t in gone {
         store.titles_seen.remove(&t);
         store.steam_by_title.remove(&t);
+        store.refused.titles.remove(&t);
         done.changed = true;
     }
     if let Err(e) = store.save(dir) {
@@ -941,7 +975,7 @@ fn found_in(
 /// Look for the Steam version of the games of `games` another launcher
 /// installed and that are not Linux builds, by title: those never looked
 /// for, and those whose answer aged (a month when found, a week when not),
-/// a few in a pass, the oldest first, one after the other.
+/// a few in a pass, the one tried longest ago first, one after the other.
 fn search_titles(
     store: &mut Store,
     games: &[GameRef],
@@ -975,15 +1009,21 @@ fn search_titles(
             wants.now || c.stale(ttl, now)
         })
     });
-    titles.sort_by_key(|(key, _)| store.steam_by_title.get(key).map(|c| c.at));
+    titles.sort_by_key(|(key, _)| {
+        let answered = store.steam_by_title.get(key).map(|c| c.at);
+        answered.max(store.refused.titles.get(key).copied())
+    });
     let mut heard = Heard::default();
     for (key, title) in titles.into_iter().take(MAX_SEARCHES_PER_PASS) {
         if heard.ended || stop.load(Ordering::Relaxed) {
             break;
         }
         if let Some(value) = heard.note(found_in((net.search)(title))) {
+            store.refused.titles.remove(&key);
             store.steam_by_title.insert(key, Cached { value, at: now });
             done.changed = true;
+        } else {
+            store.refused.titles.insert(key, now);
         }
     }
     heard.settle(store, Source::SteamSearch, now);
