@@ -118,8 +118,9 @@ pub(crate) fn names() -> Vec<String> {
     names
 }
 
-/// Whether `name` can be a file name here: the same characters a profile name
-/// may have, no path separators, not `.`/`..`.
+/// Whether `name` can be a file name here: no path separators, not `.`/`..`.
+/// Wider than [`crate::profiles::valid_name`]: a game that falcond can have no
+/// profile for keeps its launch settings all the same.
 fn valid(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
