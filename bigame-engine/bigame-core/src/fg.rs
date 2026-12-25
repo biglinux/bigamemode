@@ -769,7 +769,7 @@ fn values_of(format: Format, g: &Table) -> Values {
 }
 
 /// Put `exe`'s entry into `t`, keeping its name and the keys lsfg-vk-ui or
-/// the user added to it.
+/// the user added to it. One that has the values `v` stays as it is written.
 fn upsert(format: Format, t: &mut Table, exe: &str, v: Values) -> Result<()> {
     let mut new = entry_table(format, exe, v);
     let Some(i) = find(format, t, exe) else {
@@ -783,6 +783,9 @@ fn upsert(format: Format, t: &mut Table, exe: &str, v: Values) -> Result<()> {
     };
     if names(old) != [exe] {
         return Err(shared_profile(old));
+    }
+    if values_of(format, old) == v {
+        return Ok(());
     }
     old.remove("experimental_present_mode");
     old.remove("override_present_mode");
@@ -868,8 +871,15 @@ fn put_in_force(
     values: Values,
 ) -> Result<()> {
     let mut t = read_config_at(config, format)?;
-    upsert(format, &mut t, name, values)?;
     let mut s = read_state_at(state);
+    // Still set aside when putting it back failed: its name and other keys
+    // are kept.
+    if find(format, &t, name).is_none()
+        && let Some(Value::Table(paused)) = s.paused.iter().find(|g| paused_exe(g) == Some(name))
+    {
+        put_back(format, &mut t, name, paused.clone())?;
+    }
+    upsert(format, &mut t, name, values)?;
     if !s.managed.iter().any(|m| m == name) {
         s.managed.push(name.to_owned());
     }
@@ -1856,7 +1866,7 @@ multiplier = 4
     #[test]
     fn a_2x_profile_survives_the_general_switch() {
         let (dir, config, state) = fg_files("whole-profile");
-        let file = "version = 2\nlater = 1\n[global]\nlater = 2\n[[profile]]\nname = \"Tomb Raider\"\nactive_in = [\"SOTTR.exe\"]\nmultiplier = 3\nflow_scale = 0.7\nperformance_mode = true\npacing_mode = \"none\"\nlater = 3\n";
+        let file = "version = 2\nlater = 1\n[global]\nlater = 2\n[[profile]]\nname = \"Tomb Raider\"\nactive_in = [\"SOTTR.exe\"]\nmultiplier = 3\nflow_scale = 0.695\nperformance_mode = true\noverride_present_mode = true\npacing_mode = \"none\"\nlater = 3\n";
         std::fs::write(&config, file).unwrap();
         let mut expected: Table = file.parse().unwrap();
         put_in_force(Format::V2, &config, &state, "SOTTR.exe", values(3, 70, 1)).unwrap();
@@ -1864,6 +1874,17 @@ multiplier = 4
 
         assert!(disable_all_at(Format::V2, &config, &state).unwrap());
         assert!(generating_in(&read_table(&config).unwrap()).is_empty());
+        let set_aside = std::fs::read(&state).unwrap();
+        assert!(resume_all_at(Format::V2, &config, &state).unwrap());
+        assert_eq!(read_table(&config).unwrap(), expected);
+
+        // Saved with the switch on while it is still set aside.
+        assert!(disable_all_at(Format::V2, &config, &state).unwrap());
+        std::fs::write(&state, set_aside).unwrap();
+        put_in_force(Format::V2, &config, &state, "SOTTR.exe", values(3, 70, 1)).unwrap();
+        assert_eq!(read_table(&config).unwrap(), expected);
+        assert!(disable_all_at(Format::V2, &config, &state).unwrap());
+
         // Saved again while the switch is off, with another multiplier.
         let mut s = read_state_at(&state);
         pause_with(&mut s.paused, "SOTTR.exe", values(4, 70, 1));
@@ -1880,7 +1901,10 @@ multiplier = 4
         );
 
         assert!(resume_all_at(Format::V2, &config, &state).unwrap());
-        expected["profile"][0]["multiplier"] = Value::Integer(4);
+        let profile = expected["profile"][0].as_table_mut().unwrap();
+        profile.insert("multiplier".into(), Value::Integer(4));
+        profile.insert("flow_scale".into(), Value::Float(0.7));
+        profile.remove("override_present_mode");
         assert_eq!(read_table(&config).unwrap(), expected);
         assert!(read_state_at(&state).paused.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
