@@ -572,14 +572,15 @@ fn games_always_refused_leave_the_others_a_turn() {
     let stop = AtomicBool::new(false);
     let mut store = Store::default();
     for pass in 0..3 {
-        // After the wait a pass of refusals alone leaves.
-        let now = NOW + pass * 3600;
+        let now = NOW + pass * PLAYERS_TTL;
         store = refresh_in(d.path(), &games, wants, &stop, &net, now)
             .0
             .store;
     }
     assert_eq!(store.protondb.len(), 4);
     assert_eq!(store.current.len(), 4);
+    // The others' counts are asked for again as soon as they are due.
+    assert!(!store.trouble.contains_key(&Source::Steam));
     assert!(store.steam_by_title.contains_key("control"));
 }
 

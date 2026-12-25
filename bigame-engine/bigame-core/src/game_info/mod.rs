@@ -631,8 +631,8 @@ struct Heard {
     failures: usize,
     /// The last refusal, or the one that asked for the longest wait.
     refusal: Option<Refusal>,
-    /// It is not asked again in this pass.
-    ended: bool,
+    /// It would answer nothing else now either.
+    is_down: bool,
 }
 
 impl Heard {
@@ -645,18 +645,25 @@ impl Heard {
             Err(refusal) => refusal,
         };
         self.failures += 1;
-        self.ended |= refusal.ends_pass || self.failures >= MAX_FAILURES_PER_PASS;
+        self.is_down |= refusal.ends_pass;
         if self.refusal.as_ref().is_none_or(|r| r.wait <= refusal.wait) {
             self.refusal = Some(refusal);
         }
         None
     }
 
+    /// Whether it is not asked again in this pass.
+    fn ended(&self) -> bool {
+        self.is_down || self.failures >= MAX_FAILURES_PER_PASS
+    }
+
     /// Keep in `store` whether `source` works: it does when it answered for
-    /// one game, whatever it said of another, unless it ended the pass.
+    /// one game, however many it refused, unless it went down.
     fn settle(self, store: &mut Store, source: Source, now: u64) {
         match self.refusal {
-            Some(r) if self.ended || !self.answered => store.failed(source, r.message, r.wait, now),
+            Some(r) if self.is_down || !self.answered => {
+                store.failed(source, r.message, r.wait, now);
+            }
             Some(r) => {
                 tracing::info!(target: "game_info", ?source, message = %r.message, "no answer for a game");
                 store.worked(source);
@@ -846,7 +853,7 @@ fn refresh_in(
     let ratings = Mutex::new(Heard::default());
     let counts = Mutex::new(Heard::default());
     let answers = Mutex::new(Vec::new());
-    let ended = |heard: &Mutex<Heard>| locked(heard).ended;
+    let ended = |heard: &Mutex<Heard>| locked(heard).ended();
     std::thread::scope(|scope| {
         for _ in 0..WORKERS {
             scope.spawn(|| {
@@ -1015,7 +1022,7 @@ fn search_titles(
     });
     let mut heard = Heard::default();
     for (key, title) in titles.into_iter().take(MAX_SEARCHES_PER_PASS) {
-        if heard.ended || stop.load(Ordering::Relaxed) {
+        if heard.ended() || stop.load(Ordering::Relaxed) {
             break;
         }
         if let Some(value) = heard.note(found_in((net.search)(title))) {
