@@ -1959,6 +1959,8 @@ mod tests {
                 // On, chosen when no word went into Steam: the one there is
                 // the user's, beside the wrapper.
                 std::fs::write(&three, read(&one)).unwrap();
+                let record = home.join(".local/state/bigame-mode/mangohud/steam-added.toml");
+                std::fs::remove_file(record).unwrap();
                 crate::game_settings::change("New.exe", |s| s.mangohud = Mode::On).unwrap();
                 crate::mangohud::apply("New.exe", Mode::Forced).unwrap();
                 assert_eq!(options_of_the_game(home), "MANGOHUD=1 mangohud %command%");
