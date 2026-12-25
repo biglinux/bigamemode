@@ -1,8 +1,8 @@
 //! Big Game Mode's own per-game settings, kept apart from falcond's profile.
 //!
 //! A falcond profile (`<process>.conf` in [`crate::profiles::user_dir`]) is
-//! root-owned, written through the helper, and read by falcond, which uses
-//! eight fields and ignores the rest. Big Game Mode's own per-game choices —
+//! root-owned, written through the helper, and read by falcond, which ignores
+//! the fields it does not know. Big Game Mode's own per-game choices —
 //! AI Graphics among them — are none of falcond's business, need no root to
 //! change, and must not be mistaken for leftovers by the profile migration
 //! (which drops fields falcond does not read). They live here, one small TOML
@@ -30,6 +30,10 @@ pub struct GameSettings {
     /// (`crate::steam_gamescope`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steam_gamescope: Option<String>,
+    /// The Steam apps that wrapper went into: how it is found once no game is
+    /// known by this process. Empty in a file from before this was recorded.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steam_gamescope_apps: Vec<String>,
     /// Big Game Mode put `WINE_FULLSCREEN_FSR=0` into the game's Steam launch
     /// options: `OptiScaler` upscales it, and Wine FSR would be a second
     /// upscaler (`crate::steam_gamescope::set_wine_fsr_off`).
@@ -56,9 +60,12 @@ pub struct GameSettings {
     /// put `FSR4_UPGRADE=1` (and, where there was none, `%command%`) into,
     /// from AI Graphics: only that is taken out again, and a variable the
     /// user wrote stays. Unset for a game set up before this was recorded,
-    /// whose variable is taken out wherever it is, as it was then.
+    /// whose variable is taken out wherever it is, and nothing else.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steam_fsr4_upgrade: Option<Vec<crate::graphics::fsr4_upgrade::Added>>,
+    /// What is still to come out of the game's Steam launch options.
+    #[serde(skip_serializing_if = "SteamOwedOff::is_nothing")]
+    pub steam_owed_off: SteamOwedOff,
     /// What Big Game Mode wrote into the game's settings in Heroic, one entry
     /// per settings file, so it can replace or remove exactly that
     /// (`crate::heroic_launch`).
@@ -66,10 +73,49 @@ pub struct GameSettings {
     pub heroic: Vec<crate::heroic_launch::Written>,
 }
 
+/// What an open Steam kept in a game's launch options when its profile was
+/// deleted or renamed, to be taken out once Steam is closed
+/// (`crate::turbo_preset::follow_owed`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SteamOwedOff {
+    /// Gamescope and the game's variables.
+    pub launch: bool,
+    /// Proton's FSR 4 upgrade.
+    pub fsr4: bool,
+}
+
+impl SteamOwedOff {
+    fn is_nothing(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl GameSettings {
+    /// Whether the game's Steam launch options were last asked to hold
+    /// Gamescope or a variable from Big Game Mode.
+    pub(crate) fn has_launch_options(&self) -> bool {
+        self.steam_gamescope.is_some() || self.steam_env.is_some() || self.steam_wine_fsr_off
+    }
+}
+
 /// The folder the per-game files are in.
 #[must_use]
 pub fn dir() -> PathBuf {
     crate::paths::config_home().join("bigame-mode/games")
+}
+
+/// The processes that have settings here, in order.
+pub(crate) fn names() -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(dir()) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = files
+        .flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".toml")?.to_owned()))
+        .collect();
+    names.sort();
+    names
 }
 
 /// Whether `name` can be a file name here: the same characters a profile name
@@ -97,8 +143,7 @@ pub fn path_in(folder: &Path, name: &str) -> Result<PathBuf> {
 ///
 /// # Errors
 /// Returns an error if `name` could name a path outside the folder.
-#[cfg(test)]
-pub fn path(name: &str) -> Result<PathBuf> {
+pub(crate) fn path(name: &str) -> Result<PathBuf> {
     path_in(&dir(), name)
 }
 
@@ -124,26 +169,88 @@ pub fn load_from(folder: &Path, name: &str) -> Result<GameSettings> {
     }
 }
 
-/// Save the settings for `name`, atomically.
+/// Load the settings for `name` from `folder` to change and save them. A
+/// damaged file is set aside beside itself, under the path returned, and the
+/// settings start from the defaults.
+///
+/// # Errors
+/// Returns an error if the file cannot be read, or not set aside: saving
+/// then would write over what it holds.
+#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
+fn load_to_change_from(folder: &Path, name: &str) -> Result<(GameSettings, Option<PathBuf>)> {
+    let error = match load_from(folder, name) {
+        Ok(settings) => return Ok((settings, None)),
+        Err(e) => e,
+    };
+    let damaged = error.is::<toml::de::Error>()
+        || error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::InvalidData);
+    if !damaged {
+        return Err(error);
+    }
+    let file = path_in(folder, name)?;
+    // An earlier one is kept: it may hold the only record of what is in the
+    // game's launchers.
+    let bad = |n: u32| folder.join(format!("{name}.toml.bad{n}"));
+    let mut n = 1;
+    while bad(n).exists() {
+        n += 1;
+    }
+    let aside = bad(n);
+    std::fs::rename(&file, &aside).with_context(|| format!("set aside {}", file.display()))?;
+    tracing::warn!(file = %aside.display(), error = %format!("{error:#}"), "a game's damaged settings file was set aside");
+    Ok((GameSettings::default(), Some(aside)))
+}
+
+/// Change the settings for `name`: no other change to a game's settings or
+/// launcher runs meanwhile, and nothing is written when nothing changed.
+///
+/// # Errors
+/// Returns an error, and changes nothing, if the settings cannot be read or
+/// written.
+pub fn change(name: &str, change: impl FnOnce(&mut GameSettings)) -> Result<()> {
+    let _alone = crate::launcher_change::alone();
+    change_in(&dir(), name, &load(name)?, change)
+}
+
+/// [`change`] in `folder`, a damaged file being set aside first, under the
+/// path returned.
+///
+/// # Errors
+/// As `load_to_change_from`, and if the settings cannot be written.
+pub fn change_or_start_over(
+    folder: &Path,
+    name: &str,
+    change: impl FnOnce(&mut GameSettings),
+) -> Result<Option<PathBuf>> {
+    let _alone = crate::launcher_change::alone();
+    let (settings, aside) = load_to_change_from(folder, name)?;
+    change_in(folder, name, &settings, change)?;
+    Ok(aside)
+}
+
+fn change_in(
+    folder: &Path,
+    name: &str,
+    before: &GameSettings,
+    change: impl FnOnce(&mut GameSettings),
+) -> Result<()> {
+    let mut settings = before.clone();
+    change(&mut settings);
+    if settings == *before {
+        return Ok(());
+    }
+    save_to(folder, name, &settings)
+}
+
+/// Save the settings for `name` into `folder`.
 ///
 /// # Errors
 /// Returns an error if the folder or file cannot be written.
-pub fn save(name: &str, settings: &GameSettings) -> Result<()> {
-    save_to(&dir(), name, settings)
-}
-
-/// [`save`] into `folder`.
-///
-/// # Errors
-/// As [`save`].
-pub fn save_to(folder: &Path, name: &str, settings: &GameSettings) -> Result<()> {
+pub(crate) fn save_to(folder: &Path, name: &str, settings: &GameSettings) -> Result<()> {
     let p = path_in(folder, name)?;
-    let d = p.parent().context("no parent")?;
-    std::fs::create_dir_all(d)?;
-    let tmp = p.with_extension("toml.tmp");
-    std::fs::write(&tmp, toml::to_string_pretty(settings)?)?;
-    std::fs::rename(&tmp, &p).with_context(|| format!("replace {}", p.display()))?;
-    Ok(())
+    crate::whole_file::save(&p, toml::to_string_pretty(settings)?)
 }
 
 #[cfg(test)]
@@ -176,6 +283,66 @@ mod tests {
             load_from(d, "bad").is_err(),
             "a broken file is reported, not replaced"
         );
+    }
+
+    #[test]
+    fn damaged_settings_are_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let file = d.join("SOTTR.exe.toml");
+        assert_eq!(
+            load_to_change_from(d, "SOTTR.exe").unwrap(),
+            (GameSettings::default(), None)
+        );
+        for (damage, aside) in [
+            (&b"mangohud = "[..], "SOTTR.exe.toml.bad1"),
+            (&b"mangohud = \"\xff\""[..], "SOTTR.exe.toml.bad2"),
+        ] {
+            std::fs::write(&file, damage).unwrap();
+            assert_eq!(
+                load_to_change_from(d, "SOTTR.exe").unwrap(),
+                (GameSettings::default(), Some(d.join(aside)))
+            );
+            assert_eq!(std::fs::read(d.join(aside)).unwrap(), damage);
+            assert!(!file.exists());
+        }
+    }
+
+    /// Guards: concurrency: two pages saving one game's settings.
+    #[test]
+    fn changes_made_at_once_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                scope.spawn(move || {
+                    for _ in 0..25 {
+                        change_or_start_over(d, "SOTTR.exe", |s| {
+                            s.launch.frame_limit += 1;
+                            s.heroic.push(crate::heroic_launch::Written {
+                                file: n.to_string(),
+                                ..crate::heroic_launch::Written::default()
+                            });
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        let settings = load_from(d, "SOTTR.exe").unwrap();
+        assert_eq!(
+            (settings.launch.frame_limit, settings.heroic.len()),
+            (200, 200)
+        );
+    }
+
+    #[test]
+    fn unreadable_settings_stay_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("SOTTR.exe.toml");
+        std::fs::create_dir(&file).unwrap();
+        assert!(load_to_change_from(dir.path(), "SOTTR.exe").is_err());
+        assert!(file.is_dir());
     }
 
     #[test]
@@ -213,6 +380,7 @@ mod tests {
         let mut s = GameSettings {
             steam_fsr4_upgrade: Some(vec![crate::graphics::fsr4_upgrade::Added {
                 account: "1234".into(),
+                app: Some("10".into()),
                 command: true,
             }]),
             ..GameSettings::default()

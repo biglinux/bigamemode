@@ -9,13 +9,13 @@ One switch for per-game performance, presets for what games should favour,
 a library that says how each game runs on Linux, AI Graphics with full backup
 and undo, and pages that show — with evidence — what is really in effect.
 
-[![Version](https://img.shields.io/badge/version-3.1.0-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
+[![Version](https://img.shields.io/badge/version-3.1.1-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-2ea44f?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-dea584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GTK4](https://img.shields.io/badge/GTK4-libadwaita-4a86cf?style=for-the-badge&logo=gnome&logoColor=white)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
 [![Languages](https://img.shields.io/badge/languages-29-f39c12?style=for-the-badge)](#languages)
 
-[What's new](#whats-new-in-310) ·
+[What's new](#whats-new-in-311) ·
 [Tour](#a-tour-of-the-application) ·
 [Features](#features) ·
 [Game information](#game-information) ·
@@ -53,7 +53,32 @@ always with a backup and a way back.
 > Nothing is changed in bulk either: there is no "apply all", a DNS server is
 > never changed and a program never paused or closed without you asking.
 
-## What's new in 3.1.0
+## What's new in 3.1.1
+
+**What is yours stays yours, and the application says what really happened.**
+
+- **Profiles:** a save asks before it replaces another profile, and the editor
+  asks about unsaved changes. Renaming or deleting a profile takes its options
+  out of Steam and Heroic, and leaves the ones you typed.
+- **AI Graphics** asks before it replaces a file a game update or another
+  program changed, and keeps a copy. **Repair** puts changed files back, not
+  only missing ones. A game with anti-cheat is offered no graphics layer.
+- **DNS:** a server you set by hand is kept, and a change that fails is undone
+  whole.
+- **Damaged settings files** are kept as a copy, and one no longer stops Turbo.
+- **Measure in this game** can be stopped at any time.
+- **Home** says when Turbo could not be turned off, and **Back to normal**
+  copies the settings files before it resets them.
+- **The library** works with the keyboard and with a screen reader, and shows
+  which game is running. Names with `&` or `<` are shown whole.
+- **Less memory:** AI Graphics, the profile editor and the wizard give theirs
+  back when closed.
+- **Chinese** is now two translations, simplified and traditional.
+
+<details>
+<summary><b>Earlier versions</b> (2.3.0 to 3.1.0)</summary>
+
+### 3.1.0
 
 **Your game profiles reach the game, and Turbo gives back what it found.**
 
@@ -78,9 +103,6 @@ always with a backup and a way back.
 - **Window Maker and wlmaker** are the desktop: Network and apps never offers
   to pause or close them.
 - The presets are called **Performance**, **Quiet** and **Visual quality**.
-
-<details>
-<summary><b>Earlier versions</b> (2.3.0 to 3.0.0)</summary>
 
 ### 3.0.0
 
@@ -303,7 +325,9 @@ package.
 - **What do you want?** — *Performance*, *Quiet* or *Visual quality*, chosen before or
   while Turbo is on (see [Turbo and presets](#turbo-and-presets)).
 - **Back to normal** turns Turbo off, brings the choice back to Performance and
-  every setting to how it started. Your games are not touched.
+  every setting shown in Tuning to its default, after copying the files that
+  change to `~/.local/state/bigame-mode/before-restore/`. Your games are not
+  touched.
 - **Now** shows the game being played with its cover, launcher, runtime
   (Proton version or native) and graphics API, how long it has run, its tags,
   and one flag per feature as Big Game Mode reads it from the running game:
@@ -488,8 +512,9 @@ It shows the verdict first, then why, and what to set in the game's own menu.
 Only **Apply** changes anything. It installs
 [OptiScaler](https://github.com/optiscaler/OptiScaler) from the official
 release (HTTPS, pinned SHA-256) with a verified backup, or raises FSR 3.1 to
-FSR 4 through Proton. **Check Again**, **Repair**, **Restore** and **Diagnose**
-are always there. Games with anti-cheat are never touched.
+FSR 4 through Proton. **Check Again**, **Restore** and **Diagnose** are always
+there, and **Repair** when an installed file is missing or was changed. Games
+with anti-cheat are never touched.
 
 ### Measure in this game
 
@@ -749,7 +774,8 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Every privileged method is authorised by Polkit first** (without Polkit,
   access is denied) and every argument is validated on the root side.
 - **Narrow, atomic writes** to one known place each, never through a path the
-  caller builds. Profiles cannot carry `start_script`/`stop_script`.
+  caller builds. A save cannot add or change a profile's
+  `start_script`/`stop_script`.
 - **No command goes through a shell**; downloads are HTTPS-only with a pinned
   SHA-256 and a checked archive listing.
 
@@ -787,12 +813,12 @@ captures are at the tag `benchmarks-raw-data`.
 ## Languages
 
 Big Game Mode is written in English and translated into **29 languages**:
-Bulgarian, Chinese, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish,
-French, German, Greek, Hebrew, Hungarian, Icelandic, Italian, Japanese, Korean,
-Norwegian Bokmål, Polish, Portuguese, Brazilian Portuguese, Romanian, Russian,
-Slovak, Spanish, Swedish, Turkish and Ukrainian. It follows the system
-language. The catalogues are in [`locale/`](locale); corrections and new
-languages are welcome.
+Bulgarian, Simplified Chinese, Traditional Chinese, Croatian, Czech, Danish,
+Dutch, Estonian, Finnish, French, German, Greek, Hebrew, Hungarian, Icelandic,
+Italian, Japanese, Korean, Norwegian Bokmål, Polish, Portuguese, Brazilian
+Portuguese, Romanian, Russian, Slovak, Spanish, Swedish, Turkish and Ukrainian.
+It follows the system language. The catalogues are in [`locale/`](locale);
+corrections and new languages are welcome.
 
 ## Development
 
@@ -822,7 +848,8 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings -A clippy::
 - `cargo xtask` lists the development tasks, all in Rust: the translation
   template, the package's checks, benchmark sessions, and
   `cargo xtask authorization target/debug/bigame-daemon`, which checks that
-  the helper refuses every privileged method when Polkit is unreachable.
+  the helper refuses every privileged method when Polkit is unreachable or
+  says no.
 - `bigame-core/examples/` holds command-line tools: detection (`detect`,
   `library`, `running`, `health`), AI Graphics (`graphics_scan`,
   `graphics_plan`, `graphics_apply`, `graphics_status`,

@@ -281,8 +281,8 @@ impl UnitState {
 /// How the unit and service proxies read their properties: each one asked
 /// for, when read. zbus's default cache subscribes to the object's
 /// `PropertiesChanged` and fetches every property of the interface on the
-/// first read — hundreds for a service — for proxies that read five between
-/// them and are dropped, every ten seconds.
+/// first read — hundreds for a service — for proxies that read a few and are
+/// dropped, every ten seconds.
 const UNCACHED: zbus::proxy::CacheProperties = zbus::proxy::CacheProperties::No;
 
 /// Read a unit's state. One whose package was removed as it ran is

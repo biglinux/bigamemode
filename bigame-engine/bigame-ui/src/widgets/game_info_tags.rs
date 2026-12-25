@@ -389,12 +389,30 @@ pub fn linux_text(info: &Info, now: u64) -> Said {
             "Said of its Steam version, found by its title: the copy from another store is the same game, though its launcher and updates may differ.",
         ));
     }
+    let rated = !matches!(info.linux, Linux::LinuxBuild | Linux::Native);
     Said {
         lines,
-        note: Some(i18n(
-            "ProtonDB's ratings are players' reports, not a promise: a game's update can change them.",
-        )),
+        note: rated.then(|| {
+            i18n(
+                "ProtonDB's ratings are players' reports, not a promise: a game's update can change them.",
+            )
+        }),
         link,
+    }
+}
+
+/// Why there is no anti-cheat list to read at `now`.
+fn no_anticheat_list(now: u64) -> String {
+    use bigame_core::game_info::Source;
+    if !crate::game_info::wants().anticheat {
+        i18n("Online game information is off in Settings")
+    } else if crate::game_info::snapshot()
+        .store
+        .resting(Source::Anticheat, now)
+    {
+        i18n("%s did not answer and is asked again later").replace("%s", "Are We Anti-Cheat Yet?")
+    } else {
+        i18n("The anti-cheat list has not been downloaded yet.")
     }
 }
 
@@ -455,7 +473,7 @@ pub fn anticheat_text(info: &Info, now: u64) -> Said {
         }
         AntiCheat::Unavailable => {
             lines.push(i18n("Data unavailable"));
-            lines.push(i18n("The anti-cheat list has not been downloaded yet."));
+            lines.push(no_anticheat_list(now));
             note = None;
         }
     }

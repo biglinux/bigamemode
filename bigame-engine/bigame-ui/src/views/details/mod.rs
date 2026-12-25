@@ -174,6 +174,7 @@ fn fill(pages: &Pages, root: &gtk4::Widget, hw: &Rc<bigame_core::hardware::Hardw
     let refresh: Rc<dyn Fn()> = {
         let (pipeline, problems) = (pipeline.clone(), problems.clone());
         let busy = Rc::clone(&busy);
+        let last = Rc::new(Cell::new(None));
         Rc::new(move || {
             // One reading at a time: a slow one is not stacked on by the
             // timer, the file watch and the game watch all firing at once.
@@ -186,16 +187,21 @@ fn fill(pages: &Pages, root: &gtk4::Widget, hw: &Rc<bigame_core::hardware::Hardw
                 pipeline.clone(),
                 problems.clone(),
             );
-            let busy = Rc::clone(&busy);
+            let (busy, last) = (Rc::clone(&busy), Rc::clone(&last));
             glib::spawn_future_local(async move {
                 let game = crate::game_watch::current();
                 let snap = gio::spawn_blocking(move || Snapshot::collect(game))
                     .await
                     .unwrap_or_default();
-                overview.show(&snap);
+                problems.show_runtime(&snap);
+                overview.show(&snap, problems.total());
                 performance.show(&snap);
                 pipeline.show(&snap);
-                problems.show_runtime(&snap);
+                // What the checks say of falcond changed with it.
+                let headline = snap.standing.headline();
+                if last.replace(Some(headline)).is_some_and(|l| l != headline) {
+                    problems.refresh_health();
+                }
                 busy.set(false);
             });
         })

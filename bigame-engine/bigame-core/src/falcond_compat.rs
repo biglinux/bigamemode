@@ -77,7 +77,7 @@ pub fn record_at(record: &Path, binary: &Path, cpu_level: Option<u8>) -> anyhow:
         cpu_level,
         recorded_at: crate::unix_now(),
     };
-    crate::turbo_preset::write_atomic(record, &serde_json::to_string_pretty(&entry)?)
+    crate::whole_file::save(record, &serde_json::to_string_pretty(&entry)?)
 }
 
 /// [`record_at`] for falcond on this machine.
@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn the_build_that_crashed_is_recognised_until_it_changes() {
+    fn the_build_that_crashed_is_recognized_until_it_changes() {
         let dir = tempfile::tempdir().unwrap();
         let record = dir.path().join("incompatible.json");
         let binary = dir.path().join("falcond");

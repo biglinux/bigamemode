@@ -12,6 +12,11 @@
 
   The split below is deliberate:
 
+  * Turning Turbo on or off (control-backend) is allowed for an active local
+    session without a prompt. It starts and stops falcond's own service and
+    restores the state found before, and takes no path, name or content from
+    the caller.
+
   * Performance knobs (CPU, GPU) are allowed for an active local session
     without a prompt. They are bounded, reversible, validated against a fixed
     value set, and no worse than what power-profiles-daemon already grants the
@@ -91,8 +96,9 @@
 
   <!--
     Per-game profiles are consumed by root falcond. The helper additionally
-    refuses start_script/stop_script keys outright, since falcond spawns them
-    through /bin/sh as root.
+    refuses a start_script or stop_script the replaced file does not already
+    have, since falcond spawns them through /bin/sh, as the user that owns the
+    matched process and so as root for a root process.
   -->
   <action id="com.biglinux.bigamemode.manage-profiles">
     <description>Create or delete game profiles</description>

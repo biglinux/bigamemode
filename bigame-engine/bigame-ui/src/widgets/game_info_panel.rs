@@ -25,7 +25,8 @@ use crate::widgets::layout;
 /// The panel of one game.
 struct Panel {
     game: GameRef,
-    groups: [adw::PreferencesGroup; 3],
+    /// Weak: the first card keeps the panel.
+    groups: [glib::WeakRef<adw::PreferencesGroup>; 3],
     rows: RefCell<Vec<(usize, gtk4::Widget)>>,
 }
 
@@ -52,7 +53,7 @@ pub fn add(page: &layout::Page, game: &GameRef) {
     page.row(&refs);
     let panel = Rc::new(Panel {
         game: game.clone(),
-        groups,
+        groups: groups.each_ref().map(ObjectExt::downgrade),
         rows: RefCell::new(Vec::new()),
     });
     panel.fill(&crate::game_info::snapshot());
@@ -60,13 +61,18 @@ pub fn add(page: &layout::Page, game: &GameRef) {
     // the information watch only a weak reference.
     {
         let keep = Rc::clone(&panel);
-        panel.groups[0].connect_destroy(move |_| {
+        groups[0].connect_destroy(move |_| {
             let _ = &keep;
         });
     }
     {
         let game = game.clone();
-        update.connect_clicked(move |_| crate::game_info::request(vec![game.clone()], true));
+        update.connect_clicked(move |b| {
+            if let Some(why) = crate::game_info::why_not() {
+                crate::widgets::toast::show(b, &why);
+            }
+            crate::game_info::request(vec![game.clone()], true);
+        });
     }
     let weak = Rc::downgrade(&panel);
     crate::game_info::subscribe(move |snap, _| {
@@ -82,7 +88,9 @@ pub fn add(page: &layout::Page, game: &GameRef) {
 
 impl Panel {
     fn add(&self, group: usize, widget: &impl IsA<gtk4::Widget>) {
-        self.groups[group].add(widget);
+        if let Some(card) = self.groups[group].upgrade() {
+            card.add(widget);
+        }
         self.rows
             .borrow_mut()
             .push((group, widget.clone().upcast()));
@@ -90,7 +98,9 @@ impl Panel {
 
     fn fill(&self, snap: &Snapshot) {
         for (g, w) in self.rows.borrow_mut().drain(..) {
-            self.groups[g].remove(&w);
+            if let Some(card) = self.groups[g].upgrade() {
+                card.remove(&w);
+            }
         }
         let now = bigame_core::unix_now();
         let info = snap.info(&self.game, now);
@@ -142,9 +152,10 @@ impl Panel {
         }
         if let Some(note) = &said.note {
             let row = adw::ActionRow::builder()
-                .subtitle(note)
-                .subtitle_lines(4)
+                .title(note)
+                .title_lines(0)
                 .use_markup(false)
+                .css_classes(["game-info-details"])
                 .build();
             row.add_prefix(&gtk4::Image::from_icon_name("dialog-information-symbolic"));
             self.add(group, &row);
@@ -224,10 +235,12 @@ impl Panel {
             }
             Peak::NotEnough(o) => {
                 peak.set_title(&i18n("Insufficient History"));
-                let (samples, span) = o.map_or((0, 0), |o| (o.samples, o.span));
+                let read = match o {
+                    Some(o) if o.samples > 0 => observed_text(o.samples, o.span),
+                    _ => i18n("No count has been read yet."),
+                };
                 peak.set_subtitle(&format!(
-                    "{} {}",
-                    observed_text(samples, span),
+                    "{read} {}",
                     i18n("A day's peak needs readings over at least half a day.")
                 ));
             }

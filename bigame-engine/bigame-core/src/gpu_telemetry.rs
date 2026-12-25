@@ -29,7 +29,7 @@ pub struct GpuSample {
     pub card: String,
     /// The device is in runtime suspend, so it was not queried.
     pub asleep: bool,
-    /// Utilisation, percent.
+    /// Utilization, percent.
     pub busy_pct: Option<u32>,
     /// Graphics clock, MHz.
     pub clock_mhz: Option<u32>,
@@ -105,12 +105,15 @@ fn runtime_suspended(device: &Path) -> bool {
         .is_ok_and(|v| v.trim() == "suspended")
 }
 
-/// `0000:01:00.0` from `/sys/class/drm/cardN/device`.
+/// `0000:01:00.0` from `/sys/class/drm/cardN/device`; behind Intel's VMD the
+/// domain has five digits (`10000:01:00.0`).
 fn pci_bus_id(device: &Path) -> Option<String> {
     let real = std::fs::canonicalize(device).ok()?;
     let name = real.file_name()?.to_str()?.to_owned();
     // domain:bus:device.function
-    (name.len() == 12 && name.as_bytes()[4] == b':' && name.as_bytes()[7] == b':').then_some(name)
+    let mut lengths = name.split(':').map(str::len);
+    let is_address = lengths.next().is_some_and(|domain| domain >= 4) && lengths.eq([2, 4]);
+    is_address.then_some(name)
 }
 
 fn read_u64(path: &Path) -> Option<u64> {
@@ -217,7 +220,7 @@ mod nvml {
         reasons: unsafe extern "C" fn(Device, *mut c_ulonglong) -> Ret,
     }
 
-    /// How long a failed load or initialisation is remembered before NVML
+    /// How long a failed load or initialization is remembered before NVML
     /// is tried again: the driver may have been loading, or just installed.
     const RETRY_AFTER: Duration = Duration::from_secs(60);
 
@@ -249,13 +252,13 @@ mod nvml {
         Some(unsafe { std::mem::transmute_copy::<*mut c_void, T>(&p) })
     }
 
-    /// `NVML_INIT_FLAG_NO_ATTACH`: initialise without attaching (and so
+    /// `NVML_INIT_FLAG_NO_ATTACH`: initialize without attaching (and so
     /// waking) every GPU; a GPU is attached when a handle to it is taken.
     const INIT_FLAG_NO_ATTACH: c_uint = 2;
 
     fn load() -> Option<Api> {
         let name = CString::new("libnvidia-ml.so.1").ok()?;
-        // SAFETY: dlopen with a valid C string; once NVML is initialised the
+        // SAFETY: dlopen with a valid C string; once NVML is initialized the
         // handle is never closed, so the symbols below stay valid for the
         // life of the process.
         let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
@@ -272,7 +275,7 @@ mod nvml {
         api
     }
 
-    /// Initialise NVML and resolve what this reads.
+    /// Initialize NVML and resolve what this reads.
     ///
     /// # Safety
     /// `lib` must be a live handle to `libnvidia-ml.so.1`.
@@ -289,7 +292,7 @@ mod nvml {
                 f()
             };
             if r != SUCCESS {
-                tracing::warn!(error = r, "NVML did not initialise; trying again later");
+                tracing::warn!(error = r, "NVML did not initialize; trying again later");
                 return None;
             }
             Some(Api {
@@ -576,6 +579,21 @@ mod tests {
         let s = sample(&gpu(d.path(), "card0", "amdgpu", GpuVendor::Amd, Some(hw)));
         assert!(s.asleep);
         assert_eq!(s.temp_c, None);
+    }
+
+    #[test]
+    fn a_pci_address_is_read_whatever_its_domain() {
+        let d = tempfile::tempdir().unwrap();
+        for (name, is_address) in [
+            ("0000:01:00.0", true),
+            ("10000:01:00.0", true),
+            ("card0", false),
+            ("1-2:1.0", false),
+        ] {
+            let device = d.path().join(name);
+            std::fs::create_dir(&device).unwrap();
+            assert_eq!(pci_bus_id(&device).is_some(), is_address, "{name}");
+        }
     }
 
     #[test]

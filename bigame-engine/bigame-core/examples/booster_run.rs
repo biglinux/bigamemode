@@ -45,7 +45,6 @@ async fn main() -> anyhow::Result<()> {
                 })
                 .await?;
             println!("\n=== REPORT ===");
-            println!("{}", report.headline());
             println!("machine: {}", report.machine);
             for a in &report.applied {
                 println!(
@@ -55,11 +54,6 @@ async fn main() -> anyhow::Result<()> {
                     a.error
                 );
             }
-            println!(
-                "verified={} failed={}",
-                report.verified_count(),
-                report.failed_count()
-            );
         }
         "off" => {
             for o in BoosterEngine::deactivate().await? {

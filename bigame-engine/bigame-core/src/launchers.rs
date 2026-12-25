@@ -29,9 +29,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
 use crate::games::{DetectedGame, LauncherRef, Source};
+use crate::proc_stat::Stat;
 use crate::text::N_;
 
 /// Heroic's Flatpak application id.
@@ -47,7 +49,7 @@ const HEROIC_RUNNERS: &[&str] = &["legendary", "gog", "nile", "sideload"];
 const ELECTRON_AS_NODE: &str = "ELECTRON_RUN_AS_NODE";
 
 /// A game launcher, as it is installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Launcher {
     /// The Steam client.
     Steam,
@@ -408,10 +410,6 @@ struct Proc {
 }
 
 /// The current user's processes.
-#[expect(
-    clippy::similar_names,
-    reason = "pid and ppid are what /proc calls them"
-)]
 fn snapshot() -> Vec<Proc> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: getuid cannot fail and has no side effects.
@@ -427,13 +425,10 @@ fn snapshot() -> Vec<Proc> {
             if entry.metadata().ok()?.uid() != uid {
                 return None;
             }
-            let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
-            let (comm, rest) = stat.split_once(" (")?.1.rsplit_once(") ")?;
-            let mut fields = rest.split_whitespace();
-            if fields.next()? == "Z" {
+            let stat = Stat::read(&dir)?;
+            if stat.state == 'Z' {
                 return None;
             }
-            let ppid = fields.next()?.parse().ok()?;
             let args = std::fs::read(dir.join("cmdline"))
                 .unwrap_or_default()
                 .split(|b| *b == 0)
@@ -448,8 +443,8 @@ fn snapshot() -> Vec<Proc> {
                 .to_owned();
             Some(Proc {
                 pid,
-                ppid,
-                comm: comm.to_owned(),
+                ppid: stat.parent,
+                comm: stat.comm,
                 args,
                 cgroup,
             })
@@ -627,10 +622,18 @@ fn behind<S: std::hash::BuildHasher>(
 }
 
 /// The launchers open now whose games would not get what the session holds
-/// (Tuning's variables and the Turbo preset's) until they are opened again.
+/// (Tuning's variables, the Turbo preset's and the person's own values of the
+/// same ones) until they are opened again.
 #[must_use]
 pub fn behind_the_session() -> Vec<Launcher> {
-    let session = crate::video_config::session_env(&crate::video_config::load());
+    let session = match crate::video_config::session_environment() {
+        Ok(session) => session,
+        Err(e) => {
+            tracing::warn!(target: "launch", error = %format!("{e:#}"),
+                "the open launchers could not be compared with the session");
+            return Vec::new();
+        }
+    };
     let vkbasalt_layer = crate::vkbasalt_layer::is_on();
     find_open(&snapshot())
         .into_iter()
@@ -668,19 +671,20 @@ pub fn reopen(launcher: Launcher) -> Result<()> {
     if launcher == Launcher::Steam {
         return crate::steam::restart_in_session();
     }
-    let exe = close(&open)?;
+    let exe = close(&open, &procs)?;
     start(launcher, exe.as_deref())
 }
 
 /// Run `f` with `launcher` closed, and open it again afterwards if it was
 /// open. Heroic keeps a game's settings in memory and writes them back, so
 /// a change made to its files while it runs would be lost. Closed as
-/// [`reopen`] closes it, and never while it runs a game.
+/// [`reopen`] closes it, and never while it runs a game. Returns what `f` did,
+/// and whether the launcher could be opened again.
 ///
 /// # Errors
 /// Returns an error, and `f` has not run, while the launcher runs a game or
-/// when it does not close in time; also when it cannot be opened again.
-pub fn while_closed<T>(launcher: Launcher, f: impl FnOnce() -> T) -> Result<T> {
+/// when it does not close in time.
+pub fn while_closed<T>(launcher: Launcher, f: impl FnOnce() -> T) -> Result<(T, Result<()>)> {
     if launcher == Launcher::Steam {
         return crate::steam::while_closed(f);
     }
@@ -689,13 +693,12 @@ pub fn while_closed<T>(launcher: Launcher, f: impl FnOnce() -> T) -> Result<T> {
         .into_iter()
         .find(|o| o.launcher == launcher)
     else {
-        return Ok(f());
+        return Ok((f(), Ok(())));
     };
     ensure_idle(&open, &procs)?;
-    let exe = close(&open)?;
+    let exe = close(&open, &procs)?;
     let out = f();
-    start(launcher, exe.as_deref())?;
-    Ok(out)
+    Ok((out, start(launcher, exe.as_deref())))
 }
 
 /// Whether `launcher` is open now.
@@ -709,11 +712,13 @@ pub fn is_open(launcher: Launcher) -> bool {
 /// Close `open`, which runs no game, the way it closes itself, and wait
 /// until it is gone. Returns the file a native one runs from, to start it
 /// again from there when its name is not on the `PATH`.
-fn close(open: &Open) -> Result<Option<std::path::PathBuf>> {
+fn close(open: &Open, procs: &[Proc]) -> Result<Option<std::path::PathBuf>> {
     let launcher = open.launcher;
-    // A native launcher that is not on the PATH is started again from the
-    // file it runs from now.
-    let exe = std::fs::read_link(format!("/proc/{}/exe", open.main)).ok();
+    let exe = if matches!(launcher, Launcher::Lutris { .. }) {
+        script_of(open.main, procs)
+    } else {
+        std::fs::read_link(format!("/proc/{}/exe", open.main)).ok()
+    };
     ask_to_close(open);
     if !wait_closed(launcher, CLOSE_TIMEOUT) {
         let Some(id) = launcher.flatpak_id() else {
@@ -747,6 +752,15 @@ fn close(open: &Open) -> Result<Option<std::path::PathBuf>> {
         );
     }
     Ok(exe)
+}
+
+/// The script Lutris's process `pid` runs: its `/proc/PID/exe` is Python.
+fn script_of(pid: u32, procs: &[Proc]) -> Option<std::path::PathBuf> {
+    let args = &procs.iter().find(|p| p.pid == pid)?.args;
+    args.iter()
+        .map(Path::new)
+        .find(|arg| arg.is_absolute() && arg.file_name().is_some_and(|name| name == "lutris"))
+        .map(Path::to_path_buf)
 }
 
 /// Refuse while `launcher` is open and runs a game — before anything closes
@@ -792,8 +806,8 @@ fn ask_to_close(open: &Open) {
         }
     }
     // Only the process that was found, if it is still that process.
-    let comm = std::fs::read_to_string(format!("/proc/{}/comm", open.main)).unwrap_or_default();
-    if ["heroic", "heroic-run", "lutris"].contains(&comm.trim())
+    let comm = Stat::of(open.main).map(|stat| stat.comm);
+    if matches!(comm.as_deref(), Some("heroic" | "heroic-run" | "lutris"))
         && let Ok(pid) = libc::pid_t::try_from(open.main)
     {
         // SAFETY: kill has no memory effects; the pid was checked above.
@@ -955,6 +969,17 @@ mod tests {
             ),
         ]);
         procs
+    }
+
+    #[test]
+    fn lutris_is_started_again_from_its_script() {
+        let script = "/opt/lutris/bin/lutris";
+        let run = |args: &str| script_of(7, &[proc(7, 1, "lutris", args, "")]);
+        assert_eq!(
+            run(&format!("/usr/bin/python3 {script}")),
+            Some(script.into())
+        );
+        assert_eq!(run("python3 -m lutris"), None);
     }
 
     #[test]

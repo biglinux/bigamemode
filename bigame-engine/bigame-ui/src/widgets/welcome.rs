@@ -9,7 +9,7 @@ use adw::prelude::*;
 use gtk4::glib;
 use libadwaita as adw;
 
-use crate::i18n::i18n;
+use crate::i18n::{error_text, i18n, labelled};
 use crate::settings;
 
 /// A feature as the welcome screen and the help pages lay it out: an icon,
@@ -176,6 +176,7 @@ const WIDTH: i32 = 900;
 const MARGIN: i32 = 20;
 
 /// Present the welcome screen over `parent`'s window.
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 pub fn show(parent: &impl IsA<gtk4::Widget>) {
     // A grid rather than two boxes, so each pair lines up across the columns
     // whatever the length of its texts.
@@ -201,7 +202,7 @@ pub fn show(parent: &impl IsA<gtk4::Widget>) {
 
     let tip = gtk4::Label::builder()
         .label(i18n(
-            "Tip: choose a preset, switch Turbo on and start a game; Home shows what it got. The (i) button at the top explains the page you are on.",
+            "Tip: choose a preset, switch Turbo on and start a game; Home shows what it got. Help & Tutorial, at the top, explains the page you are on.",
         ))
         .wrap(true)
         .justify(gtk4::Justification::Center)
@@ -232,20 +233,51 @@ pub fn show(parent: &impl IsA<gtk4::Widget>) {
         .build();
     switch.update_property(&[gtk4::accessible::Property::Label(&label)]);
     // Saved as it is flipped: the screen can also be closed with Escape.
-    switch.connect_active_notify(|s| {
-        let mut saved = settings::load();
-        saved.show_welcome = s.is_active();
-        settings::save(&saved);
-    });
-    let switch_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let refused = gtk4::Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .visible(false)
+        .css_classes(["caption", "error"])
+        .build();
+    {
+        let refused = refused.downgrade();
+        switch.connect_active_notify(move |s| {
+            let mut saved = settings::load();
+            // Put back below: there is nothing to save.
+            if saved.show_welcome == s.is_active() {
+                return;
+            }
+            saved.show_welcome = s.is_active();
+            let result = settings::try_save(&saved);
+            if let Some(refused) = refused.upgrade() {
+                refused.set_visible(result.is_err());
+                if let Err(e) = &result {
+                    refused.set_label(&labelled(&i18n("Could not change it"), &error_text(e)));
+                }
+            }
+            if result.is_err() {
+                let s = s.downgrade();
+                glib::idle_add_local_once(move || {
+                    if let Some(s) = s.upgrade() {
+                        s.set_active(!s.is_active());
+                    }
+                });
+            }
+        });
+    }
+    let switch_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    switch_row.append(&switch);
+    switch_row.append(&gtk4::Label::builder().label(&label).xalign(0.0).build());
+    let switch_box = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     switch_box.set_hexpand(true);
-    switch_box.append(&switch);
-    switch_box.append(&gtk4::Label::builder().label(&label).xalign(0.0).build());
+    switch_box.append(&switch_row);
+    switch_box.append(&refused);
 
     let start = gtk4::Button::builder()
         .label(i18n("Let's Start"))
         .width_request(150)
         .css_classes(["suggested-action", "pill"])
+        .valign(gtk4::Align::Center)
         .build();
 
     let foot = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
@@ -280,5 +312,6 @@ pub fn show(parent: &impl IsA<gtk4::Widget>) {
         }
     ));
     dialog.set_default_widget(Some(&start));
+    dialog.set_focus(Some(&start));
     dialog.present(Some(parent));
 }

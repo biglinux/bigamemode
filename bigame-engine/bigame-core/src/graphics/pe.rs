@@ -271,19 +271,16 @@ pub fn read_prefix(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
 /// Parse a PE file on disk.
 ///
 /// Only the headers, the descriptor tables and the names they point to are
-/// read, at the offsets the headers give — a few kilobytes whatever the size
-/// of the file. Nothing at or beyond `limit` bytes is read.
+/// read, at the offsets the headers give: a few kilobytes whatever the size
+/// of the file.
 ///
 /// # Errors
 /// Returns an error if the file cannot be read or is not a readable PE.
-pub fn parse_file(path: &Path, limit: u64) -> anyhow::Result<PeInfo> {
+pub fn parse_file(path: &Path) -> anyhow::Result<PeInfo> {
     use std::os::unix::fs::FileExt;
     let file = std::fs::File::open(path)?;
     let head = read_prefix(path, 64 * 1024)?;
     let read = |off: usize, len: usize| -> Option<Vec<u8>> {
-        if off as u64 >= limit {
-            return None;
-        }
         let mut buf = vec![0u8; len];
         let n = file.read_at(&mut buf, off as u64).ok()?;
         buf.truncate(n);
@@ -380,12 +377,9 @@ fn version_leaf(tree: &[u8]) -> Option<(u32, u32)> {
 /// which is where most DLLs say what they are.
 #[must_use]
 pub fn contains_marker(bytes: &[u8], marker: &str) -> bool {
-    let ascii = marker.as_bytes();
-    if !ascii.is_empty() && bytes.windows(ascii.len()).any(|w| w == ascii) {
-        return true;
-    }
     let wide: Vec<u8> = marker.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    !wide.is_empty() && bytes.windows(wide.len()).any(|w| w == wide.as_slice())
+    memchr::memmem::find(bytes, marker.as_bytes()).is_some()
+        || memchr::memmem::find(bytes, &wide).is_some()
 }
 
 /// The file version recorded in a Windows binary's version resource.
@@ -534,6 +528,20 @@ mod tests {
         assert_eq!(info.imports, ["kernel32.dll", "d3d12.dll", "dxgi.dll"]);
         assert_eq!(info.delay_imports, ["vulkan-1.dll"]);
         assert!(info.links("D3D12.DLL") && info.links("vulkan-1.dll") && !info.links("d3d11.dll"));
+    }
+
+    #[test]
+    fn imports_deep_in_a_large_file_are_read() {
+        use std::os::unix::fs::FileExt;
+        let img = fixture::pe(0x8664, true, &["d3d12.dll"], &[], b"");
+        let (mut head, section) = (img[..0x400].to_vec(), &img[0x400..]);
+        // The section's raw offset, in the one header after the optional one.
+        let (raw, deep) = (0x80 + 24 + 240 + 20, 700u32 << 20);
+        head[raw..raw + 4].copy_from_slice(&deep.to_le_bytes());
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().write_all_at(&head, 0).unwrap();
+        file.as_file().write_all_at(section, deep.into()).unwrap();
+        assert_eq!(parse_file(file.path()).unwrap().imports, ["d3d12.dll"]);
     }
 
     #[test]

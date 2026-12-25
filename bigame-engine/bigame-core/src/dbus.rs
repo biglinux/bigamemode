@@ -1,14 +1,14 @@
 //! D-Bus integration with `PowerProfiles` and falcond status daemons.
 
-use crate::bus::SYSTEM;
+use crate::bus::{SYSTEM, SharedBus};
 
 // ── PowerProfiles ───────────────────────────────────────────────────────────
 
-/// Proxy for `net.hadess.PowerProfiles` (power-profiles-daemon).
+/// Proxy for power-profiles-daemon, or `tuned-ppd` in its place.
 #[zbus::proxy(
-    interface = "net.hadess.PowerProfiles",
-    default_service = "net.hadess.PowerProfiles",
-    default_path = "/net/hadess/PowerProfiles"
+    interface = "org.freedesktop.UPower.PowerProfiles",
+    default_service = "org.freedesktop.UPower.PowerProfiles",
+    default_path = "/org/freedesktop/UPower/PowerProfiles"
 )]
 trait PowerProfiles {
     /// Current active power profile.
@@ -50,11 +50,21 @@ pub fn power_profile_set(profile: &str) -> bool {
 }
 
 /// Whether no service keeps a power profile on this machine: none runs, and
-/// the bus can start none.
+/// the bus can start none. A bus that does not answer says neither.
 #[must_use]
 pub fn power_profiles_gone() -> bool {
+    power_profiles_gone_from(&SYSTEM)
+}
+
+fn power_profiles_gone_from(bus: &SharedBus) -> bool {
     const NAME: &str = "org.freedesktop.UPower.PowerProfiles";
-    !system_service_running(NAME) && !system_service_activatable(NAME)
+    bus.with(|c| {
+        let bus = zbus::blocking::fdo::DBusProxy::new(c)?;
+        let is_running = bus.name_has_owner(zbus::names::BusName::try_from(NAME)?)?;
+        let can_start = bus.list_activatable_names()?;
+        Ok(!is_running && !can_start.iter().any(|name| name.as_str() == NAME))
+    })
+    .unwrap_or(false)
 }
 
 /// Profile names power-profiles-daemon offers on this machine.
@@ -191,5 +201,26 @@ pub mod service {
         if let Err(e) = service {
             tracing::error!("D-Bus service: failed to start its thread: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bus::tests::PrivateBus;
+    use zbus::blocking::{Connection, connection::Builder};
+
+    #[test]
+    fn a_bus_that_does_not_answer_is_no_missing_service() {
+        static ADDRESS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        fn open() -> zbus::Result<Connection> {
+            Builder::address(ADDRESS.get().expect("set below").as_str())?.build()
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let without_it = PrivateBus::start(&dir.path().join("bus"));
+        ADDRESS.set(without_it.address()).unwrap();
+        assert!(power_profiles_gone_from(&SharedBus::new(open)));
+        drop(without_it);
+        assert!(!power_profiles_gone_from(&SharedBus::new(open)));
     }
 }

@@ -6,10 +6,11 @@
 //! a time limit and a size cap on every request; the status code, the
 //! `Retry-After` header and the body read back separately, so a 404, a 429
 //! and a 500 are told from each other and from a network that is down.
-//! Nothing but the URL leaves the machine, and the only identifier in a URL
-//! is a game's public Steam `AppID`.
+//! Nothing but the URL leaves the machine, and a URL names a game only by
+//! its public Steam `AppID` or, for one that is not from Steam, its title.
 
 use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
 
 /// What the server said.
@@ -60,11 +61,22 @@ pub fn get(url: &str, max_bytes: u64, etag: Option<&Path>) -> Result<Response, F
     if !url.starts_with("https://") {
         return Err(Failure::Other(format!("not an HTTPS address: {url}")));
     }
-    let dir = Scratch::new().map_err(|e| Failure::Other(e.to_string()))?;
+    let scratch = crate::paths::cache_home().join("bigame-mode/game-info/tmp");
+    ask(Command::new("curl"), &scratch, url, max_bytes, etag)
+}
+
+/// [`get`] with `curl`, and a folder of its own in `scratch`.
+fn ask(
+    mut curl: Command,
+    scratch: &Path,
+    url: &str,
+    max_bytes: u64,
+    etag: Option<&Path>,
+) -> Result<Response, Failure> {
+    let dir = Scratch::new(scratch).map_err(|e| Failure::Other(e.to_string()))?;
     let body_path = dir.0.join("body");
     let header_path = dir.0.join("headers");
-    let mut cmd = std::process::Command::new("curl");
-    cmd.arg("--disable")
+    curl.arg("--disable")
         .args(["--silent", "--show-error", "--location"])
         .args(["--proto", "=https", "--proto-redir", "=https"])
         .args(["--max-redirs", "3", "--connect-timeout", "8"])
@@ -79,11 +91,11 @@ pub fn get(url: &str, max_bytes: u64, etag: Option<&Path>) -> Result<Response, F
         .args(["--write-out", "%{http_code}"]);
     if let Some(etag) = etag {
         if etag.is_file() {
-            cmd.arg("--etag-compare").arg(etag);
+            curl.arg("--etag-compare").arg(etag);
         }
-        cmd.arg("--etag-save").arg(etag);
+        curl.arg("--etag-save").arg(etag);
     }
-    let out = cmd
+    let out = curl
         .arg(url)
         .stdin(std::process::Stdio::null())
         .output()
@@ -112,15 +124,13 @@ pub fn get(url: &str, max_bytes: u64, etag: Option<&Path>) -> Result<Response, F
 struct Scratch(std::path::PathBuf);
 
 impl Scratch {
-    fn new() -> std::io::Result<Self> {
+    fn new(parent: &Path) -> std::io::Result<Self> {
         static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let dir = crate::paths::cache_home()
-            .join("bigame-mode/game-info/tmp")
-            .join(format!(
-                "{}-{}",
-                std::process::id(),
-                SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
+        let dir = parent.join(format!(
+            "{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir)?;
         Ok(Self(dir))
     }
@@ -152,8 +162,8 @@ fn failure(code: Option<i32>, stderr: &str) -> Failure {
     }
 }
 
-/// The body file, refused when it outgrew `max_bytes` (a server that does
-/// not say the length up front is not stopped by curl's cap).
+/// The body file, refused past `max_bytes`: curl was given the same cap, and
+/// this one holds whatever curl made of it.
 fn read_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, Failure> {
     match std::fs::metadata(path) {
         Ok(m) if m.len() > max_bytes => Err(Failure::TooLarge),
@@ -215,10 +225,44 @@ mod tests {
 
     #[test]
     fn only_https_is_asked() {
-        assert!(matches!(
-            get("http://example.com", 10, None),
-            Err(Failure::Other(_))
-        ));
+        let Err(Failure::Other(why)) = get("http://example.com", 10, None) else {
+            panic!("asked");
+        };
+        assert!(why.starts_with("not an HTTPS address"), "{why}");
+    }
+
+    #[test]
+    fn curl_is_held_to_https_and_its_failures_are_said() {
+        let d = tempfile::tempdir().unwrap();
+        let (given, scratch) = (d.path().join("given"), d.path().join("tmp"));
+        // In place of curl: keeps its arguments, then does as `script` says.
+        let stand_in = |script: &str| {
+            let mut curl = Command::new("sh");
+            curl.arg("-c")
+                .arg(format!("printf '%s\\n' \"$@\" > \"$0\"; {script}"))
+                .arg(&given);
+            let answer = ask(curl, &scratch, "https://example.com/x", 10, None);
+            assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0, "{script}");
+            answer
+        };
+        assert_eq!(stand_in("printf 404").unwrap().status, 404);
+        let refused = |why: &str| Err(Failure::Other(why.into()));
+        assert_eq!(stand_in("echo no >&2; printf 200; exit 22"), refused("no"));
+        assert_eq!(stand_in(":"), refused("no HTTP status"));
+
+        let given = std::fs::read_to_string(&given).unwrap();
+        let args: Vec<&str> = given.lines().collect();
+        assert_eq!(args.first(), Some(&"--disable"), "no ~/.curlrc");
+        assert_eq!(args.last(), Some(&"https://example.com/x"));
+        for pair in [
+            ["--proto", "=https"],
+            ["--proto-redir", "=https"],
+            ["--max-redirs", "3"],
+            ["--max-filesize", "10"],
+            ["--max-time", "15"],
+        ] {
+            assert!(args.windows(2).any(|w| w == pair), "{pair:?}");
+        }
     }
 
     #[test]

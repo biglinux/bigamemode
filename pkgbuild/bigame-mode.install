@@ -57,5 +57,10 @@ pre_remove() {
     styles, ~/.config/environment.d/bigame-mode.conf, and the per-game
     profiles in /etc/falcond/profiles/user (or /usr/share/falcond/profiles/user),
     which falcond keeps applying.
+==> Two changes to the system also stay: the power profile of a Turbo left on
+    without falcond, and a DNS server chosen in Big Game Mode. Before removing
+    it, turn Turbo off, and use Optimization → Network and apps → This
+    computer's DNS → Restore previous. Removed already? Set both in the
+    desktop's settings.
 MSG
 }

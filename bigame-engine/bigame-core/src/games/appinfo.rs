@@ -249,7 +249,7 @@ fn section(r: &mut Reader<'_>, keys: &Keys<'_>, depth: u32) -> Result<Value, &'s
         let value = match kind {
             0x00 => section(r, keys, depth + 1)?,
             0x01 => Value::Text(r.cstr()?),
-            // int32, float32, pointer, colour
+            // int32, float32, pointer, color
             0x02 | 0x03 | 0x04 | 0x06 => {
                 r.take(4)?;
                 Value::Other

@@ -64,7 +64,8 @@ pub struct Entry {
     pub sha256: String,
     /// Binary or configuration.
     pub kind: FileKind,
-    /// The file that was there before, when there was one.
+    /// The file a removal puts back, when there is one: what was there
+    /// before, or another program's that a Repair replaced since.
     pub replaced: Option<Backup>,
 }
 
@@ -142,6 +143,12 @@ pub struct Manifest {
 
 fn default_managed() -> bool {
     true
+}
+
+/// The format of a manifest, whatever else is in it.
+#[derive(Deserialize)]
+struct Format {
+    schema: u32,
 }
 
 /// SHA-256 of a file, as lowercase hex.
@@ -245,14 +252,17 @@ impl Manifest {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
         };
-        let m: Self =
+        // A newer format may not have this one's fields.
+        let Format { schema } =
             serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
-        if m.schema > SCHEMA {
+        if schema > SCHEMA {
             bail!(UserError::with(
                 N_("%s was written by a newer Big Game Mode (format %s)"),
-                [path.display().to_string(), m.schema.to_string()]
+                [path.display().to_string(), schema.to_string()]
             ));
         }
+        let m: Self =
+            serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
         // The key names the directories removal deletes; a manifest must not
         // be able to point it elsewhere.
         if m.game_key != game_key {
@@ -272,12 +282,16 @@ impl Manifest {
     ///
     /// # Errors
     /// Returns an error if the state folder cannot be created or written.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "kept: fails when the folder cannot be synced"
+    )]
     pub fn save(&self, state_dir: &Path) -> Result<()> {
         let path = Self::path(state_dir, &self.game_key);
         let dir = path.parent().context("manifest path has no parent")?;
-        let new_dir = !dir.exists();
+        let first = !path.exists();
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        if new_dir {
+        if first {
             // The game's folder entry must survive a crash too.
             std::fs::File::open(state_dir)?.sync_all()?;
         }
@@ -356,6 +370,25 @@ pub(crate) fn unique_name(prefix: &str) -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("{prefix}{}-{n}", std::process::id())
+}
+
+/// Take the `flock` lock `operation` names on `file`, held until it is closed.
+///
+/// # Errors
+/// Returns an error if it cannot be taken; with `LOCK_NB`, also when it is
+/// held elsewhere.
+pub(super) fn flock(file: &std::fs::File, operation: libc::c_int) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // SAFETY: the descriptor is `file`'s, open for the length of the call.
+        if unsafe { libc::flock(file.as_raw_fd(), operation) } == 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
 }
 
 /// Whether `a` and `b` name the same folder, links resolved. A folder that
@@ -455,14 +488,14 @@ mod tests {
             settings: Vec::new(),
         };
         m.save(dir.path()).unwrap();
-        assert_eq!(
-            Manifest::load(dir.path(), "steam-750920").unwrap(),
-            Some(m.clone())
-        );
-        let mut newer = m;
-        newer.schema = SCHEMA + 1;
-        newer.save(dir.path()).unwrap();
-        assert!(Manifest::load(dir.path(), "steam-750920").is_err());
+        assert_eq!(Manifest::load(dir.path(), "steam-750920").unwrap(), Some(m));
+        std::fs::write(
+            Manifest::path(dir.path(), "steam-750920"),
+            r#"{"schema":2,"placed":[]}"#,
+        )
+        .unwrap();
+        let refused = Manifest::load(dir.path(), "steam-750920").unwrap_err();
+        assert!(refused.to_string().contains("newer"), "{refused:#}");
         assert_eq!(Manifest::load(dir.path(), "steam-1").unwrap(), None);
     }
 

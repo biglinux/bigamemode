@@ -70,27 +70,56 @@ pub fn build() -> gtk4::Widget {
 fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     let falcond = Saver::new(
         m.general.clone(),
-        |c| bigame_core::config::write_blocking(c).map(|()| None),
+        bigame_core::config::change_blocking,
         N_("Could not save falcond's configuration"),
+        falcond_not_running,
         None,
     );
     let video = Saver::new(
         m.video.clone(),
-        video_config::save,
+        video_config::change,
         N_("Could not save the launch settings"),
+        session_not_updated,
         Some(launch_settings_changed),
     );
     let (left, right) = page.columns();
     left.append(&build_performance(&falcond, m));
     let display = Display::build(&video, m);
     right.append(&display.group);
-    left.append(&build_image_quality(&video, &display));
+    left.append(&build_image_quality(&video, &display, m));
     right.append(&build_frame_generation(&video, m));
     right.append(&build_monitoring(m));
     left.append(&build_advanced(&falcond, m));
     // The savers hold the controls (to put them back) and the controls the
     // savers: let go when the page goes (Restore Defaults rebuilds it).
     let (falcond, video) = (Rc::downgrade(&falcond), Rc::downgrade(&video));
+    // Both files are other programs' to change too: shown as they are each
+    // time the page is.
+    {
+        let (falcond, video) = (falcond.clone(), video.clone());
+        page.widget().connect_map(move |_| {
+            let (Some(falcond), Some(video)) = (falcond.upgrade(), video.upgrade()) else {
+                return;
+            };
+            let asked = (falcond.generation.get(), video.generation.get());
+            glib::spawn_future_local(async move {
+                let Ok((general, launch)) = gio::spawn_blocking(|| {
+                    (
+                        bigame_core::config::read_or_defaults(),
+                        video_config::load(),
+                    )
+                })
+                .await
+                else {
+                    return;
+                };
+                if let Ok(general) = general {
+                    falcond.read_again(general, asked.0);
+                }
+                video.read_again(launch, asked.1);
+            });
+        });
+    }
     page.widget().connect_destroy(move |_| {
         if let Some(s) = falcond.upgrade() {
             s.release();
@@ -101,13 +130,26 @@ fn fill(page: &crate::widgets::layout::Page, m: &Machine) {
     });
 }
 
-/// What a toast says when the launch settings were saved but the running
-/// session could not be brought to them.
-#[must_use]
-pub fn session_not_updated() -> String {
-    i18n(
+/// The launch settings were saved, but `e` kept the running session from
+/// being brought to them.
+pub fn session_not_updated(anchor: &gtk4::Widget, e: &anyhow::Error) {
+    let what = i18n(
         "Saved, but the session environment could not be updated: games started now do not get the change until you log in again",
-    )
+    );
+    crate::widgets::toast::error(
+        anchor,
+        &i18n("Saved, but games get it only after you log in again"),
+        &format!("{what}\n{}", error_text(e)),
+    );
+}
+
+/// falcond's file was written, but `e` keeps falcond from running with it.
+pub fn falcond_not_running(anchor: &gtk4::Widget, e: &anyhow::Error) {
+    crate::widgets::toast::error(
+        anchor,
+        &i18n("Saved, but falcond does not run with these settings"),
+        &error_text(e),
+    );
 }
 
 /// One configuration's writes: at most one in flight, and whatever was
@@ -148,12 +190,16 @@ impl WriteQueue {
     }
 }
 
-/// How a configuration is written: `Ok(Some(_))` is saved, with a part
-/// that did not take (the session environment).
-type Write<T> = fn(&T) -> anyhow::Result<Option<anyhow::Error>>;
+/// How a configuration is changed from the first to the second: `Ok(Some(_))`
+/// is saved, with a part that did not take (the session environment).
+type Write<T> = fn(&T, &T) -> anyhow::Result<Option<anyhow::Error>>;
 
 /// Puts one control back from a configuration.
 type Resync<T> = Box<dyn Fn(&T)>;
+
+/// What follows a save, off the main thread where it writes: the next save
+/// waits for it.
+type After = std::pin::Pin<Box<dyn Future<Output = ()>>>;
 
 /// Saves one configuration for the page, off the main thread.
 ///
@@ -163,7 +209,8 @@ type Resync<T> = Box<dyn Fn(&T)>;
 struct Saver<T> {
     /// The configuration as the controls show it.
     shared: Rc<RefCell<T>>,
-    /// What the file holds, as far as the page knows.
+    /// What the file holds, as far as the page knows: a write changes only
+    /// what differs from it.
     saved: RefCell<T>,
     queue: RefCell<WriteQueue>,
     /// Bumped by every save asked; a delayed one runs only if none came
@@ -174,20 +221,23 @@ struct Saver<T> {
     /// Each control, set from a configuration.
     resyncs: RefCell<Vec<Resync<T>>>,
     /// Run once the write that holds the change that asked for them is in.
-    afters: RefCell<Vec<Box<dyn FnOnce()>>>,
+    afters: RefCell<Vec<After>>,
     /// Where toasts go: the control last changed.
     anchor: RefCell<Option<gtk4::Widget>>,
     write: Write<T>,
     failed: &'static str,
+    /// Say that a write is in the file and not in force.
+    partly: fn(&gtk4::Widget, &anyhow::Error),
     /// Run after every successful write.
     written: Option<fn(&gtk4::Widget)>,
 }
 
-impl<T: Clone + Send + 'static> Saver<T> {
+impl<T: Clone + PartialEq + Send + 'static> Saver<T> {
     fn new(
         value: T,
         write: Write<T>,
         failed: &'static str,
+        partly: fn(&gtk4::Widget, &anyhow::Error),
         written: Option<fn(&gtk4::Widget)>,
     ) -> Rc<Self> {
         Rc::new(Self {
@@ -201,6 +251,7 @@ impl<T: Clone + Send + 'static> Saver<T> {
             anchor: RefCell::default(),
             write,
             failed,
+            partly,
             written,
         })
     }
@@ -226,16 +277,15 @@ impl<T: Clone + Send + 'static> Saver<T> {
     }
 
     /// Save now, and run `after` once it is written.
-    fn save_then(self: &Rc<Self>, anchor: &impl IsA<gtk4::Widget>, after: impl FnOnce() + 'static) {
-        self.request(anchor.upcast_ref(), 0, Some(Box::new(after)));
+    fn save_then(
+        self: &Rc<Self>,
+        anchor: &impl IsA<gtk4::Widget>,
+        after: impl Future<Output = ()> + 'static,
+    ) {
+        self.request(anchor.upcast_ref(), 0, Some(Box::pin(after)));
     }
 
-    fn request(
-        self: &Rc<Self>,
-        anchor: &gtk4::Widget,
-        delay_ms: u32,
-        after: Option<Box<dyn FnOnce()>>,
-    ) {
+    fn request(self: &Rc<Self>, anchor: &gtk4::Widget, delay_ms: u32, after: Option<After>) {
         if self.reverting.get() {
             return;
         }
@@ -264,29 +314,26 @@ impl<T: Clone + Send + 'static> Saver<T> {
         }
     }
 
-    /// Write the configuration as it is now; then the one asked meanwhile.
+    /// Write what changed since the last save; then what was asked meanwhile.
     fn start(self: &Rc<Self>) {
+        let was = self.saved.borrow().clone();
         let snapshot = self.shared.borrow().clone();
         let afters = std::mem::take(&mut *self.afters.borrow_mut());
         let write = self.write;
         let me = Rc::clone(self);
         glib::spawn_future_local(async move {
             let kept = snapshot.clone();
-            let result = gio::spawn_blocking(move || write(&snapshot)).await;
+            let result = gio::spawn_blocking(move || write(&was, &snapshot)).await;
             let anchor = me.anchor.borrow().clone();
             match result {
                 Ok(Ok(partly)) => {
                     *me.saved.borrow_mut() = kept;
                     for after in afters {
-                        after();
+                        after.await;
                     }
                     if let Some(anchor) = &anchor {
                         if let Some(e) = partly {
-                            crate::widgets::toast::error(
-                                anchor,
-                                &session_not_updated(),
-                                &error_text(&e),
-                            );
+                            (me.partly)(anchor, &e);
                         }
                         if let Some(written) = me.written {
                             written(anchor);
@@ -314,6 +361,18 @@ impl<T: Clone + Send + 'static> Saver<T> {
     fn release(&self) {
         self.resyncs.borrow_mut().clear();
         self.anchor.borrow_mut().take();
+    }
+
+    /// Show `value`, read from the file since `generation`, unless a change
+    /// made here is on its way there or arrived meanwhile.
+    fn read_again(&self, value: T, generation: u32) {
+        let settled = self.generation.get() == generation
+            && !self.queue.borrow().busy
+            && *self.shared.borrow() == *self.saved.borrow();
+        if settled && *self.saved.borrow() != value {
+            *self.saved.borrow_mut() = value;
+            self.revert();
+        }
     }
 
     /// Put the configuration and the controls back to what is saved, and
@@ -496,10 +555,19 @@ fn report_steam_gamescope(
                     })
                     .await;
                     match done {
-                        Ok(Ok(results)) => report_steam_gamescope(&a, &results),
+                        Ok(Ok((results, reopened))) => {
+                            report_steam_gamescope(&a, &results);
+                            if let Err(e) = reopened {
+                                crate::widgets::toast::error(
+                                    &a,
+                                    &i18n("Steam could not be opened again"),
+                                    &error_text(&e),
+                                );
+                            }
+                        }
                         Ok(Err(e)) => crate::widgets::toast::error(
                             &a,
-                            &i18n("Steam could not be opened again"),
+                            &i18n("Steam was not closed"),
                             &error_text(&e),
                         ),
                         Err(_) => {}
@@ -522,6 +590,10 @@ fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGro
     let group = ui::section(N_("Performance"));
     if let Some(install) = &m.falcond_install {
         group.add(&falcond_missing_row(install));
+        return group;
+    }
+    if let Some(why) = &m.general_unread {
+        group.add(&ui::unread_row(why));
         return group;
     }
     group.set_description(Some(&i18n(
@@ -607,7 +679,7 @@ fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGro
                 value.clone_into(&mut falcond.shared().borrow_mut().scx_sched);
                 mode.row.set_sensitive(!opt::inherits(value));
                 let refresh = Rc::clone(&refresh);
-                falcond.save_then(&row, move || refresh(3000));
+                falcond.save_then(&row, async move { refresh(3000) });
             });
         }
         {
@@ -617,7 +689,7 @@ fn build_performance(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGro
             mode.connect_changed(move |value| {
                 value.clone_into(&mut falcond.shared().borrow_mut().scx_sched_props);
                 let refresh = Rc::clone(&refresh);
-                falcond.save_then(&row, move || refresh(3000));
+                falcond.save_then(&row, async move { refresh(3000) });
             });
         }
         falcond.on_revert(move |c| {
@@ -828,7 +900,11 @@ fn show_sharpness(row: &NumberRow, filter: GamescopeFilter) {
     clippy::too_many_lines,
     reason = "one group of rows, built top to bottom"
 )]
-fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::PreferencesGroup {
+fn build_image_quality(
+    saver: &VideoSaver,
+    display: &Display,
+    m: &Machine,
+) -> adw::PreferencesGroup {
     let video = saver.shared();
     let group = ui::section(N_("Image quality"));
     group.set_description(Some(&i18n(
@@ -888,7 +964,7 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
     let quiet = Rc::clone(&display.quiet);
     // Once resolved, the notice says what is on now instead of vanishing.
     let refresh_legacy = {
-        let (legacy, video) = (legacy.clone(), Rc::clone(video));
+        let (legacy, video, wine) = (legacy.clone(), Rc::clone(video), wine.clone());
         let had = Cell::new(!opt::general_conflicts(&cfg).is_empty());
         Rc::new(move || {
             let now = !opt::general_conflicts(&video.borrow()).is_empty();
@@ -898,7 +974,7 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
                 } else {
                     notice::feature_name(Feature::GamescopeUpscaling)
                 };
-                legacy.clear_actions();
+                legacy.resolve_actions(&wine);
                 legacy.set(
                     Kind::Success,
                     &i18n("Resolved: %s is the only upscaler").replace("%s", &kept),
@@ -1070,12 +1146,11 @@ fn build_image_quality(saver: &VideoSaver, display: &Display) -> adw::Preference
     if bigame_core::capabilities::vkbasalt_installed() {
         build_vkbasalt(saver, &group);
     } else {
-        group.add(&ui::missing_row(
+        group.add(&ui::missing_package_row(
+            m,
             "vkBasalt",
-            &i18n(
-                "Not installed. Visual filters (sharpening, colour) for Vulkan and Proton games.",
-            ),
-            "sudo pacman -S vkbasalt",
+            &i18n("Not installed. Visual filters (sharpening, color) for Vulkan and Proton games."),
+            "vkbasalt",
         ));
     }
 
@@ -1102,7 +1177,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
     let switch = adw::SwitchRow::builder()
         .title("vkBasalt")
         .subtitle(i18n(
-            "Visual filters (sharpening, colour), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off.",
+            "Visual filters (sharpening, color), for games only. On here, the games Steam or Big Game Mode starts get it, and no other program loads it (a local AI included); a game's own profile can turn it on or off for that game alone. It costs GPU time. In the game, the Home key turns it on and off.",
         ))
         .active(cfg.upscaling.vkbasalt_enabled)
         .build();
@@ -1128,10 +1203,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
         &[
             ("own".to_owned(), own_label),
             ("cas".to_owned(), i18n("CAS sharpening")),
-            (
-                "nara".to_owned(),
-                i18n("Nara Linux (ReShade, three full-screen effects: costs frames)"),
-            ),
+            ("nara".to_owned(), i18n("Nara Linux (ReShade)")),
         ],
         match vkb::current_style() {
             StyleState::Style(Style::Cas) => "cas",
@@ -1139,7 +1211,6 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
             _ => "own",
         },
     );
-    look.row.set_subtitle_lines(3);
     look.row.add_suffix(&launch::vkbasalt_looks_button());
     group.add(&look.row);
 
@@ -1189,12 +1260,29 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
         });
     }
 
-    // A look is written to vkBasalt's own file, so that is the file used.
-    let point_at_user_file = {
+    // A look is written to vkBasalt's own file, so that is the file used; a
+    // file of the person's elsewhere comes back with their own look.
+    let point_at_file = {
         let (saver, quiet) = (Rc::clone(saver), Rc::clone(&quiet));
-        Rc::new(move || {
+        Rc::new(move |style: Style| {
             let file = vkb::user_config();
-            let path = file.exists().then(|| file.to_string_lossy().into_owned());
+            let path = {
+                let mut shared = saver.shared().borrow_mut();
+                let upscaling = &mut shared.upscaling;
+                if style == Style::Own {
+                    upscaling.vkbasalt_own_config_path.take()
+                } else {
+                    let own = upscaling
+                        .vkbasalt_config_path
+                        .take()
+                        .filter(|p| std::path::Path::new(p) != file);
+                    if own.is_some() {
+                        upscaling.vkbasalt_own_config_path = own;
+                    }
+                    None
+                }
+            }
+            .or_else(|| file.exists().then(|| file.to_string_lossy().into_owned()));
             quiet.set(true);
             conf.set_text(&path.clone().unwrap_or_else(|| {
                 vkb::default_config().map_or_else(String::new, |p| p.to_string_lossy().into_owned())
@@ -1219,11 +1307,11 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
     };
     let apply = {
         let (row, previous) = (look.row.clone(), Rc::clone(&previous));
-        let (point, revert) = (Rc::clone(&point_at_user_file), Rc::clone(&revert));
+        let (point, revert) = (Rc::clone(&point_at_file), Rc::clone(&revert));
         Rc::new(move |style: Style, id: &str| match vkb::set_style(style) {
             Ok(()) => {
                 id.clone_into(&mut previous.borrow_mut());
-                point();
+                point(style);
                 crate::widgets::toast::show(
                     &row,
                     &i18n("Saved. It applies the next time a game starts."),
@@ -1289,6 +1377,7 @@ fn build_vkbasalt(saver: &VideoSaver, group: &adw::PreferencesGroup) {
                 }
             });
         });
+        notice::return_focus(&dialog, &picker.row);
         dialog.present(Some(&picker.row));
     });
 }
@@ -1301,10 +1390,11 @@ fn build_frame_generation(saver: &VideoSaver, m: &Machine) -> adw::PreferencesGr
     let video = saver.shared();
     let group = ui::section(N_("Frame generation"));
     if !m.lsfg {
-        group.add(&ui::missing_row(
+        group.add(&ui::missing_package_row(
+            m,
             "lsfg-vk",
             &i18n("Not installed. Generates extra frames between rendered ones (Lossless Scaling's method, as a Vulkan layer). It needs your own Lossless.dll."),
-            "sudo pacman -S lsfg-vk",
+            "lsfg-vk",
         ));
         return group;
     }
@@ -1332,8 +1422,12 @@ fn build_frame_generation(saver: &VideoSaver, m: &Machine) -> adw::PreferencesGr
             };
             // lsfg-vk's file follows only a switch that was saved.
             let anchor = row.clone();
-            me.save_then(row, move || {
-                if let Err(e) = bigame_core::fg::sync_global_enablement(&frame_gen) {
+            me.save_then(row, async move {
+                let synced = gio::spawn_blocking(move || {
+                    bigame_core::fg::sync_global_enablement(&frame_gen)
+                })
+                .await;
+                if let Ok(Err(e)) = synced {
                     crate::widgets::toast::error(
                         &anchor,
                         &i18n("Could not update lsfg-vk's file"),
@@ -1422,26 +1516,40 @@ fn build_monitoring(m: &Machine) -> adw::PreferencesGroup {
             _ => "own",
         },
     );
-    style.row.set_subtitle_lines(3);
     style.row.add_suffix(&launch::mangohud_style_button());
     group.add(&style.row);
     let row = style.row.clone();
+    let picker = style.clone();
+    let previous = RefCell::new(style.value());
+    // Set while a choice that failed is put back: not a choice of its own.
+    let reverting = Cell::new(false);
     style.connect_changed(move |value| {
+        if reverting.get() {
+            return;
+        }
         let chosen = match value {
             "basic" => Style::Basic,
             "full" => Style::Full,
             _ => Style::Own,
         };
         match bigame_core::mangohud::set_style(chosen) {
-            Ok(()) => crate::widgets::toast::show(
-                &row,
-                &i18n("Saved. It applies the next time a game starts."),
-            ),
-            Err(e) => crate::widgets::toast::error(
-                &row,
-                &i18n("Could not change MangoHud's file"),
-                &error_text(&e),
-            ),
+            Ok(()) => {
+                value.clone_into(&mut previous.borrow_mut());
+                crate::widgets::toast::show(
+                    &row,
+                    &i18n("Saved. It applies the next time a game starts."),
+                );
+            }
+            Err(e) => {
+                crate::widgets::toast::error(
+                    &row,
+                    &i18n("Could not change MangoHud's file"),
+                    &error_text(&e),
+                );
+                reverting.set(true);
+                picker.set(&previous.borrow());
+                reverting.set(false);
+            }
         }
     });
     group
@@ -1544,9 +1652,10 @@ fn build_advanced(falcond: &FalcondSaver, m: &Machine) -> adw::PreferencesGroup 
         "For those who want to look under the hood. The defaults suit almost everyone: nothing here needs changing to play.",
     )));
 
-    match &m.falcond_install {
-        None => add_falcond_rows(&group, falcond),
-        Some(install) => group.add(&falcond_missing_row(install)),
+    match (&m.falcond_install, &m.general_unread) {
+        (Some(install), _) => group.add(&falcond_missing_row(install)),
+        (None, Some(why)) => group.add(&ui::unread_row(why)),
+        (None, None) => add_falcond_rows(&group, falcond),
     }
     // The governor, for reference: power-profiles-daemon sets it.
     let gov_row = adw::ActionRow::builder()

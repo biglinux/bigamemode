@@ -30,10 +30,12 @@ use bigame_core::optimization::Feature;
 use bigame_core::overview::State;
 use bigame_core::text::Text;
 
+use crate::app::Busy;
 use crate::i18n::{error_text, i18n, labelled, ni18n, tr};
 use crate::widgets::info::{self, Entry};
 use crate::widgets::notice::{self, Kind, Notice, sentence};
 use crate::widgets::status::Chip;
+use crate::widgets::toast;
 
 struct Page {
     target: Target,
@@ -81,14 +83,62 @@ struct Page {
     hint: gtk4::Label,
     /// Where the whole choice stands, beside the buttons.
     status: Chip,
+    /// What had the focus when the work under way began.
+    held: RefCell<Option<Held>>,
+    /// The last thing the page said: one that stays until it is read would
+    /// keep the next one waiting behind it.
+    last_said: RefCell<Option<adw::Toast>>,
     /// Set while the page moves a control itself.
     quiet: Cell<bool>,
-    /// Set while a change to the game runs ([`begin`]).
-    working: Cell<bool>,
+    /// Held while a change to the game runs ([`begin`]), so quitting waits
+    /// for it.
+    working: RefCell<Option<Busy>>,
+    /// Says in the window that the change goes on, once the page was closed.
+    going_on: RefCell<Option<adw::Toast>>,
+    /// The page was closed; a change it started may still run.
+    is_closed: Cell<bool>,
     /// Counts analyses, so only the latest one is shown.
     generation: Cell<u64>,
     /// The upscaler was changed since the last apply.
     upscaler_touched: Cell<bool>,
+}
+
+/// A control the page took the focus from while it works.
+struct Held {
+    control: gtk4::Widget,
+    /// The way to it from [`Page::extras`], which each reading builds again.
+    place: Option<Vec<usize>>,
+}
+
+impl Page {
+    /// Where the page's toasts show: in the window in front once the page was
+    /// closed.
+    fn toasts(&self) -> adw::ToastOverlay {
+        if !self.is_closed.get() {
+            return self.overlay.clone();
+        }
+        toast::in_front().unwrap_or_else(|| self.overlay.clone())
+    }
+
+    fn show(&self, toast: adw::Toast) {
+        if self.is_closed.get() {
+            // Out of the page it needs the game's name, and it stays until
+            // it is read: the person is doing something else.
+            toast.set_title(&labelled(
+                &self.target.name,
+                &toast.title().unwrap_or_default(),
+            ));
+            toast.set_timeout(0);
+        }
+        if let Some(last) = self.last_said.replace(Some(toast.clone())) {
+            last.dismiss();
+        }
+        self.toasts().add_toast(toast);
+    }
+
+    fn say(&self, text: &str) {
+        self.show(toast::result(&self.toasts(), text));
+    }
 }
 
 /// The choice rows and their state.
@@ -126,10 +176,9 @@ pub fn status_text(s: &Status) -> String {
     match s {
         Status::NotInstalled => i18n("Nothing installed"),
         Status::Configured => i18n("Installed — takes effect when the game starts"),
-        Status::FilesChanged { files } => format!(
-            "{} ({})",
-            i18n("Files changed since they were installed — Repair can put missing ones back"),
-            files.len()
+        Status::FilesChanged { files } => labelled(
+            &i18n("Changed or missing since they were installed; Repair can put them back"),
+            &names(files),
         ),
         Status::Starting => i18n("Starting"),
         Status::Loaded { .. } => {
@@ -239,8 +288,7 @@ fn step_icon(step: &Step) -> &'static str {
         Step::Install(_) => "folder-download-symbolic",
         Step::Disable(_) => "action-unavailable-symbolic",
         Step::Keep(_) => "object-select-symbolic",
-        Step::Note(_) => "dialog-information-symbolic",
-        Step::Instead(_) => "go-next-symbolic",
+        Step::Note(_) | Step::Instead(_) => "dialog-information-symbolic",
     }
 }
 
@@ -835,7 +883,7 @@ fn clock() -> String {
 fn report_check(page: &Page, before: &[(String, String)], a: &Analysis) {
     let found = changes(before, &checked_facts(a));
     let when = clock();
-    let (subtitle, toast) = if found.is_empty() {
+    let (subtitle, short) = if found.is_empty() {
         (
             i18n(
                 "Checked again at %s: the game's folder, the graphics card, the running game and neural rendering read as before",
@@ -858,7 +906,7 @@ fn report_check(page: &Page, before: &[(String, String)], a: &Analysis) {
         )
     };
     page.detect_row.set_subtitle(&subtitle);
-    page.overlay.add_toast(adw::Toast::new(&toast));
+    page.say(&short);
 }
 
 // ── The choice ──────────────────────────────────────────────────────────────
@@ -881,7 +929,7 @@ fn state_words(s: ChoiceState) -> (String, String) {
         ),
         ChoiceState::Loaded => (
             i18n("Loaded"),
-            i18n("Loaded — choose the upscaler named in the steps in the game's graphics menu"),
+            i18n("Choose the upscaler named in the steps in the game's graphics menu"),
         ),
         ChoiceState::Active => (i18n("Active"), i18n("Working in the running game")),
         ChoiceState::Failed => (
@@ -996,34 +1044,53 @@ fn render_plan(page: &Rc<Page>, a: &Analysis) {
     }
     if installs || installed {
         let group = adw::PreferencesGroup::new();
-        group.set_title(&i18n("What will change"));
-        wrap_title(&group);
-        group.set_description(Some(&if installed && !a.pending_changes {
-            i18n("What is in the game's folder now, placed by Big Game Mode.")
+        // What the choice would place, unless nothing is to be applied: then
+        // what is installed, which is not in the plan of a choice without
+        // OptiScaler.
+        let now = r.installed.as_ref().filter(|_| !a.pending_changes);
+        let (title, description, files_title) = if now.is_some() {
+            (
+                i18n("What is installed"),
+                i18n("What is in the game's folder now, placed by Big Game Mode."),
+                i18n("Files that were placed"),
+            )
         } else {
-            i18n("Nothing changes until you press Apply.")
-        }));
+            (
+                i18n("What will change"),
+                i18n("Nothing changes until you press Apply."),
+                i18n("Files that will change"),
+            )
+        };
+        let paths = now.map_or_else(
+            || p.files.clone(),
+            |m| m.entries.iter().map(|e| e.path.clone()).collect(),
+        );
+        group.set_title(&title);
+        wrap_title(&group);
+        group.set_description(Some(&description));
         group.set_header_suffix(Some(&info::button(
             &i18n("How files are changed safely"),
             &i18n(
-                "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is left alone. Nothing changes while the game runs.",
+                "Before Apply changes anything, every file it would replace is backed up and each copy is checked by its SHA-256. A manifest records every file placed, and each one is checked again after it is written; anything that fails is rolled back at once. The OptiScaler download is checked against the SHA-256 its release publishes. Restore Game Graphics takes out only files that are still exactly what was placed and puts every backup back; a file another program changed since is replaced only if you say so. Nothing changes while the game runs.",
             ),
         )));
-        for s in of(|s| matches!(s, Step::Install(_) | Step::Disable(_) | Step::Keep(_))) {
-            group.add(&step_row(s));
+        if installs {
+            for s in of(|s| matches!(s, Step::Install(_) | Step::Disable(_) | Step::Keep(_))) {
+                group.add(&step_row(s));
+            }
         }
         let files = adw::ExpanderRow::builder()
-            .title(i18n("Files that will change"))
-            .subtitle(if p.files.is_empty() {
+            .title(files_title)
+            .subtitle(if paths.is_empty() {
                 i18n("None")
             } else {
-                ni18n("%n file", "%n files", p.files.len())
+                ni18n("%n file", "%n files", paths.len())
             })
             .build();
-        for f in &p.files {
+        for f in &paths {
             files.add_row(&row(&f.display().to_string(), ""));
         }
-        files.set_sensitive(!p.files.is_empty());
+        files.set_sensitive(!paths.is_empty());
         group.add(&files);
         page.plan.append(&group);
     }
@@ -1074,7 +1141,9 @@ fn render_buttons(page: &Rc<Page>, a: &Analysis) {
     } else {
         i18n("Apply")
     });
-    page.repair.set_visible(installed);
+    page.repair.set_visible(
+        matches!(a.status, Status::FilesChanged { .. }) && p.standing != Standing::Blocked,
+    );
     page.remove.set_visible(installed || option_set);
     page.remove.set_label(&if !installed && option_set {
         i18n("Remove the launch option")
@@ -1090,7 +1159,7 @@ fn render_buttons(page: &Rc<Page>, a: &Analysis) {
         ChoiceState::Active => (State::Active, i18n("Applied and active")),
         ChoiceState::Configured | ChoiceState::Loaded => (State::Configured, i18n("Applied")),
     };
-    page.status.set(chip, Some(&word));
+    page.status.say(chip, &word);
     page.status.widget().set_visible(true);
     render_saved(page);
 }
@@ -1311,8 +1380,11 @@ fn neural_group(page: &Rc<Page>, a: &Analysis) -> adw::PreferencesGroup {
         ))
         .build();
     {
-        let page = page.clone();
-        again.connect_clicked(move |_| check_again(&page));
+        again.connect_clicked(glib::clone!(
+            #[weak]
+            page,
+            move |_| check_again(&page)
+        ));
     }
     let again_row = adw::ActionRow::builder()
         .title(i18n("After installing or removing it with its own setup"))
@@ -1538,9 +1610,13 @@ fn support_row(page: &Rc<Page>) -> adw::ActionRow {
         .valign(gtk4::Align::Center)
         .build();
     {
-        let page = page.clone();
-        let row = r.clone();
-        button.connect_clicked(move |b| save_report(&page, b, &row));
+        button.connect_clicked(glib::clone!(
+            #[weak]
+            page,
+            #[weak(rename_to = row)]
+            r,
+            move |b| save_report(&page, b, &row)
+        ));
     }
     r.add_suffix(&button);
     r
@@ -1553,8 +1629,9 @@ fn save_report(page: &Rc<Page>, button: &gtk4::Button, row: &adw::ActionRow) {
     };
     let (page, button, row) = (page.clone(), button.clone(), row.clone());
     glib::spawn_future_local(async move {
-        button.set_sensitive(false);
+        // The page takes the focus first: an insensitive button drops it.
         busy(&page, Some(&i18n("Writing the report…")));
+        button.set_sensitive(false);
         let target = page.target.clone();
         let dest =
             glib::user_special_dir(glib::UserDirectory::Downloads).unwrap_or_else(glib::home_dir);
@@ -1562,16 +1639,14 @@ fn save_report(page: &Rc<Page>, button: &gtk4::Button, row: &adw::ActionRow) {
             bigame_core::graphics::support::write_report(&target, &a, &dest)
         })
         .await;
-        busy(&page, None);
         button.set_sensitive(true);
+        busy(&page, None);
         match result {
             Ok(Ok(path)) => {
                 let text = i18n("Report saved to %s").replace("%s", &path.display().to_string());
                 row.set_subtitle(&text);
-                let toast = adw::Toast::builder()
-                    .title(&text)
-                    .button_label(i18n("Show"))
-                    .build();
+                let toast = toast::plain(&text);
+                toast.set_button_label(Some(&i18n("Show")));
                 let win = button.root().and_downcast::<gtk4::Window>();
                 toast.connect_button_clicked(move |_| {
                     let file = gio::File::for_path(&path);
@@ -1581,15 +1656,13 @@ fn save_report(page: &Rc<Page>, button: &gtk4::Button, row: &adw::ActionRow) {
                         |_| {},
                     );
                 });
-                page.overlay.add_toast(toast);
+                page.show(toast);
             }
-            Ok(Err(e)) => page.overlay.add_toast(adw::Toast::new(&labelled(
+            Ok(Err(e)) => page.say(&labelled(
                 &i18n("Could not write the report"),
                 &error_text(&e),
-            ))),
-            Err(_) => page
-                .overlay
-                .add_toast(adw::Toast::new(&i18n("Could not write the report"))),
+            )),
+            Err(_) => page.say(&i18n("Could not write the report")),
         }
     });
 }
@@ -1762,7 +1835,7 @@ fn build_choice(cfg: &AiGraphicsConfig) -> Choice {
         Kind::Conflict,
         &i18n("OptiScaler and lsfg-vk both generate frames in this game"),
         &i18n(
-            "Two frame generators at once cause artefacts, added latency and unpredictable behaviour. Keep one.",
+            "Two frame generators at once cause artifacts, added latency and unpredictable behavior. Keep one.",
         ),
     );
     lsfg_conflict.set_visible(false);
@@ -1855,178 +1928,192 @@ fn build_choice(cfg: &AiGraphicsConfig) -> Choice {
 fn wire_choice(page: &Rc<Page>) {
     let c = &page.choice;
     {
-        let page = Rc::clone(page);
-        c.upscaler.connect_selected_notify(move |r| {
-            if page.quiet.get() {
-                return;
-            }
-            page.upscaler_touched.set(true);
-            {
-                let mut cfg = page.cfg.borrow_mut();
-                let (mode, layer, upscaler) = match r.selected() {
-                    1 => (Mode::Advanced, Layer::Native, Upscaler::Auto),
-                    2 => (Mode::Advanced, Layer::OptiScaler, Upscaler::Fsr),
-                    3 => (Mode::Advanced, Layer::OptiScaler, Upscaler::Xess),
-                    _ => (Mode::Recommended, Layer::Auto, Upscaler::Auto),
-                };
-                cfg.mode = if cfg.frame_generation == FrameGeneration::OptiScaler {
-                    Mode::Advanced
-                } else {
-                    mode
-                };
-                cfg.layer = layer;
-                cfg.upscaler = upscaler;
-            }
-            refresh(&page);
-        });
-    }
-    {
-        let page = Rc::clone(page);
-        c.frame_gen.connect_selected_notify(move |r| {
-            if page.quiet.get() {
-                return;
-            }
-            let wants = r.selected() == 1;
-            // Two frame generators never run together: lsfg-vk on for this
-            // game asks which one to keep.
-            let lsfg_on = wants
-                && bigame_core::fg::layer_installed()
-                && bigame_core::fg::read_profile_any(&page.target.process).0 > 1;
-            let conflict = lsfg_on
-                .then(|| {
-                    bigame_core::optimization::conflict(
-                        Feature::OptiScalerFrameGen,
-                        Feature::LsfgVk,
-                    )
-                })
-                .flatten();
-            if let Some(conflict) = conflict {
-                let (page2, row) = (Rc::clone(&page), r.clone());
-                notice::ask_conflict(r, &conflict, move |use_optiscaler| {
-                    if use_optiscaler {
-                        let process = page2.target.process.clone();
-                        match bigame_core::fg::save_for_game(
-                            &process, 1, 100, false, false, 1, true,
-                        ) {
-                            Ok(()) => page2.overlay.add_toast(adw::Toast::new(&i18n(
-                                "lsfg-vk was turned off for this game",
-                            ))),
-                            Err(e) => page2.overlay.add_toast(adw::Toast::new(&labelled(
-                                &i18n("Could not turn lsfg-vk off"),
-                                &error_text(&e),
-                            ))),
-                        }
-                        choose_frame_generation(&page2, true);
+        c.upscaler.connect_selected_notify(glib::clone!(
+            #[weak]
+            page,
+            move |r| {
+                if page.quiet.get() {
+                    return;
+                }
+                page.upscaler_touched.set(true);
+                {
+                    let mut cfg = page.cfg.borrow_mut();
+                    let (mode, layer, upscaler) = match r.selected() {
+                        1 => (Mode::Advanced, Layer::Native, Upscaler::Auto),
+                        2 => (Mode::Advanced, Layer::OptiScaler, Upscaler::Fsr),
+                        3 => (Mode::Advanced, Layer::OptiScaler, Upscaler::Xess),
+                        _ => (Mode::Recommended, Layer::Auto, Upscaler::Auto),
+                    };
+                    cfg.mode = if cfg.frame_generation == FrameGeneration::OptiScaler {
+                        Mode::Advanced
                     } else {
-                        page2.quiet.set(true);
-                        row.set_selected(0);
-                        page2.quiet.set(false);
-                    }
-                });
-                return;
+                        mode
+                    };
+                    cfg.layer = layer;
+                    cfg.upscaler = upscaler;
+                }
+                refresh(&page);
             }
-            choose_frame_generation(&page, wants);
-        });
+        ));
     }
     {
-        let page = Rc::clone(page);
-        c.experimental.connect_active_notify(move |r| {
-            if page.quiet.get() {
-                return;
+        c.frame_gen.connect_selected_notify(glib::clone!(
+            #[weak]
+            page,
+            move |r| {
+                if page.quiet.get() {
+                    return;
+                }
+                let wants = r.selected() == 1;
+                // Two frame generators never run together: lsfg-vk on for this
+                // game asks which one to keep.
+                let lsfg_on = wants
+                    && bigame_core::fg::layer_installed()
+                    && bigame_core::fg::read_profile_any(&page.target.process).0 > 1;
+                let conflict = lsfg_on
+                    .then(|| {
+                        bigame_core::optimization::conflict(
+                            Feature::OptiScalerFrameGen,
+                            Feature::LsfgVk,
+                        )
+                    })
+                    .flatten();
+                if let Some(conflict) = conflict {
+                    let (page2, row) = (Rc::clone(&page), r.clone());
+                    notice::ask_conflict(r, &conflict, move |use_optiscaler| {
+                        if use_optiscaler {
+                            let page = Rc::clone(&page2);
+                            glib::spawn_future_local(async move {
+                                turn_lsfg_off(&page).await;
+                                choose_frame_generation(&page, true);
+                            });
+                        } else {
+                            page2.quiet.set(true);
+                            row.set_selected(0);
+                            page2.quiet.set(false);
+                        }
+                    });
+                    return;
+                }
+                choose_frame_generation(&page, wants);
             }
-            page.cfg.borrow_mut().experimental = r.is_active();
-            page.choice.frame_gen.set_sensitive(r.is_active());
-            if !r.is_active() && page.cfg.borrow().frame_generation == FrameGeneration::OptiScaler {
-                // OptiScaler's frame generation is experimental: it goes too.
-                page.quiet.set(true);
-                page.choice.frame_gen.set_selected(0);
-                page.quiet.set(false);
-                page.cfg.borrow_mut().frame_generation = FrameGeneration::Off;
-            }
-            refresh(&page);
-        });
+        ));
     }
     {
-        let page = Rc::clone(page);
-        c.version.connect_selected_notify(move |r| {
-            if page.quiet.get() {
-                return;
+        c.experimental.connect_active_notify(glib::clone!(
+            #[weak]
+            page,
+            move |r| {
+                if page.quiet.get() {
+                    return;
+                }
+                page.cfg.borrow_mut().experimental = r.is_active();
+                page.choice.frame_gen.set_sensitive(r.is_active());
+                if !r.is_active()
+                    && page.cfg.borrow().frame_generation == FrameGeneration::OptiScaler
+                {
+                    // OptiScaler's frame generation is experimental: it goes too.
+                    page.quiet.set(true);
+                    page.choice.frame_gen.set_selected(0);
+                    page.quiet.set(false);
+                    choose_frame_generation(&page, false);
+                    return;
+                }
+                refresh(&page);
             }
-            let keep = page.choice.keep_version.borrow().clone();
-            let policy = match r.selected() {
-                1 => VersionPolicy::Latest,
-                2 => VersionPolicy::Pinned(keep),
-                _ => VersionPolicy::Recommended,
-            };
-            save_version_choice(&page, |c| c.version = policy.clone());
-            refresh(&page);
-        });
+        ));
     }
     {
-        let page = Rc::clone(page);
+        c.version.connect_selected_notify(glib::clone!(
+            #[weak]
+            page,
+            move |r| {
+                if page.quiet.get() {
+                    return;
+                }
+                let keep = page.choice.keep_version.borrow().clone();
+                let policy = match r.selected() {
+                    1 => VersionPolicy::Latest,
+                    2 => VersionPolicy::Pinned(keep),
+                    _ => VersionPolicy::Recommended,
+                };
+                save_version_choice(&page, |c| c.version = policy.clone());
+                refresh(&page);
+            }
+        ));
+    }
+    {
         c.lsfg_conflict.add_action(
             &i18n("Keep %s").replace("%s", &notice::feature_name(Feature::OptiScalerFrameGen)),
             false,
-            move |_| {
-                let process = page.target.process.clone();
-                match bigame_core::fg::save_for_game(&process, 1, 100, false, false, 1, true) {
-                    Ok(()) => page.overlay.add_toast(adw::Toast::new(&i18n(
-                        "lsfg-vk was turned off for this game",
-                    ))),
-                    Err(e) => page.overlay.add_toast(adw::Toast::new(&labelled(
-                        &i18n("Could not turn lsfg-vk off"),
-                        &error_text(&e),
-                    ))),
+            glib::clone!(
+                #[weak]
+                page,
+                move |_| {
+                    glib::spawn_future_local(async move {
+                        turn_lsfg_off(&page).await;
+                        refresh(&page);
+                    });
                 }
-                refresh(&page);
-            },
+            ),
         );
     }
     {
-        let page = Rc::clone(page);
-        c.lsfg_conflict
-            .add_action(&i18n("Use %s").replace("%s", "lsfg-vk"), true, move |_| {
-                page.quiet.set(true);
-                page.choice.frame_gen.set_selected(0);
-                page.quiet.set(false);
-                choose_frame_generation(&page, false);
-            });
+        c.lsfg_conflict.add_action(
+            &i18n("Use %s").replace("%s", "lsfg-vk"),
+            true,
+            glib::clone!(
+                #[weak]
+                page,
+                move |_| {
+                    page.quiet.set(true);
+                    page.choice.frame_gen.set_selected(0);
+                    page.quiet.set(false);
+                    choose_frame_generation(&page, false);
+                }
+            ),
+        );
     }
     {
-        let page = Rc::clone(page);
-        c.setting_off
-            .add_action(&i18n("Switch it back on"), true, move |_| {
-                if !begin(&page, &i18n("Writing the game's settings…")) {
-                    return;
-                }
-                let page = Rc::clone(&page);
-                glib::spawn_future_local(async move {
-                    if refuse_while_running(&page, &page.overlay).await {
-                        end(&page);
+        c.setting_off.add_action(
+            &i18n("Switch it back on"),
+            true,
+            glib::clone!(
+                #[weak]
+                page,
+                move |_| {
+                    if !begin(&page, &i18n("Writing the game's settings…")) {
                         return;
                     }
-                    let target = page.target.clone();
-                    let result = gio::spawn_blocking(move || {
-                        graphics::switch_game_setting_on_again(&target)
-                    })
-                    .await;
-                    end(&page);
-                    let text = match result {
-                        Ok(Ok(_)) => i18n("Switched back on in the game's settings"),
-                        Ok(Err(e)) => labelled(&i18n("Nothing was changed"), &error_text(&e)),
-                        Err(_) => i18n("Nothing was changed"),
-                    };
-                    page.overlay.add_toast(adw::Toast::new(&text));
-                    refresh(&page);
-                });
-            });
+                    let page = Rc::clone(&page);
+                    glib::spawn_future_local(async move {
+                        if refuse_while_running(&page).await {
+                            end(&page);
+                            return;
+                        }
+                        let target = page.target.clone();
+                        let result = gio::spawn_blocking(move || {
+                            graphics::switch_game_setting_on_again(&target)
+                        })
+                        .await;
+                        let said = match result {
+                            Ok(Ok(_)) => Ok(i18n("Switched back on in the game's settings")),
+                            Ok(Err(e)) => {
+                                Err(labelled(&i18n("Nothing was changed"), &error_text(&e)))
+                            }
+                            Err(_) => Err(i18n("Nothing was changed")),
+                        };
+                        finish(&page, said);
+                    });
+                }
+            ),
+        );
     }
     {
-        let page = Rc::clone(page);
         c.wine_fsr.add_action(
             &i18n("Turn Wine FSR off for this game"),
             true,
-            move |_| {
+            glib::clone!(#[weak] page, move |_| {
                 let page = Rc::clone(&page);
                 glib::spawn_future_local(async move {
                     let process = page.target.process.clone();
@@ -2044,44 +2131,58 @@ fn wire_choice(page: &Rc<Page>) {
                         Ok(Err(e)) => labelled(&i18n("Nothing was changed"), &error_text(&e)),
                         Ok(Ok(_)) | Err(_) => i18n("Nothing was changed"),
                     };
-                    page.overlay.add_toast(adw::Toast::new(&text));
+                    page.say(&text);
                     refresh(&page);
                 });
-            },
+            }),
         );
     }
     {
-        let page = Rc::clone(page);
-        c.failure.add_action(&i18n("Diagnose"), true, move |_| {
-            if let Some(d) = page.diagnose.borrow().as_ref() {
-                d.set_expanded(true);
-                d.grab_focus();
-            }
-        });
+        c.failure.add_action(
+            &i18n("Diagnose"),
+            true,
+            glib::clone!(
+                #[weak]
+                page,
+                move |_| {
+                    if let Some(d) = page.diagnose.borrow().as_ref() {
+                        d.set_expanded(true);
+                        d.grab_focus();
+                    }
+                }
+            ),
+        );
     }
 }
 
 /// Whether Wine FSR would run next to `OptiScaler` in this Steam game: on in
-/// Tuning, in a Turbo preset, or in its own launch options, and not switched
-/// off for it by Big Game Mode. Blocking (it reads Steam's configuration).
+/// Tuning or in its own launch options, and not switched off for it by
+/// Big Game Mode. Blocking (it reads Steam's configuration).
 fn wine_fsr_second(target: &Target) -> bool {
     target.app_id.is_some()
         && !bigame_core::game_settings::load(&target.process).is_ok_and(|s| s.steam_wine_fsr_off)
         && (bigame_core::video_config::load().upscaling.wine_fsr_enabled
-            || preset_turns_wine_fsr_on()
             || bigame_core::steam_gamescope::wine_fsr_in_options(&target.process))
 }
 
-/// A Turbo preset that switches Wine FSR on reaches every game the Steam
-/// client starts, through the session's environment: More FPS did before
-/// 2.4.0, in Shadow of the Tomb Raider with `OptiScaler` installed. The
-/// preset in force and the
-/// one chosen for the next Turbo both count, since Turbo can be switched on
-/// after `OptiScaler` is installed without this page being opened again.
-fn preset_turns_wine_fsr_on() -> bool {
-    use bigame_core::turbo_preset as preset;
-    preset::active_levers().wine_fsr == Some(true)
-        || preset::levers(preset::chosen(), preset::Machine::detect()).wine_fsr == Some(true)
+/// Turn lsfg-vk off for the page's game, off the main thread, and say so.
+async fn turn_lsfg_off(page: &Rc<Page>) {
+    let process = page.target.process.clone();
+    let done = gio::spawn_blocking(move || {
+        bigame_core::fg::save_for_game(&process, 1, 100, false, false, 1, true)
+    })
+    .await;
+    match done {
+        Ok(Ok(())) => page.say(&i18n("lsfg-vk was turned off for this game")),
+        Ok(Err(e)) => page.say(&labelled(
+            &i18n("Could not turn lsfg-vk off"),
+            &error_text(&e),
+        )),
+        Err(_) => page.say(&labelled(
+            &i18n("Could not turn lsfg-vk off"),
+            &i18n("the worker thread stopped"),
+        )),
+    }
 }
 
 /// Switch `OptiScaler`'s frame generation on or off in the choice. It is
@@ -2108,30 +2209,98 @@ fn choose_frame_generation(page: &Rc<Page>, on: bool) {
 /// changed during a download) would make the buttons usable again
 /// mid-change.
 fn busy(page: &Page, text: Option<&str>) {
-    if !page.working.get() {
+    if page.working.borrow().is_none() {
         show_busy(page, text);
     }
 }
 
 fn show_busy(page: &Page, text: Option<&str>) {
     let on = text.is_some();
-    page.spinner.set_visible(on);
-    page.spinner.set_spinning(on);
-    page.busy_label.set_visible(on);
-    page.busy_label.set_text(text.unwrap_or_default());
-    page.hint.set_visible(!on);
-    for b in [
+    let buttons = [
         &page.apply,
         &page.repair,
         &page.remove,
         &page.save,
         &page.detect_button,
-    ] {
+    ];
+    // A control turned insensitive or built again drops the focus, and Escape
+    // with it: the spinner holds it meanwhile, named for the work.
+    let focus = page.overlay.root().and_then(|root| root.focus());
+    let taken = focus.filter(|_| on).and_then(|control| {
+        let place = place_in(page.extras.upcast_ref(), &control);
+        let goes = place.is_some()
+            || control.is_ancestor(&page.plan)
+            || buttons.iter().any(|b| *b == &control);
+        goes.then_some(Held { control, place })
+    });
+    let takes_focus = taken.is_some();
+    if takes_focus {
+        *page.held.borrow_mut() = taken;
+    }
+    let gives_back = !on && page.spinner.is_focus();
+    page.spinner.set_spinning(on);
+    page.busy_label.set_text(text.unwrap_or_default());
+    if let Some(text) = text {
+        page.spinner
+            .update_property(&[gtk4::accessible::Property::Label(text)]);
+        page.spinner.set_visible(true);
+    }
+    page.hint.set_visible(!on);
+    for b in buttons {
         b.set_sensitive(!on);
     }
     // Update and Go back change the game's files too.
     if let Some(versions) = page.versions.borrow().as_ref() {
         versions.set_sensitive(!on);
+    }
+    if takes_focus {
+        page.spinner.grab_focus();
+    } else if gives_back {
+        give_back_focus(page);
+    }
+    page.spinner.set_visible(on);
+    page.busy_label.set_visible(on);
+}
+
+/// The way from `top` down to `widget`: the place of each step among its
+/// siblings. `None` when it is not inside.
+fn place_in(top: &gtk4::Widget, widget: &gtk4::Widget) -> Option<Vec<usize>> {
+    let mut place = Vec::new();
+    let mut at = widget.clone();
+    while at != *top {
+        place.push(std::iter::successors(at.prev_sibling(), WidgetExt::prev_sibling).count());
+        at = at.parent()?;
+    }
+    place.reverse();
+    Some(place)
+}
+
+/// The control at `place` under `top`, when it is the one `control` was.
+fn same_control(
+    top: &gtk4::Widget,
+    place: &[usize],
+    control: &gtk4::Widget,
+) -> Option<gtk4::Widget> {
+    let found = place.iter().try_fold(top.clone(), |at, n| {
+        std::iter::successors(at.first_child(), WidgetExt::next_sibling).nth(*n)
+    })?;
+    let label = |w: &gtk4::Widget| w.downcast_ref::<gtk4::Button>().and_then(ButtonExt::label);
+    (found.type_() == control.type_() && label(&found) == label(control)).then_some(found)
+}
+
+/// Give the focus back to the control it was taken from, to the one built in
+/// its place, or else to *Check Again*: a second Enter must not change the
+/// game.
+fn give_back_focus(page: &Page) {
+    let held = page.held.take();
+    let back = held.as_ref().and_then(|h| match &h.place {
+        Some(place) if h.control.root().is_none() => {
+            same_control(page.extras.upcast_ref(), place, &h.control)
+        }
+        _ => Some(h.control.clone()),
+    });
+    if !back.is_some_and(|w| w.is_visible() && w.grab_focus()) {
+        page.detect_button.grab_focus();
     }
 }
 
@@ -2140,18 +2309,34 @@ fn show_busy(page: &Page, text: Option<&str>) {
 /// click can start a second run beside the first. `false` while another
 /// change runs.
 fn begin(page: &Page, text: &str) -> bool {
-    if page.working.get() {
+    if page.working.borrow().is_some() {
         return false;
     }
     show_busy(page, Some(text));
-    page.working.set(true);
+    *page.working.borrow_mut() = Some(Busy::hold());
     true
 }
 
 /// The change [`begin`] started is over.
 fn end(page: &Page) {
-    page.working.set(false);
+    let _done = page.working.take();
+    if let Some(toast) = page.going_on.take() {
+        toast.dismiss();
+    }
     show_busy(page, None);
+}
+
+/// The change [`begin`] started is over: say what it did, or why it failed.
+/// After a failure the program stays open though it was told to quit when
+/// finished, so that can be read.
+fn finish(page: &Rc<Page>, said: Result<String, String>) {
+    if let Err(why) = &said {
+        tracing::warn!(target: "graphics", game = %page.target.process, why, "a change did not go through");
+        crate::app::stay_open();
+    }
+    end(page);
+    page.say(&said.unwrap_or_else(|why| why));
+    refresh(page);
 }
 
 /// *Check Again*: read the game's folder, the GPU, the running game and
@@ -2190,8 +2375,8 @@ fn refresh(page: &Rc<Page>) {
         if page.generation.get() != generation {
             return;
         }
-        busy(&page, None);
         let Ok((a, wine_second)) = analysis else {
+            busy(&page, None);
             if page.check.borrow_mut().take().is_some() {
                 page.detect_row
                     .set_subtitle(&i18n("The game could not be read again"));
@@ -2204,10 +2389,23 @@ fn refresh(page: &Rc<Page>) {
         // Stored first: the page reads it while it is built.
         *page.analysis.borrow_mut() = Some(a.clone());
         render(&page, &a, first);
+        busy(&page, None);
+        if a.status == Status::Starting {
+            // The game's start and end have the page read again; the end of
+            // the time it is given to load the files does not.
+            glib::timeout_add_local_once(
+                graphics::runtime::GRACE,
+                glib::clone!(
+                    #[weak]
+                    page,
+                    move || refresh(&page)
+                ),
+            );
+        }
         let check = page.check.borrow_mut().take();
         if let Some(before) = check {
             report_check(&page, &before, &a);
-        } else if first {
+        } else {
             page.detect_row.set_subtitle(
                 &i18n("Read at %s from the game's folder, the graphics card and the running game")
                     .replace("%s", &clock()),
@@ -2245,7 +2443,13 @@ fn render_versions(page: &Rc<Page>, offer: &Offer) {
             i18n("Newer releases are offered here; nothing is updated by itself")
         },
     ));
-    if let Some(new) = &offer.available {
+    // Another version is installed the way the choice says: one without
+    // OptiScaler has none.
+    let analysis = page.analysis.borrow();
+    let can_change = analysis
+        .as_ref()
+        .is_some_and(|a| a.plan.optiscaler.is_some());
+    if let Some(new) = offer.available.as_ref().filter(|_| can_change) {
         let r = adw::ActionRow::builder()
             .title(i18n("Update available: %s").replace("%s", &new.version))
             .subtitle(i18n(
@@ -2266,25 +2470,37 @@ fn render_versions(page: &Rc<Page>, offer: &Offer) {
         r.add_suffix(&buttons);
         group.add(&r);
         {
-            let (page, new) = (page.clone(), new.clone());
-            update.connect_clicked(move |_| change_version(&page, Some(new.clone())));
+            let new = new.clone();
+            update.connect_clicked(glib::clone!(
+                #[weak]
+                page,
+                move |_| change_version(&page, Some(new.clone()))
+            ));
         }
         {
-            let (page, v) = (page.clone(), new.version.clone());
-            skip.connect_clicked(move |_| {
-                save_version_choice(&page, |c| c.skipped_update = Some(v.clone()));
-                refresh(&page);
-            });
+            let v = new.version.clone();
+            skip.connect_clicked(glib::clone!(
+                #[weak]
+                page,
+                move |_| {
+                    save_version_choice(&page, |c| c.skipped_update = Some(v.clone()));
+                    refresh(&page);
+                }
+            ));
         }
         {
-            let (page, v) = (page.clone(), offer.installed.clone());
-            keep.connect_clicked(move |_| {
-                save_version_choice(&page, |c| c.version = VersionPolicy::Pinned(v.clone()));
-                refresh(&page);
-            });
+            let v = offer.installed.clone();
+            keep.connect_clicked(glib::clone!(
+                #[weak]
+                page,
+                move |_| {
+                    save_version_choice(&page, |c| c.version = VersionPolicy::Pinned(v.clone()));
+                    refresh(&page);
+                }
+            ));
         }
     }
-    if let Some(prev) = &offer.previous {
+    if let Some(prev) = offer.previous.as_ref().filter(|_| can_change) {
         let r = row(
             &i18n("Before the last update: %s").replace("%s", prev),
             &i18n("Go back if the new version does not work as well in this game"),
@@ -2293,8 +2509,11 @@ fn render_versions(page: &Rc<Page>, offer: &Offer) {
         back.set_valign(gtk4::Align::Center);
         r.add_suffix(&back);
         group.add(&r);
-        let page = page.clone();
-        back.connect_clicked(move |_| change_version(&page, None));
+        back.connect_clicked(glib::clone!(
+            #[weak]
+            page,
+            move |_| change_version(&page, None)
+        ));
     }
     slot.append(&group);
     slot.set_visible(true);
@@ -2307,41 +2526,106 @@ fn change_version(page: &Rc<Page>, to: Option<bigame_core::graphics::optiscaler:
     }
     let page = page.clone();
     glib::spawn_future_local(async move {
-        if refuse_while_running(&page, &page.overlay).await {
+        if refuse_while_running(&page).await {
             end(&page);
             return;
         }
         let target = page.target.clone();
         let cfg = page.cfg.borrow().clone();
-        let result = gio::spawn_blocking(move || {
+        let found = gio::spawn_blocking(move || {
             let plan = graphics::analyze(&target, &cfg).plan;
-            match &to {
-                Some(r) => graphics::update(&target, &plan, r),
-                None => graphics::go_back(&target, &plan),
-            }
+            let files = graphics::files_to_replace(&target, &plan);
+            (plan, files)
+        });
+        let Ok((plan, files)) = found.await else {
+            finish(&page, Err(i18n("Not updated")));
+            return;
+        };
+        let Some(changed) = ask_to_replace(&page.toasts(), &files, Over::Install).await else {
+            end(&page);
+            return;
+        };
+        let target = page.target.clone();
+        let result = gio::spawn_blocking(move || match &to {
+            Some(r) => graphics::update(&target, &plan, r, changed),
+            None => graphics::go_back(&target, &plan, changed),
         })
         .await;
-        end(&page);
-        let text = match result {
-            Ok(Ok(m)) => format!(
-                "{} {} — {}",
+        let said = match result {
+            Ok(Ok(done)) => Ok(format!(
+                "{} {} — {}{}",
                 i18n("OptiScaler"),
-                m.source.version,
-                i18n("installed; the previous version can be restored here")
-            ),
-            Ok(Err(e)) => labelled(&i18n("Not updated"), &error_text(&e)),
-            Err(_) => i18n("Not updated"),
+                done.manifest.source.version,
+                i18n("installed; the previous version can be restored here"),
+                left_by_others(&done)
+            )),
+            Ok(Err(e)) => Err(labelled(&i18n("Not updated"), &error_text(&e))),
+            Err(_) => Err(i18n("Not updated")),
         };
-        page.overlay.add_toast(adw::Toast::new(&text));
-        refresh(&page);
+        finish(&page, said);
     });
 }
 
-/// What a Restore did ([`graphics::restore`]), as one toast — the page's and
-/// the Profiles menu's alike: files another program changed since and left
-/// alone, where the user's edited `OptiScaler` settings went, and a game
-/// setting that could not be put back yet are said, not hidden behind a
-/// success.
+/// What became of the files other programs had changed in the install `done`
+/// replaced, to follow what is said of it; empty when there were none.
+fn left_by_others(done: &graphics::Installed) -> String {
+    use bigame_core::graphics::transaction::FileOutcome;
+    let placed = |path: &std::path::Path| {
+        let mut placed = done.manifest.entries.iter();
+        placed.any(|e| e.path.as_os_str().eq_ignore_ascii_case(path))
+    };
+    let mut left = Vec::new();
+    let mut copies = String::new();
+    for file in &done.taken_out {
+        if let FileOutcome::KeptChanged(path, _) = file
+            && !placed(path)
+        {
+            left.push(path.clone());
+        }
+        // The user's OptiScaler settings went on into the new ini.
+        if !matches!(file, FileOutcome::EditedCopyKept(..)) {
+            copies.push_str(&copy_text(file));
+        }
+    }
+    if !left.is_empty() {
+        let said = labelled(&i18n("Left as another program made them"), &names(&left));
+        copies = format!(" · {said}{copies}");
+    }
+    copies
+}
+
+/// Where the copy kept of `file` is, to follow other text; empty without one.
+fn copy_text(file: &bigame_core::graphics::transaction::FileOutcome) -> String {
+    use bigame_core::graphics::transaction::FileOutcome;
+    let (said, copy) = match file {
+        FileOutcome::KeptChanged(_, Some(copy)) => {
+            (i18n("the file that was there before was kept in %s"), copy)
+        }
+        FileOutcome::EditedCopyKept(_, copy) => {
+            (i18n("your edited settings were kept in %s"), copy)
+        }
+        FileOutcome::ChangedCopyKept(_, copy) => {
+            (i18n("a copy of the changed file was kept in %s"), copy)
+        }
+        FileOutcome::OriginalKept(_, copy) => (
+            i18n(
+                "an original could not go back, as its folder is not in the game any more; it was kept in %s",
+            ),
+            copy,
+        ),
+        FileOutcome::KeptChanged(_, None)
+        | FileOutcome::Removed(_)
+        | FileOutcome::Restored(_)
+        | FileOutcome::WasMissing(_)
+        | FileOutcome::Unreachable(_) => return String::new(),
+    };
+    format!(" · {}", said.replace("%s", &copy.display().to_string()))
+}
+
+/// What a Restore did ([`graphics::restore`]), as one text for the page, the
+/// Profiles menu and Settings: files left in the game, where the user's edited
+/// `OptiScaler` settings went, and a game setting that could not be put back
+/// yet are said, not hidden behind a success.
 pub(crate) fn restoration_text(
     result: Result<anyhow::Result<graphics::Restoration>, Box<dyn std::any::Any + Send>>,
 ) -> String {
@@ -2351,30 +2635,31 @@ pub(crate) fn restoration_text(
         Ok(Err(e)) => return labelled(&i18n("Could not restore"), &error_text(&e)),
         Err(_) => return i18n("Could not restore"),
     };
-    let kept = done
+    let left: Vec<_> = done
         .files
         .iter()
-        .filter(|o| matches!(o, FileOutcome::KeptChanged(_)))
-        .count();
-    let mut text = if kept == 0 {
+        .filter_map(|o| match o {
+            FileOutcome::KeptChanged(path, _) => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
+    let behind_links = done.behind_links();
+    let mut text = if !behind_links.is_empty() {
+        labelled(
+            &i18n("Could not restore"),
+            &i18n(graphics::BEHIND_LINKS).replace("%s", &behind_links),
+        )
+    } else if left.is_empty() {
         i18n("The game's files are as they were before")
     } else {
-        format!(
-            "{} ({kept})",
-            i18n("Restored; files another program changed since were left alone")
+        labelled(
+            &i18n("Restored; still in the game, as another program changed them"),
+            &names(&left),
         )
     };
-    // The user's OptiScaler settings went with its ini: where the copy is.
-    for o in &done.files {
-        if let FileOutcome::EditedCopyKept(_, copy) = o {
-            let _ = write!(
-                text,
-                " · {}",
-                i18n("your edited settings were kept in %s")
-                    .replace("%s", &copy.display().to_string())
-            );
-        }
-    }
+    // The user's OptiScaler settings went with its ini, and an original can
+    // have no place to go back to: where the copy is.
+    text.extend(done.files.iter().map(copy_text));
     if let Some(why) = &done.settings_error {
         let _ = write!(
             text,
@@ -2388,41 +2673,43 @@ pub(crate) fn restoration_text(
     text
 }
 
-/// Say what switching the FSR 4 upgrade `on` or off for the game whose
-/// process is `process` did; a Heroic that is open and runs no game is
-/// offered to be closed for it.
-fn report_fsr4_upgrade(
-    overlay: &adw::ToastOverlay,
-    process: &str,
+/// End the switch of the FSR 4 upgrade `on` or off for the page's game with
+/// what it did; a Heroic that is open and runs no game is offered to be closed
+/// for it.
+fn finish_fsr4_upgrade(
+    page: &Rc<Page>,
     on: bool,
     result: Result<anyhow::Result<graphics::fsr4_upgrade::Applied>, Box<dyn std::any::Any + Send>>,
 ) {
     use graphics::fsr4_upgrade::Applied;
-    let text = match result {
-        Ok(Ok(Applied::SteamLaunchOptions(o))) if on => {
-            labelled(&i18n("Steam's launch options for this game now read"), &o)
-        }
-        Ok(Ok(Applied::SteamLaunchOptions(_))) => {
-            i18n("The launch option was removed; the game's own FSR runs as it did")
-        }
-        Ok(Ok(Applied::SteamRunning)) => {
-            i18n("Close Steam first: it would discard the launch option")
-        }
-        Ok(Ok(Applied::Heroic)) if on => i18n(
+    let said = match result {
+        Ok(Ok(Applied::SteamLaunchOptions(o))) if on => Ok(labelled(
+            &i18n("Steam's launch options for this game now read"),
+            &o,
+        )),
+        Ok(Ok(Applied::SteamLaunchOptions(_))) => Ok(i18n(
+            "The launch option was removed; the game's own FSR runs as it did",
+        )),
+        Ok(Ok(Applied::SteamRunning)) => Err(i18n(
+            "Close Steam first: it would discard the launch option",
+        )),
+        Ok(Ok(Applied::Heroic)) if on => Ok(i18n(
             "Written into Heroic's settings for this game: PROTON_FSR4_UPGRADE=1 (GE-Proton) and FSR4_UPGRADE=1 (Valve's Proton)",
-        ),
-        Ok(Ok(Applied::Heroic)) => {
-            i18n("Taken out of Heroic's settings for this game; the game's own FSR runs as it did")
-        }
+        )),
+        Ok(Ok(Applied::Heroic)) => Ok(i18n(
+            "Taken out of Heroic's settings for this game; the game's own FSR runs as it did",
+        )),
         Ok(Ok(Applied::HeroicRunning {
             game_running: true, ..
-        })) => i18n(
+        })) => Err(i18n(
             "Heroic is running a game: close the game first. Heroic keeps this game's settings in memory and would discard the change.",
-        ),
+        )),
         Ok(Ok(Applied::HeroicRunning { launcher, .. })) => {
-            let process = process.to_owned();
+            crate::app::stay_open();
+            end(page);
+            let process = page.target.process.clone();
             crate::widgets::optimization::offer_close_heroic(
-                overlay,
+                &page.toasts(),
                 launcher,
                 &i18n(
                     "Heroic is open: it keeps this game's settings in memory and would discard the change",
@@ -2431,21 +2718,358 @@ fn report_fsr4_upgrade(
                     bigame_core::optimization::set_heroic_fsr4_upgrade(&process, on).map(|_| ())
                 },
             );
+            refresh(page);
             return;
         }
-        Ok(Ok(Applied::LaunchPlan)) => {
-            i18n("Not a Steam game: the variable goes into Big Game Mode's own launch")
-        }
-        Ok(Err(e)) => labelled(&i18n("Nothing was changed"), &error_text(&e)),
-        Err(_) => i18n("Nothing was changed"),
+        Ok(Ok(Applied::LaunchPlan)) => Ok(i18n(
+            "Not a Steam game: the variable goes into Big Game Mode's own launch",
+        )),
+        Ok(Err(e)) => Err(labelled(&i18n("Nothing was changed"), &error_text(&e))),
+        Err(_) => Err(i18n("Nothing was changed")),
     };
-    overlay.add_toast(adw::Toast::new(&text));
+    finish(page, said);
+}
+
+/// Press *Apply*: write the launch option of a game that needs nothing more,
+/// or install what the plan names.
+fn apply_choice(page: &Rc<Page>) {
+    let native_only = page
+        .analysis
+        .borrow()
+        .as_ref()
+        .is_some_and(|a| a.plan.optiscaler.is_none() && a.plan.native_action.is_some());
+    let doing = if native_only {
+        i18n("Writing the launch option…")
+    } else {
+        i18n("Downloading, checking and installing…")
+    };
+    if !begin(page, &doing) {
+        return;
+    }
+    let page = page.clone();
+    glib::spawn_future_local(async move {
+        if refuse_while_running(&page).await {
+            end(&page);
+            return;
+        }
+        if native_only {
+            set_launch_option(&page, true).await;
+            return;
+        }
+        let target = page.target.clone();
+        let cfg = page.cfg.borrow().clone();
+        let choice = cfg.clone();
+        let found = gio::spawn_blocking(move || {
+            let a = graphics::analyze(&target, &choice);
+            let files = if a.pending_changes {
+                graphics::files_to_replace(&target, &a.plan)
+            } else {
+                Vec::new()
+            };
+            (a, files)
+        });
+        let Ok((a, files)) = found.await else {
+            finish(&page, Err(i18n("Could not apply")));
+            return;
+        };
+        let Some(changed) = ask_to_replace(&page.toasts(), &files, Over::Install).await else {
+            end(&page);
+            return;
+        };
+        if let Err(why) = save_choice(&page, &cfg) {
+            finish(&page, Err(why));
+            return;
+        }
+        let target = page.target.clone();
+        let result = gio::spawn_blocking(move || install(&target, &cfg, &a, changed)).await;
+        let said = match result {
+            Ok(Ok((done, lsfg_removed))) => Ok(installed_text(&done, lsfg_removed)),
+            Ok(Err(e)) => Err(labelled(&i18n("Could not apply"), &error_text(&e))),
+            Err(_) => Err(i18n("Could not apply")),
+        };
+        finish(&page, said);
+    });
+}
+
+/// Write the Native backend's one action, or take it out: a Steam launch
+/// option, written with Steam closed and read back, or the variables in a
+/// Heroic game's settings, written with Heroic closed. No game file.
+async fn set_launch_option(page: &Rc<Page>, on: bool) {
+    if page.target.app_id.is_some() && bigame_core::steam::is_running() {
+        let why = if on {
+            i18n(
+                "Close Steam first: it keeps its configuration in memory and would discard the launch option",
+            )
+        } else {
+            i18n(
+                "Close Steam first: it keeps its configuration in memory and would discard the change",
+            )
+        };
+        finish(page, Err(why));
+        return;
+    }
+    let cfg = page.cfg.borrow().clone();
+    if on && let Err(why) = save_choice(page, &cfg) {
+        finish(page, Err(why));
+        return;
+    }
+    let app = page.target.app_id.clone();
+    let process = page.target.process.clone();
+    let result =
+        gio::spawn_blocking(move || graphics::fsr4_upgrade::apply(&process, app.as_deref(), on))
+            .await;
+    finish_fsr4_upgrade(page, on, result);
+}
+
+/// Install what `a` plans for `target` with the choice `cfg`, in place of what
+/// is installed when that differs. `true` when lsfg-vk was turned off for the
+/// game with it. Blocking.
+fn install(
+    target: &Target,
+    cfg: &AiGraphicsConfig,
+    a: &Analysis,
+    changed: graphics::Changed,
+) -> anyhow::Result<(graphics::Installed, bool)> {
+    let done = if a.pending_changes {
+        graphics::reinstall(target, &a.plan, &cfg.version, changed)
+    } else {
+        graphics::install(target, &a.plan, &cfg.version)
+    }?;
+    // Two frame generators never run together, not even for a launch Big Game
+    // Mode does not make (Steam's): with OptiScaler generating frames, the
+    // game's lsfg-vk entry goes, in lsfg-vk's own file.
+    let lsfg_removed = cfg.optiscaler_frame_generation()
+        && bigame_core::fg::read_profile_any(&target.process).0 > 1
+        && bigame_core::fg::save_for_game(&target.process, 1, 100, false, false, 1, true).is_ok();
+    // And one upscaler: Wine FSR off for this Steam game in its launch
+    // options, whatever turns it on (Tuning, a Turbo preset, the options
+    // themselves). With Steam open nothing is written, and the page offers it.
+    if target.app_id.is_some()
+        && let Err(e) = bigame_core::steam_gamescope::set_wine_fsr_off(&target.process, true)
+    {
+        tracing::warn!(target: "graphics", game = %target.process,
+                error = %format!("{e:#}"), "Wine FSR could not be turned off for the game");
+    }
+    Ok((done, lsfg_removed))
+}
+
+/// What an Apply did, in one text.
+fn installed_text(done: &graphics::Installed, lsfg_removed: bool) -> String {
+    use bigame_core::graphics::ingame::Applied;
+    let mut files = format!(
+        "{} ({})",
+        i18n("Installed; every replaced file was backed up"),
+        ni18n("%n file", "%n files", done.manifest.entries.len())
+    );
+    if lsfg_removed {
+        let _ = write!(files, " · {}", i18n("lsfg-vk was turned off for this game"));
+    }
+    if done.kept_settings > 0 {
+        let _ = write!(
+            files,
+            " · {}",
+            ni18n(
+                "%n setting you changed in OptiScaler's overlay was kept",
+                "%n settings you changed in OptiScaler's overlay were kept",
+                done.kept_settings
+            )
+        );
+    }
+    files.push_str(&left_by_others(done));
+    match &done.game_setting {
+        Some(Applied::TurnedOn(input)) => format!(
+            "{files} · {}",
+            i18n("%s switched on in the game's settings").replace("%s", input.label())
+        ),
+        Some(Applied::NotWritten(input, _)) => format!(
+            "{files} · {}",
+            i18n("choose %s in the game's graphics menu").replace("%s", input.label())
+        ),
+        Some(Applied::AlreadyOn(_)) | None => files,
+    }
+}
+
+/// Press *Repair*: put back what is missing, and what another program changed
+/// once the user agrees.
+fn repair_files(page: &Rc<Page>) {
+    if !begin(page, &i18n("Checking files…")) {
+        return;
+    }
+    let page = page.clone();
+    glib::spawn_future_local(async move {
+        if refuse_while_running(&page).await {
+            end(&page);
+            return;
+        }
+        let Some(changed) = ask_about_changed(&page.toasts(), &page.target, Over::Repair).await
+        else {
+            end(&page);
+            return;
+        };
+        let target = page.target.clone();
+        let result = gio::spawn_blocking(move || graphics::repair(&target, changed)).await;
+        let said = match result {
+            Ok(Ok(done)) if done.failed.is_empty() => Ok(repaired_text(&done)),
+            Ok(Ok(done)) => Err(repaired_text(&done)),
+            Ok(Err(e)) => Err(labelled(&i18n("Could not repair"), &error_text(&e))),
+            Err(_) => Err(i18n("Could not repair")),
+        };
+        finish(&page, said);
+    });
+}
+
+/// What a Repair did, in one text.
+fn repaired_text(done: &graphics::Repaired) -> String {
+    let mut parts = Vec::new();
+    if !done.failed.is_empty() {
+        let why =
+            |(path, why): &(std::path::PathBuf, _)| format!("{} ({})", path.display(), tr(why));
+        let failed: Vec<_> = done.failed.iter().map(why).collect();
+        parts.push(labelled(&i18n("Could not repair"), &failed.join(", ")));
+    }
+    if !done.placed.is_empty() {
+        parts.push(labelled(&i18n("Files put back"), &names(&done.placed)));
+    }
+    if !done.changed.is_empty() {
+        parts.push(labelled(
+            &i18n("Left as another program made them"),
+            &names(&done.changed),
+        ));
+    }
+    if !done.originals.is_empty() {
+        parts.push(labelled(
+            &i18n("The game's earlier files were kept"),
+            &names(&done.originals),
+        ));
+    }
+    if parts.is_empty() {
+        i18n("Every file is as it was installed")
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// `files` as a list to read.
+fn names(files: &[std::path::PathBuf]) -> String {
+    let names: Vec<_> = files.iter().map(|f| f.display().to_string()).collect();
+    names.join(", ")
+}
+
+/// Press *Restore Game Graphics*, or *Remove the launch option* where that
+/// is all there is.
+fn take_out(page: &Rc<Page>) {
+    let installed = page
+        .analysis
+        .borrow()
+        .as_ref()
+        .is_some_and(|a| a.report.installed.is_some());
+    let doing = if installed {
+        i18n("Restoring the game's own files…")
+    } else {
+        i18n("Removing the launch option…")
+    };
+    if !begin(page, &doing) {
+        return;
+    }
+    let page = page.clone();
+    glib::spawn_future_local(async move {
+        if refuse_while_running(&page).await {
+            end(&page);
+            return;
+        }
+        if !installed {
+            set_launch_option(&page, false).await;
+            return;
+        }
+        let Some(changed) = ask_about_changed(&page.toasts(), &page.target, Over::Restore).await
+        else {
+            end(&page);
+            return;
+        };
+        let target = page.target.clone();
+        let result = gio::spawn_blocking(move || graphics::restore(&target, changed)).await;
+        let is_done = matches!(&result, Ok(Ok(done)) if done.is_complete());
+        let text = restoration_text(result);
+        finish(&page, if is_done { Ok(text) } else { Err(text) });
+    });
+}
+
+/// What is about to run over the files another program changed.
+#[derive(Clone, Copy)]
+pub(crate) enum Over {
+    Repair,
+    Restore,
+    /// Another version or choice in place of what is installed.
+    Install,
+}
+
+/// What to do with the files in `target` that are not the ones installed any
+/// more, asked when there are some. `None` when the user calls it off.
+pub(crate) async fn ask_about_changed(
+    parent: &impl IsA<gtk4::Widget>,
+    target: &Target,
+    over: Over,
+) -> Option<graphics::Changed> {
+    let of = target.clone();
+    // A reading that fails finds none: they are then left and named.
+    let files = gio::spawn_blocking(move || graphics::changed_files(&of))
+        .await
+        .unwrap_or_default();
+    ask_to_replace(parent, &files, over).await
+}
+
+/// [`ask_about_changed`], for the `files` found changed.
+async fn ask_to_replace(
+    parent: &impl IsA<gtk4::Widget>,
+    files: &[std::path::PathBuf],
+    over: Over,
+) -> Option<graphics::Changed> {
+    if files.is_empty() {
+        return Some(graphics::Changed::Leave);
+    }
+    let (body, replace) = match over {
+        Over::Repair => (
+            i18n(
+                "A game update or another program changed these files since they were installed: %s. Big Game Mode's can go back in their place: Restore Game Graphics then returns these, not the game's earlier ones, which are kept as copies.",
+            ),
+            i18n("Put Back"),
+        ),
+        Over::Restore => (
+            i18n(
+                "A game update or another program changed these files since they were installed: %s. Left in the game, they are still loaded. Taken out, a copy of each is kept and the files Big Game Mode replaced go back, which can be too old after a game update.",
+            ),
+            i18n("Take Out"),
+        ),
+        Over::Install => (
+            i18n(
+                "A game update or another program changed these files since they were installed: %s. Going on puts OptiScaler's in their place: Restore Game Graphics then returns these, not the game's earlier ones, which are kept as copies.",
+            ),
+            i18n("Replace"),
+        ),
+    };
+    let ask = adw::AlertDialog::new(
+        Some(&i18n("Replace the changed files?")),
+        Some(&body.replace("%s", &names(files))),
+    );
+    ask.add_response("cancel", &i18n("Cancel"));
+    // An install needs their place.
+    if !matches!(over, Over::Install) {
+        ask.add_response("leave", &i18n("Leave As They Are"));
+    }
+    ask.add_response("replace", &replace);
+    ask.set_response_appearance("replace", adw::ResponseAppearance::Suggested);
+    ask.set_close_response("cancel");
+    match ask.choose_future(parent).await.as_str() {
+        "leave" => Some(graphics::Changed::Leave),
+        "replace" => Some(graphics::Changed::Replace),
+        _ => None,
+    }
 }
 
 /// Files cannot change while the game runs (its DLLs are loaded, and a
 /// change takes effect only at the next start). Checked here, in the UI's
 /// language, before core's own check would refuse in English.
-async fn refuse_while_running(page: &Page, overlay: &adw::ToastOverlay) -> bool {
+async fn refuse_while_running(page: &Page) -> bool {
     // A /proc walk, and the first time the game's executable is read: off the
     // main thread. A check that could not run refuses, as a running game does.
     let target = page.target.clone();
@@ -2453,17 +3077,15 @@ async fn refuse_while_running(page: &Page, overlay: &adw::ToastOverlay) -> bool 
         .await
         .unwrap_or(true);
     if running {
-        overlay.add_toast(adw::Toast::new(&i18n(
+        crate::app::stay_open();
+        page.say(&i18n(
             "Close the game first: its files are in use, and a change takes effect at the next start",
-        )));
+        ));
         return true;
     }
     false
 }
 
-/// Save the choice for the game — a file in the user's own configuration,
-/// no game file and no privilege — and remember it as saved. Says so when
-/// it cannot be written.
 /// Save one version decision (Skip, Keep this version) on top of what is
 /// saved, and make it in the pending choice too. The rest of a choice not
 /// saved yet stays pending, as the hint beside the buttons says: these
@@ -2472,9 +3094,8 @@ fn save_version_choice(page: &Page, change: impl Fn(&mut AiGraphicsConfig)) -> b
     change(&mut page.cfg.borrow_mut());
     let mut saved = page.saved.borrow().clone();
     change(&mut saved);
-    let result = bigame_core::game_settings::load(&page.target.process).and_then(|mut s| {
+    let result = bigame_core::game_settings::change(&page.target.process, |s| {
         s.ai_graphics = saved.clone();
-        bigame_core::game_settings::save(&page.target.process, &s)
     });
     match result {
         Ok(()) => {
@@ -2484,46 +3105,48 @@ fn save_version_choice(page: &Page, change: impl Fn(&mut AiGraphicsConfig)) -> b
         }
         Err(e) => {
             tracing::warn!(error = %e, "could not save the AI Graphics version choice");
-            page.overlay.add_toast(adw::Toast::new(&labelled(
+            page.say(&labelled(
                 &i18n("The choice was not saved"),
                 &error_text(&e),
-            )));
+            ));
             false
         }
     }
 }
 
+/// Save the choice for the game, a file in the user's own configuration, and
+/// remember it as saved. Says so when it cannot be written.
 fn save_settings(page: &Page) -> bool {
     let cfg = page.cfg.borrow().clone();
-    let result = bigame_core::game_settings::load(&page.target.process).and_then(|mut s| {
-        s.ai_graphics = cfg.clone();
-        bigame_core::game_settings::save(&page.target.process, &s)
-    });
-    match result {
-        Ok(()) => {
-            *page.saved.borrow_mut() = cfg;
-            render_saved(page);
-            true
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, "could not save AI Graphics settings");
-            page.overlay.add_toast(adw::Toast::new(&labelled(
-                &i18n("The choice was not saved"),
-                &error_text(&e),
-            )));
-            false
-        }
+    let saved = save_choice(page, &cfg);
+    if let Err(why) = &saved {
+        page.say(why);
     }
+    saved.is_ok()
+}
+
+/// [`save_settings`] for the choice `cfg`; the error is what to say.
+fn save_choice(page: &Page, cfg: &AiGraphicsConfig) -> Result<(), String> {
+    bigame_core::game_settings::change(&page.target.process, |s| {
+        s.ai_graphics = cfg.clone();
+    })
+    .map_err(|e| {
+        tracing::warn!(error = %e, "could not save AI Graphics settings");
+        labelled(&i18n("The choice was not saved"), &error_text(&e))
+    })?;
+    page.saved.replace(cfg.clone());
+    render_saved(page);
+    Ok(())
 }
 
 /// Open AI Graphics for `target`. `mode` is the starting choice (from the
 /// profile wizard, or the game's saved settings).
-pub fn open(parent: &impl IsA<gtk4::Widget>, target: Target, mode: Option<Mode>) {
+pub fn open(parent: &impl IsA<gtk4::Widget>, target: Target, mode: Option<Mode>) -> adw::Dialog {
     open_with(parent, target, move |cfg| {
         if let Some(m) = mode {
             cfg.mode = m;
         }
-    });
+    })
 }
 
 /// Open AI Graphics for `target` with `change` made to its saved choice —
@@ -2532,8 +3155,8 @@ pub fn open_to_change(
     parent: &impl IsA<gtk4::Widget>,
     target: Target,
     change: impl FnOnce(&mut AiGraphicsConfig),
-) {
-    open_with(parent, target, change);
+) -> adw::Dialog {
+    open_with(parent, target, change)
 }
 
 #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
@@ -2541,7 +3164,7 @@ fn open_with(
     parent: &impl IsA<gtk4::Widget>,
     target: Target,
     change: impl FnOnce(&mut AiGraphicsConfig),
-) {
+) -> adw::Dialog {
     tracing::info!(target: "graphics", game = %target.process, "AI Graphics page opened");
     let mut cfg = match bigame_core::game_settings::load(&target.process) {
         Ok(s) => s.ai_graphics,
@@ -2637,7 +3260,7 @@ fn open_with(
     let remove = gtk4::Button::with_label(&i18n("Restore Game Graphics"));
     remove.add_css_class("destructive-action");
     remove.add_css_class("pill");
-    let spinner = gtk4::Spinner::new();
+    let spinner = gtk4::Spinner::builder().focusable(true).build();
     let busy_label = gtk4::Label::new(None);
     busy_label.add_css_class("dim-label");
     busy_label.add_css_class("caption");
@@ -2649,8 +3272,8 @@ fn open_with(
         .build();
     let status = Chip::new(State::Off);
     status.widget().set_visible(false);
-    // The status and the save state on one side, the buttons on the other;
-    // the buttons wrap under it when a translation is long.
+    // The status and the save state in a line of their own, over the buttons,
+    // which wrap when a translation is long.
     let left = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     left.set_valign(gtk4::Align::Center);
     left.set_hexpand(true);
@@ -2669,7 +3292,7 @@ fn open_with(
     for b in [&remove, &repair, &save, &apply] {
         buttons.append(b);
     }
-    let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    let actions = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     actions.add_css_class("editor-save-bar");
     actions.set_margin_top(8);
     actions.set_margin_bottom(8);
@@ -2704,7 +3327,7 @@ fn open_with(
         extras,
         versions: RefCell::new(None),
         diagnose: RefCell::new(None),
-        overlay: overlay.clone(),
+        overlay,
         apply: apply.clone(),
         repair: repair.clone(),
         remove: remove.clone(),
@@ -2713,8 +3336,12 @@ fn open_with(
         busy_label,
         hint,
         status,
+        held: RefCell::new(None),
+        last_said: RefCell::new(None),
         quiet: Cell::new(false),
-        working: Cell::new(false),
+        working: RefCell::new(None),
+        going_on: RefCell::new(None),
+        is_closed: Cell::new(false),
         generation: Cell::new(0),
         upscaler_touched: Cell::new(false),
     });
@@ -2724,229 +3351,44 @@ fn open_with(
         b.set_visible(false);
     }
     {
-        let page = page.clone();
-        detect_button.connect_clicked(move |_| check_again(&page));
+        detect_button.connect_clicked(glib::clone!(
+            #[weak]
+            page,
+            move |_| check_again(&page)
+        ));
     }
-    {
-        let page = page.clone();
-        save.connect_clicked(move |_| {
+    save.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| {
             if save_settings(&page) {
-                page.overlay.add_toast(adw::Toast::new(&if page.apply.is_visible() {
+                page.say(&if page.apply.is_visible() {
                     i18n("Choice saved for this game. Nothing is installed until you press Apply.")
                 } else {
                     i18n("Choice saved for this game")
-                }));
+                });
             }
-        });
-    }
-
-    {
-        let page = page.clone();
-        let overlay = overlay.clone();
-        apply.connect_clicked(move |_| {
-            let native_only = page
-                .analysis
-                .borrow()
-                .as_ref()
-                .is_some_and(|a| a.plan.optiscaler.is_none() && a.plan.native_action.is_some());
-            let doing = if native_only {
-                i18n("Writing the launch option…")
-            } else {
-                i18n("Downloading, checking and installing…")
-            };
-            if !begin(&page, &doing) {
-                return;
-            }
-            let page = page.clone();
-            let overlay = overlay.clone();
-            glib::spawn_future_local(async move {
-                if refuse_while_running(&page, &overlay).await {
-                    end(&page);
-                    return;
-                }
-                if native_only {
-                    // The Native backend's one action: a Steam launch option,
-                    // written with Steam closed and read back, or the
-                    // variables in a Heroic game's settings, written with
-                    // Heroic closed. No game file.
-                    if page.target.app_id.is_some() && bigame_core::steam::is_running() {
-                        end(&page);
-                        overlay.add_toast(adw::Toast::new(&i18n(
-                            "Close Steam first: it keeps its configuration in memory and would discard the launch option",
-                        )));
-                        return;
-                    }
-                    save_settings(&page);
-                    let app = page.target.app_id.clone();
-                    let process = page.target.process.clone();
-                    let result = gio::spawn_blocking(move || {
-                        bigame_core::graphics::fsr4_upgrade::apply(&process, app.as_deref(), true)
-                    })
-                    .await;
-                    end(&page);
-                    report_fsr4_upgrade(&overlay, &page.target.process, true, result);
-                    refresh(&page);
-                    return;
-                }
-                save_settings(&page);
-                let target = page.target.clone();
-                let cfg = page.cfg.borrow().clone();
-                let result = gio::spawn_blocking(move || {
-                    let a = graphics::analyze(&target, &cfg);
-                    let done = if a.pending_changes {
-                        graphics::reinstall(&target, &a.plan, &cfg.version)
-                    } else {
-                        graphics::install(&target, &a.plan, &cfg.version)
-                    }?;
-                    // Two frame generators never run together — not even
-                    // for a launch Big Game Mode does not make (Steam's): with
-                    // OptiScaler generating frames, the game's lsfg-vk entry
-                    // goes, in lsfg-vk's own file.
-                    let lsfg_removed = cfg.optiscaler_frame_generation()
-                        && bigame_core::fg::read_profile_any(&target.process).0 > 1
-                        && bigame_core::fg::save_for_game(&target.process, 1, 100, false, false, 1, true)
-                            .is_ok();
-                    // And one upscaler: Wine FSR off for this Steam game in
-                    // its launch options, whatever turns it on (Tuning, a
-                    // Turbo preset, the options themselves). One owner
-                    // writes it, and writing it again changes nothing; with
-                    // Steam open nothing is written, and the page offers it.
-                    if target.app_id.is_some()
-                        && let Err(e) =
-                            bigame_core::steam_gamescope::set_wine_fsr_off(&target.process, true)
-                        {
-                            tracing::warn!(target: "graphics", game = %target.process,
-                                error = %format!("{e:#}"), "Wine FSR could not be turned off for the game");
-                        }
-                    anyhow::Ok((done, lsfg_removed))
-                })
-                .await;
-                end(&page);
-                let text = match result {
-                    Ok(Ok((done, lsfg_removed))) => {
-                        use bigame_core::graphics::ingame::Applied;
-                        let mut files = format!(
-                            "{} ({})",
-                            i18n("Installed; every replaced file was backed up"),
-                            ni18n("%n file", "%n files", done.manifest.entries.len())
-                        );
-                        if lsfg_removed {
-                            let _ = write!(files, " · {}", i18n("lsfg-vk was turned off for this game"));
-                        }
-                        if done.kept_settings > 0 {
-                            let _ = write!(
-                                files,
-                                " · {}",
-                                ni18n(
-                                    "%n setting you changed in OptiScaler's overlay was kept",
-                                    "%n settings you changed in OptiScaler's overlay were kept",
-                                    done.kept_settings
-                                )
-                            );
-                        }
-                        match done.game_setting {
-                            Some(Applied::TurnedOn(input)) => format!(
-                                "{files} · {}",
-                                i18n("%s switched on in the game's settings")
-                                    .replace("%s", input.label())
-                            ),
-                            Some(Applied::NotWritten(input, _)) => format!(
-                                "{files} · {}",
-                                i18n("choose %s in the game's graphics menu")
-                                    .replace("%s", input.label())
-                            ),
-                            Some(Applied::AlreadyOn(_)) | None => files,
-                        }
-                    }
-                    Ok(Err(e)) => labelled(&i18n("Could not apply"), &error_text(&e)),
-                    Err(_) => i18n("Could not apply"),
-                };
-                overlay.add_toast(adw::Toast::new(&text));
-                refresh(&page);
-            });
-        });
-    }
-    {
-        let page = page.clone();
-        let overlay = overlay.clone();
-        repair.connect_clicked(move |_| {
-            if !begin(&page, &i18n("Checking files…")) {
-                return;
-            }
-            let page = page.clone();
-            let overlay = overlay.clone();
-            glib::spawn_future_local(async move {
-                if refuse_while_running(&page, &overlay).await {
-                    end(&page);
-                    return;
-                }
-                let target = page.target.clone();
-                let result = gio::spawn_blocking(move || graphics::repair(&target)).await;
-                end(&page);
-                let text = match result {
-                    Ok(Ok(v)) if v.is_empty() => i18n("Every file is as it was installed"),
-                    Ok(Ok(v)) => format!("{} ({})", i18n("Missing files put back"), v.len()),
-                    Ok(Err(e)) => labelled(&i18n("Could not repair"), &error_text(&e)),
-                    Err(_) => i18n("Could not repair"),
-                };
-                overlay.add_toast(adw::Toast::new(&text));
-                refresh(&page);
-            });
-        });
-    }
-    {
-        let page = page.clone();
-        remove.connect_clicked(move |_| {
-            let installed = page
-                .analysis
-                .borrow()
-                .as_ref()
-                .is_some_and(|a| a.report.installed.is_some());
-            let doing = if installed {
-                i18n("Restoring the game's own files…")
-            } else {
-                i18n("Removing the launch option…")
-            };
-            if !begin(&page, &doing) {
-                return;
-            }
-            let page = page.clone();
-            let overlay = overlay.clone();
-            glib::spawn_future_local(async move {
-                if refuse_while_running(&page, &overlay).await {
-                    end(&page);
-                    return;
-                }
-                if !installed {
-                    if page.target.app_id.is_some() && bigame_core::steam::is_running() {
-                        end(&page);
-                        overlay.add_toast(adw::Toast::new(&i18n(
-                            "Close Steam first: it keeps its configuration in memory and would discard the change",
-                        )));
-                        return;
-                    }
-                    let app = page.target.app_id.clone();
-                    let process = page.target.process.clone();
-                    let result = gio::spawn_blocking(move || {
-                        bigame_core::graphics::fsr4_upgrade::apply(&process, app.as_deref(), false)
-                    })
-                    .await;
-                    end(&page);
-                    report_fsr4_upgrade(&overlay, &page.target.process, false, result);
-                    refresh(&page);
-                    return;
-                }
-                let target = page.target.clone();
-                let result = gio::spawn_blocking(move || graphics::restore(&target)).await;
-                end(&page);
-                overlay.add_toast(adw::Toast::new(&restoration_text(result)));
-                refresh(&page);
-            });
-        });
-    }
+        }
+    ));
+    apply.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| apply_choice(&page)
+    ));
+    repair.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| repair_files(&page)
+    ));
+    remove.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| take_out(&page)
+    ));
 
     // Closing with a choice that is not saved asks first, as a document
-    // does: the choice is kept, dropped, or the page stays open.
+    // does: the choice is kept, dropped, or the page stays open. This handler
+    // is the one owner of the page: its widgets refer to it weakly.
     {
         let page = page.clone();
         dialog.connect_close_attempt(move |d| {
@@ -2990,19 +3432,29 @@ fn open_with(
     refresh(&page);
     // The game starting or closing changes what the page says (Current,
     // the status, Diagnose): read it again while the page is open. The
-    // listener goes when the dialog closes (the page's own widgets hold it,
-    // so a weak reference alone would never let go), and it skips the call
-    // subscribe makes at once (refreshed just above).
+    // listener goes with the page, and it skips the call subscribe makes at
+    // once (refreshed just above).
     {
-        let closed = Rc::new(std::cell::Cell::new(false));
-        dialog.connect_closed({
-            let closed = Rc::clone(&closed);
-            move |_| closed.set(true)
-        });
+        dialog.connect_closed(glib::clone!(
+            #[weak]
+            page,
+            move |_| {
+                page.is_closed.set(true);
+                // Until this returns the window still counts the dialog as
+                // the one it shows.
+                glib::idle_add_local_once(move || {
+                    if page.working.borrow().is_some() {
+                        let text = i18n("Still changing the game's files…");
+                        let text = labelled(&page.target.name, &text);
+                        *page.going_on.borrow_mut() = Some(toast::working(&page.toasts(), &text));
+                    }
+                });
+            }
+        ));
         let weak = Rc::downgrade(&page);
         let first = std::cell::Cell::new(true);
         crate::game_watch::subscribe(move |_| {
-            let Some(page) = weak.upgrade().filter(|_| !closed.get()) else {
+            let Some(page) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };
             if !first.replace(false) && page.verdict.is_mapped() {
@@ -3012,6 +3464,7 @@ fn open_with(
         });
     }
     dialog.present(Some(parent));
+    dialog
 }
 
 #[cfg(test)]

@@ -42,8 +42,13 @@ pub enum Event<'a> {
     Crashed(&'a Crash, usize),
     /// The extras are being left out.
     Busy,
-    /// Leaving them out is done (`ok`), or failed, as `text` says.
-    LeftOut { ok: bool, text: &'a str },
+    /// Leaving the extras of `crash` out is done (`ok`), or failed.
+    LeftOut {
+        crash: &'a Crash,
+        ok: bool,
+        title: &'a str,
+        text: &'a str,
+    },
 }
 
 type Listener = Box<dyn Fn(&Event) -> glib::ControlFlow>;
@@ -295,9 +300,24 @@ pub fn body(crash: &Crash, week: usize) -> String {
             lines.push(i18n(
                 "They may have nothing to do with it. Leaving them out of this game for a while tells whether they do.",
             ));
+            lines.extend(staying(crash));
         }
     }
     lines.join("\n")
+}
+
+/// Which extras [`leave_out`] does not take out, when there are any.
+fn staying(crash: &Crash) -> Option<String> {
+    let names: Vec<String> = crash
+        .extras
+        .iter()
+        .filter(|e| !e.can_leave_out())
+        .map(|e| i18n(e.label()))
+        .collect();
+    (!names.is_empty()).then(|| {
+        i18n("Not left out here, but changed in Games or AI Graphics: %s.")
+            .replace("%s", &names.join(", "))
+    })
 }
 
 /// Leave the extras of the last crash out of the game `process`, off the
@@ -317,26 +337,45 @@ pub fn leave_out(process: &str) {
         let (process, extras) = (crash.process.clone(), crash.removable());
         let done = gio::spawn_blocking(move || game_crash::leave_out(&process, &extras)).await;
         BUSY.with(|b| b.set(false));
-        let (ok, text) = match done {
-            Ok(Ok(left)) => outcome(&crash, &left),
+        let (ok, title, text) = match done {
+            Ok(Ok(left)) => {
+                let (ok, text) = outcome(&crash, &left);
+                let title = if ok {
+                    i18n("Left out of %s")
+                } else {
+                    i18n("Not everything was left out of %s")
+                };
+                (ok, title, text)
+            }
             Ok(Err(e)) => {
                 tracing::warn!(game = %crash.process, error = %format!("{e:#}"), "the extras could not be left out");
-                (false, error_text(&e))
+                (
+                    false,
+                    i18n("Could not leave them out of %s"),
+                    error_text(&e),
+                )
             }
-            Err(_) => (false, i18n("the worker thread stopped")),
+            Err(_) => (
+                false,
+                i18n("Could not leave them out of %s"),
+                i18n("the worker thread stopped"),
+            ),
         };
+        let title = title.replace("%s", &crash.game);
         if ok {
-            LAST.with(|l| l.borrow_mut().take());
+            // Another game may have crashed meanwhile.
+            LAST.with(|l| l.borrow_mut().take_if(|(last, _)| *last == crash));
         }
-        emit(&Event::LeftOut { ok, text: &text });
+        emit(&Event::LeftOut {
+            crash: &crash,
+            ok,
+            title: &title,
+            text: &text,
+        });
         if !window_shown()
             && let Some(app) = gio::Application::default()
         {
-            let n = gio::Notification::new(&if ok {
-                i18n("Left out of %s").replace("%s", &crash.game)
-            } else {
-                i18n("Not everything was left out of %s").replace("%s", &crash.game)
-            });
+            let n = gio::Notification::new(&title);
             n.set_body(Some(&text));
             app.send_notification(Some(NOTIFICATION_ID), &n);
         }
@@ -349,10 +388,23 @@ fn outcome(crash: &Crash, left: &game_crash::LeftOut) -> (bool, String) {
     use bigame_core::heroic_launch::Applied as Heroic;
     use bigame_core::steam_gamescope::Applied as Steam;
     let names: Vec<String> = left.off.iter().map(|e| i18n(e.label())).collect();
-    let mut lines = vec![Text::fill(
-        &i18n("From its next start, %s runs without: %s."),
-        &[crash.game.clone(), names.join(", ")],
-    )];
+    // Neither Steam nor Heroic starts it: nothing but Big Game Mode reads
+    // what was saved.
+    let only_ours = left.steam.is_none() && left.heroic.is_none();
+    let mut lines = vec![if only_ours {
+        Text::fill(
+            &i18n(
+                "Started from Big Game Mode, %s runs without: %s. Started any other way it still has them: switch them off where it is started.",
+            ),
+            &[crash.game.clone(), names.join(", ")],
+        )
+    } else {
+        Text::fill(
+            &i18n("From its next start, %s runs without: %s."),
+            &[crash.game.clone(), names.join(", ")],
+        )
+    }];
+    lines.extend(staying(crash));
     let mut ok = true;
     match &left.steam {
         Some(Ok(Steam::Written(options) | Steam::TheirGamescope(options))) => {
@@ -371,11 +423,17 @@ fn outcome(crash: &Crash, left: &game_crash::LeftOut) -> (bool, String) {
         _ => {}
     }
     match &left.heroic {
-        Some(Ok(Heroic::HeroicRunning { .. })) => {
+        Some(Ok(Heroic::HeroicRunning { game_running, .. })) => {
             ok = false;
-            lines.push(i18n(
-                "Heroic is running a game: close the game first. Heroic keeps this game's settings in memory and would discard the change.",
-            ));
+            lines.push(if *game_running {
+                i18n(
+                    "Heroic is running a game: close the game first. Heroic keeps this game's settings in memory and would discard the change.",
+                )
+            } else {
+                i18n(
+                    "Heroic is open: it keeps this game's settings in memory and would discard the change",
+                )
+            });
         }
         Some(Err(e)) => {
             ok = false;
@@ -388,6 +446,11 @@ fn outcome(crash: &Crash, left: &game_crash::LeftOut) -> (bool, String) {
             "It is kept in the game's settings and written once that is possible.",
         ));
     }
+    lines.extend(
+        left.left_closed
+            .iter()
+            .map(|launcher| i18n("%s could not be opened again").replace("%s", launcher.name())),
+    );
     lines.push(i18n(
         "To put them back: Games → the game → its launch settings.",
     ));
@@ -403,5 +466,48 @@ mod tests {
         assert_eq!(played(42), "42 seconds");
         assert_eq!(played(1524), "25 minutes");
         assert_eq!(played(3600 + 5 * 60 + 7), "1 h 5 min");
+    }
+
+    #[test]
+    fn an_open_launcher_is_no_success() {
+        use bigame_core::game_crash::{Extra, LeftOut};
+        use bigame_core::heroic_launch::Applied as Heroic;
+        use bigame_core::launchers::Launcher;
+        use bigame_core::steam_gamescope::Applied as Steam;
+        let crash = Crash {
+            game: "Portal".into(),
+            process: "hl2.exe".into(),
+            at: 0,
+            played_secs: 60,
+            evidence: Text::plain("ended by a signal"),
+            reason: None,
+            report: None,
+            extras: vec![Extra::VkBasalt, Extra::Gamescope],
+        };
+        let left = |steam, heroic| LeftOut {
+            off: vec![Extra::VkBasalt],
+            steam,
+            heroic,
+            left_closed: Vec::new(),
+        };
+        let heroic = |game_running| {
+            Some(Ok(Heroic::HeroicRunning {
+                launcher: Launcher::Heroic { flatpak: false },
+                game_running,
+            }))
+        };
+        let written = Some(Ok(Steam::Written("%command%".into())));
+        assert!(outcome(&crash, &left(written, None)).0);
+        assert!(outcome(&crash, &left(None, Some(Ok(Heroic::Written)))).0);
+        for waiting in [
+            left(Some(Ok(Steam::SteamRunning)), None),
+            left(None, heroic(true)),
+            left(None, heroic(false)),
+        ] {
+            let (ok, text) = outcome(&crash, &waiting);
+            assert!(!ok, "{waiting:?}");
+            // Nothing of what stays in the game is passed over.
+            assert!(text.contains("Gamescope"), "{text}");
+        }
     }
 }

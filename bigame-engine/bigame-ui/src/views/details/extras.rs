@@ -120,7 +120,7 @@ pub fn background_group() -> adw::PreferencesGroup {
                     )
                 })
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|_| (Vec::new(), Ok(Vec::new())));
 
                 for row in rows.borrow_mut().drain(..) {
                     group.remove(&row);
@@ -135,12 +135,9 @@ pub fn background_group() -> adw::PreferencesGroup {
                     }
                 };
                 let after: Rc<dyn Fn()> = Rc::new(after);
-                let mut new_rows = Vec::new();
                 // Paused programs use no CPU, so they are never "busy": listed
                 // on their own, first, so the way back is never out of sight.
-                for target in paused {
-                    new_rows.push(paused_row(target, &anchor, &after));
-                }
+                let mut new_rows = paused_rows(paused, &anchor, &after);
                 for process in busy {
                     new_rows.push(busy_row(&process, &anchor, &after));
                 }
@@ -182,6 +179,7 @@ fn busy_row(
     after: &Rc<dyn Fn()>,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(&process.name)
         .subtitle(format!(
             "{} · {} MiB · {}",
@@ -280,6 +278,33 @@ fn busy_row(
     row
 }
 
+/// The paused programs, or why they are not known.
+fn paused_rows(
+    paused: anyhow::Result<Vec<processes::Target>>,
+    anchor: &gtk4::Widget,
+    after: &Rc<dyn Fn()>,
+) -> Vec<adw::ActionRow> {
+    let error = match paused {
+        Ok(paused) => {
+            return paused
+                .into_iter()
+                .map(|target| paused_row(target, anchor, after))
+                .collect();
+        }
+        Err(e) => e,
+    };
+    let row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title(i18n("Paused programs are not known"))
+        .subtitle(error_text(&error))
+        .subtitle_selectable(true)
+        .build();
+    let icon = gtk4::Image::from_icon_name("dialog-warning-symbolic");
+    icon.add_css_class("warning");
+    row.add_prefix(&icon);
+    vec![row]
+}
+
 /// A program Big Game Mode paused, with the way back.
 fn paused_row(
     target: processes::Target,
@@ -287,6 +312,7 @@ fn paused_row(
     after: &Rc<dyn Fn()>,
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(&target.name)
         .subtitle(i18n(
             "Paused by Big Game Mode — frozen, using no CPU, until you resume it.",
@@ -479,7 +505,7 @@ fn scan_broken_launch_options() -> Vec<BrokenOption> {
     let home = std::path::PathBuf::from(home);
     let mut out = Vec::new();
     for user in bigame_core::steam::users(&home) {
-        for broken in bigame_core::steam::broken_launch_options(&user.config) {
+        for broken in bigame_core::steam::broken_launch_options(&user) {
             out.push(BrokenOption {
                 title: steam_app_name(&home, &broken.app_id),
                 config: user.config.clone(),
@@ -517,6 +543,7 @@ fn build_broken_row(entry: &BrokenOption) -> adw::ActionRow {
         ),
     };
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(&entry.title)
         .subtitle(
             what.replace("%p", &entry.program)
@@ -537,13 +564,15 @@ fn build_broken_row(entry: &BrokenOption) -> adw::ActionRow {
             .build();
         let (config, app_id, fixed) = (entry.config.clone(), entry.app_id.clone(), fixed.clone());
         fix.connect_clicked(move |button| {
-            write_launch_options(
-                button,
-                &config,
-                &app_id,
-                &fixed,
-                i18n("Launch options fixed"),
-            );
+            let (config, app_id, fixed) = (config.clone(), app_id.clone(), fixed.clone());
+            let button = button.clone();
+            glib::spawn_future_local(async move {
+                button.set_sensitive(false);
+                if write_launch_options(&button, config, app_id, fixed).await {
+                    toast::show(&button, &i18n("Launch options fixed"));
+                }
+                button.set_sensitive(true);
+            });
         });
         row.add_suffix(&fix);
     }
@@ -551,68 +580,109 @@ fn build_broken_row(entry: &BrokenOption) -> adw::ActionRow {
         .label(i18n("Clear launch options"))
         .valign(gtk4::Align::Center)
         .build();
-    let (config, app_id) = (entry.config.clone(), entry.app_id.clone());
+    let (config, app_id, options) = (
+        entry.config.clone(),
+        entry.app_id.clone(),
+        entry.options.clone(),
+    );
     clear.connect_clicked(move |button| {
-        write_launch_options(button, &config, &app_id, "", i18n("Launch options cleared"));
+        let (config, app_id, options) = (config.clone(), app_id.clone(), options.clone());
+        let button = button.clone();
+        glib::spawn_future_local(async move {
+            button.set_sensitive(false);
+            if write_launch_options(&button, config.clone(), app_id.clone(), String::new()).await {
+                offer_undo(&button, config, app_id, options);
+            }
+            button.set_sensitive(true);
+        });
     });
     row.add_suffix(&clear);
     row
 }
 
-/// Write `options` as the launch options of Steam app `app_id` in `config`,
-/// from `button`, and say how it went (`done` when it worked).
-fn write_launch_options(
-    button: &gtk4::Button,
-    config: &std::path::Path,
-    app_id: &str,
-    options: &str,
-    done: String,
+/// Say near `anchor` that the launch options were cleared, with *Undo* to
+/// write back what they were.
+fn offer_undo(
+    anchor: &impl IsA<gtk4::Widget>,
+    config: std::path::PathBuf,
+    app_id: String,
+    options: String,
 ) {
-    let (config, app_id, options, button) = (
-        config.to_path_buf(),
-        app_id.to_owned(),
-        options.to_owned(),
-        button.clone(),
-    );
-    button.set_sensitive(false);
-    // Steam's file is parsed and rewritten off the main thread.
-    glib::spawn_future_local(async move {
-        let written = gio::spawn_blocking(move || {
-            // Steam holds this file in memory and rewrites it on exit, so
-            // an edit made underneath a running client is silently
-            // discarded. Say so rather than appearing to work.
-            if bigame_core::steam::is_running() {
-                return None;
+    let message = i18n("Launch options cleared");
+    let Some(overlay) = toast::overlay_for(anchor, &message) else {
+        return;
+    };
+    let place = overlay.downgrade();
+    toast::with_action(&overlay, &message, &i18n("Undo"), move || {
+        let Some(overlay) = place.upgrade() else {
+            return;
+        };
+        let (config, app_id, options) = (config.clone(), app_id.clone(), options.clone());
+        glib::spawn_future_local(async move {
+            let (file, app) = (config.clone(), app_id.clone());
+            let current =
+                gio::spawn_blocking(move || bigame_core::steam::launch_options(&file, &app)).await;
+            if matches!(current, Ok(Some(now)) if !now.is_empty()) {
+                toast::show(
+                    &overlay,
+                    &i18n("The game has other launch options since then: they were kept"),
+                );
+            } else if !write_launch_options(
+                &overlay,
+                config.clone(),
+                app_id.clone(),
+                options.clone(),
+            )
+            .await
+            {
+                offer_undo(&overlay, config, app_id, options);
             }
-            Some(bigame_core::steam::set_launch_options(
-                &config, &app_id, &options,
-            ))
-        })
-        .await;
-        button.set_sensitive(true);
-        match written {
-            Ok(None) => toast::show(
-                &button,
-                &i18n("Close Steam first — it would overwrite this change when it exits."),
-            ),
-            Ok(Some(Ok(()))) => {
-                toast::show(&button, &done);
-                STEAM_REFRESH.with(|cell| {
-                    if let Some(refresh) = cell.borrow().as_ref() {
-                        refresh();
-                    }
-                });
-            }
-            Ok(Some(Err(e))) => toast::show(
-                &button,
-                &i18n("Could not change it: %s").replace("%s", &error_text(&e)),
-            ),
-            Err(_) => toast::show(
-                &button,
-                &i18n("Could not change it: %s").replace("%s", &i18n("the worker thread stopped")),
-            ),
-        }
+        });
     });
+}
+
+/// Write `options` as the launch options of Steam app `app_id` in `config`.
+/// Returns whether they were; near `anchor` it is said why not.
+async fn write_launch_options(
+    anchor: &impl IsA<gtk4::Widget>,
+    config: std::path::PathBuf,
+    app_id: String,
+    options: String,
+) -> bool {
+    // Steam's file is parsed and rewritten off the main thread.
+    let written = gio::spawn_blocking(move || {
+        // Steam holds this file in memory and rewrites it on exit, so
+        // an edit made underneath a running client is silently
+        // discarded. Say so rather than appearing to work.
+        if bigame_core::steam::is_running() {
+            return None;
+        }
+        Some(bigame_core::steam::set_launch_options(
+            &config, &app_id, &options,
+        ))
+    })
+    .await;
+    let why = match written {
+        Ok(Some(Ok(()))) => {
+            STEAM_REFRESH.with(|cell| {
+                if let Some(refresh) = cell.borrow().as_ref() {
+                    refresh();
+                }
+            });
+            return true;
+        }
+        Ok(None) => {
+            toast::show(
+                anchor,
+                &i18n("Close Steam first — it would overwrite this change when it exits."),
+            );
+            return false;
+        }
+        Ok(Some(Err(e))) => error_text(&e),
+        Err(_) => i18n("the worker thread stopped"),
+    };
+    toast::show(anchor, &i18n("Could not change it: %s").replace("%s", &why));
+    false
 }
 
 // ── Network ─────────────────────────────────────────────────────────────────
@@ -633,12 +703,14 @@ pub fn network_group() -> adw::PreferencesGroup {
     let link_row = adw::ActionRow::builder()
         .title(i18n("Connection"))
         .subtitle(i18n("Checking…"))
+        .use_markup(false)
         .build();
     group.add(&link_row);
 
     let qdisc_row = adw::ActionRow::builder()
         .title(i18n("Queue discipline"))
         .subtitle(i18n("Checking…"))
+        .use_markup(false)
         .build();
     group.add(&qdisc_row);
 
@@ -740,10 +812,11 @@ pub fn network_group() -> adw::PreferencesGroup {
                             "{} · {}",
                             result.resolver.name, result.resolver.address
                         ))
+                        .use_markup(false)
                         .build();
                     match &result.stats {
                         Some(stats) => {
-                            row.set_subtitle(&format!(
+                            let mut line = format!(
                                 "{} {:.1} ms · {} {:.1} ms · {} {:.1} ms",
                                 i18n("median"),
                                 stats.median_ms,
@@ -751,7 +824,18 @@ pub fn network_group() -> adw::PreferencesGroup {
                                 stats.p95_ms,
                                 i18n("jitter"),
                                 stats.jitter_ms
-                            ));
+                            );
+                            if stats.lost > 0 {
+                                line.push_str(" · ");
+                                line.push_str(&bigame_core::text::Text::fill(
+                                    &i18n("%s of %s lookups lost"),
+                                    &[
+                                        stats.lost.to_string(),
+                                        (stats.samples + stats.lost).to_string(),
+                                    ],
+                                ));
+                            }
+                            row.set_subtitle(&line);
                             if fastest.as_deref() == Some(result.resolver.name.as_str()) {
                                 let badge = gtk4::Label::new(Some(&i18n("Fastest lookups")));
                                 badge.add_css_class("caption");
@@ -817,6 +901,7 @@ pub fn status_icon(good: bool) -> gtk4::Image {
 
 // ── Support report ──────────────────────────────────────────────────────────
 
+#[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 pub fn report_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     group.set_title(&i18n("Support report"));
@@ -837,8 +922,8 @@ pub fn report_group() -> adw::PreferencesGroup {
         .right_margin(12)
         .top_margin(12)
         .bottom_margin(12)
-        .css_classes(["log-view"])
         .build();
+    view.add_css_class("log-view");
     view.update_property(&[gtk4::accessible::Property::Label(&i18n("Support report"))]);
 
     let scroll = gtk4::ScrolledWindow::builder()
@@ -849,8 +934,15 @@ pub fn report_group() -> adw::PreferencesGroup {
         .build();
     scroll.add_css_class("telemetry-tile");
 
-    let copy = gtk4::Button::builder().label(i18n("Copy")).build();
-    let save = gtk4::Button::builder().label(i18n("Save to file…")).build();
+    // Usable while there is a whole report to give.
+    let copy = gtk4::Button::builder()
+        .label(i18n("Copy"))
+        .sensitive(false)
+        .build();
+    let save = gtk4::Button::builder()
+        .label(i18n("Save to file…"))
+        .sensitive(false)
+        .build();
     let refresh = gtk4::Button::builder()
         .icon_name("view-refresh-symbolic")
         .tooltip_text(i18n("Regenerate"))
@@ -871,16 +963,31 @@ pub fn report_group() -> adw::PreferencesGroup {
     layout::icon(&group, "document-send-symbolic");
 
     let generate = {
-        let buffer = buffer.clone();
+        let (buffer, copy, save) = (buffer.clone(), copy.downgrade(), save.downgrade());
         move || {
+            let usable = {
+                let (copy, save) = (copy.clone(), save.clone());
+                move |on| {
+                    for button in [&copy, &save]
+                        .into_iter()
+                        .filter_map(glib::WeakRef::upgrade)
+                    {
+                        button.set_sensitive(on);
+                    }
+                }
+            };
+            usable(false);
             let buffer = buffer.clone();
             glib::spawn_future_local(async move {
                 // Generating probes hardware, D-Bus and sysfs; it belongs off
                 // the main thread even though it only takes a moment.
-                let text = gio::spawn_blocking(|| bigame_core::diagnostics::report(false))
-                    .await
-                    .unwrap_or_else(|_| i18n("Could not generate the report."));
-                buffer.set_text(&text);
+                match gio::spawn_blocking(|| bigame_core::diagnostics::report(false)).await {
+                    Ok(text) => {
+                        buffer.set_text(&text);
+                        usable(true);
+                    }
+                    Err(_) => buffer.set_text(&i18n("Could not generate the report.")),
+                }
             });
         }
     };

@@ -207,14 +207,14 @@
 
 /* ── Wizard step layout ───────────────────────────────────────────── */
 .wizard-step-title {
-    font-size: 32px;
+    font-size: 2.18em;
     font-weight: 900;
     letter-spacing: -0.8px;
     margin-bottom: 4px;
 }
 
 .wizard-step-desc {
-    font-size: 15px;
+    font-size: 1.02em;
     opacity: 0.55;
     letter-spacing: 0.1px;
     line-height: 1.5;
@@ -277,7 +277,11 @@ flowbox.game-library > flowboxchild:active {
     border-radius: 12px;
 }
 
-.game-card:focus-visible {
+flowbox.game-library > flowboxchild:focus-visible {
+    outline: none;
+}
+
+flowbox.game-library > flowboxchild:focus-visible > .game-card {
     outline: 2px solid var(--accent-color);
     outline-offset: -2px;
 }
@@ -507,7 +511,7 @@ image.game-info-icon.ac-denied { color: #e01b24; }
 }
 
 .page-section {
-    font-size: 15px;
+    font-size: 1.02em;
 }
 
 /* Logs: the list sits in a tile of its card, on the card's own surface. */
@@ -519,7 +523,7 @@ textview.log-view > text {
 /* Telemetry page: cards of a fixed shape, figures that do not shift. */
 .telemetry-card {
     padding: 14px 16px;
-    min-width: 160px;
+    min-width: 96px;
 }
 
 .telemetry-value {
@@ -632,8 +636,8 @@ textview.log-view > text {
 .notice-success { background-color: alpha(@success_color, 0.12); }
 .notice-success .notice-icon { color: @success_color; }
 
-/* A notice that slides down over the top of the pages (a launcher to
- * reopen): raised from the page so it reads as arriving, not as content. */
+/* A notice that slides in above the pages (a launcher to reopen): raised
+ * from the page so it reads as arriving, not as content. */
 .notice.top-notice {
     margin-top: 0;
     background-color: @card_bg_color;

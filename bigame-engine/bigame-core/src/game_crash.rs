@@ -13,8 +13,9 @@
 //! - systemd-coredump's record of the game's process killed by a signal.
 //!
 //! A crash is said with what was in the game while it ran ([`Extra`]),
-//! read from the game itself ([`Session`]) and never from settings alone:
-//! a Vulkan layer counts only when it was mapped in the game. Seen on the
+//! read from the game itself ([`Session`]) and never from settings alone: a
+//! Vulkan layer counts only when it was mapped in the game or, for one that
+//! ended before its map was read, when its environment asked for it. Seen on the
 //! reference desktop (2026-10-18): Cyberpunk 2077 stopped after 25 minutes on
 //! an access violation in its own scripts, with the Pretty preset's vkBasalt
 //! and FSR 4 in it. Nothing says those caused it, and nothing says they did
@@ -245,8 +246,19 @@ pub struct Crash {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<PathBuf>,
     /// What was in the game that it did not bring itself.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "known_extras"
+    )]
     pub extras: Vec<Extra>,
+}
+
+/// The extras this build knows: another version can have recorded others.
+fn known_extras<'de, D: serde::Deserializer<'de>>(extras: D) -> Result<Vec<Extra>, D::Error> {
+    let extras = Vec::<serde_json::Value>::deserialize(extras)?;
+    let known = extras.into_iter().map(serde_json::from_value);
+    Ok(known.filter_map(Result::ok).collect())
 }
 
 impl Crash {
@@ -289,7 +301,7 @@ pub fn examine(
         until,
     ) {
         (found.evidence, found.reason, Some(found.dir))
-    } else if let Some(reporter) = reporter_running(since) {
+    } else if let Some(reporter) = reporter_running(since, session.prefix.as_deref()) {
         (
             Text::with(
                 N_("%s, the game's crash reporter, opened as it closed"),
@@ -575,9 +587,10 @@ const REPORTERS: &[&str] = &[
     "bssndrpt.exe",
 ];
 
-/// A crash reporter started since `since` and still running, by the name
-/// it was started as (Wine's `comm` is cut at 15 characters).
-fn reporter_running(since: SystemTime) -> Option<String> {
+/// A crash reporter started since `since` in `prefix`, the game's when it is
+/// known, and still running, by the name it was started as (Wine's `comm` is
+/// cut at 15 characters).
+fn reporter_running(since: SystemTime, prefix: Option<&Path>) -> Option<String> {
     let age_limit = SystemTime::now().duration_since(since).ok()?.as_secs();
     std::fs::read_dir("/proc")
         .ok()?
@@ -589,6 +602,10 @@ fn reporter_running(since: SystemTime) -> Option<String> {
             let argv0 = String::from_utf8_lossy(argv0);
             let name = argv0.rsplit(['/', '\\']).next()?.to_owned();
             if !REPORTERS.contains(&name.to_ascii_lowercase().as_str()) {
+                return None;
+            }
+            let process = PathBuf::from(format!("/proc/{pid}"));
+            if prefix.is_some_and(|p| !crate::graphics::ingame::runs_in_prefix(&process, p)) {
                 return None;
             }
             let age = crate::running::running_for(pid)?;
@@ -647,9 +664,10 @@ fn killed(how: crate::processes::Ended) -> bool {
 }
 
 /// Whether the kernel's out-of-memory killer stopped process `pid` since
-/// `since`, by its "Out of memory: Killed process <pid> (…)" in the kernel's
-/// log (which the journal keeps, readable by the user's own groups on
-/// most systems; unreadable, it is not).
+/// `since`, by its `Out of memory: Killed process PID (…)` in the kernel's
+/// log, "Memory cgroup out of memory: …" for a game under a memory limit
+/// (the journal keeps that log, readable by the user's own groups on most
+/// systems; unreadable, it is not).
 fn out_of_memory(pid: u32, since: SystemTime) -> bool {
     let Ok(out) = std::process::Command::new("journalctl")
         .args([
@@ -671,7 +689,7 @@ fn oom_killed_in(kernel_log: &str, pid: u32) -> bool {
     let needle = format!("Killed process {pid} (");
     kernel_log
         .lines()
-        .any(|l| l.contains("Out of memory") && l.contains(&needle))
+        .any(|l| l.contains(&needle) && l.to_ascii_lowercase().contains("out of memory"))
 }
 
 /// The signal that ended process `pid`, from systemd-coredump's record in
@@ -723,10 +741,7 @@ pub fn recorded() -> Vec<Crash> {
 }
 
 fn read_record(path: &Path) -> Vec<Crash> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    crate::whole_file::read(path, |text| serde_json::from_str(text)).unwrap_or_default()
 }
 
 /// Keep `crash` with the others.
@@ -741,7 +756,7 @@ fn record_at(path: &Path, crash: &Crash) -> Result<()> {
     let mut all = read_record(path);
     all.insert(0, crash.clone());
     all.truncate(KEPT);
-    crate::turbo_preset::write_atomic(path, &serde_json::to_string_pretty(&all)?)
+    crate::whole_file::save(path, &serde_json::to_string_pretty(&all)?)
 }
 
 /// How many times the game `process` crashed in the last `days` days
@@ -769,6 +784,8 @@ pub struct LeftOut {
     pub steam: Option<Result<crate::steam_gamescope::Applied>>,
     /// The game's settings in Heroic, when Heroic starts it.
     pub heroic: Option<Result<crate::heroic_launch::Applied>>,
+    /// The launchers closed for the write that could not be opened again.
+    pub left_closed: Vec<crate::launchers::Launcher>,
 }
 
 /// Keep `extras` out of the game `process` from its next start: off in its
@@ -782,39 +799,51 @@ pub struct LeftOut {
 /// Returns an error when the game's settings cannot be read or saved; then
 /// nothing was written anywhere.
 pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
-    let mut settings = crate::game_settings::load(process)?;
     let mut off = Vec::new();
-    for extra in extras.iter().copied().filter(|e| e.can_leave_out()) {
+    crate::game_settings::change(process, |settings| {
         let launch = &mut settings.launch;
-        match extra {
-            Extra::VkBasalt => launch.vkbasalt = Some(false),
-            Extra::Fsr4Upgrade => launch.fsr4_upgrade_off = true,
-            Extra::WineFsr => launch.wine_fsr = Some(false),
-            _ => continue,
+        for extra in extras.iter().copied().filter(|e| e.can_leave_out()) {
+            match extra {
+                Extra::VkBasalt => launch.vkbasalt = Some(false),
+                Extra::Fsr4Upgrade => launch.fsr4_upgrade_off = true,
+                Extra::WineFsr => launch.wine_fsr = Some(false),
+                _ => continue,
+            }
+            off.push(extra);
         }
-        off.push(extra);
-    }
+    })?;
     if off.is_empty() {
         return Ok(LeftOut {
             off,
             steam: None,
             heroic: None,
+            left_closed: Vec::new(),
         });
     }
-    crate::game_settings::save(process, &settings)?;
     tracing::info!(game = %process, ?off, "extras left out of the game's next start");
+    let mut left_closed = Vec::new();
+    let mut opened = |launcher: crate::launchers::Launcher, again: Result<()>| {
+        if let Err(e) = again {
+            tracing::warn!(launcher = launcher.name(), error = %format!("{e:#}"), "not opened again");
+            left_closed.push(launcher);
+        }
+    };
     let steam = match crate::steam_gamescope::apply(
         process,
         crate::optimization::steam_wanted(process, None),
     ) {
         Ok(crate::steam_gamescope::Applied::SteamRunning) => {
-            crate::launchers::while_closed(crate::launchers::Launcher::Steam, || {
+            let steam = crate::launchers::Launcher::Steam;
+            crate::launchers::while_closed(steam, || {
                 crate::steam_gamescope::apply(
                     process,
                     crate::optimization::steam_wanted(process, None),
                 )
             })
-            .and_then(|r| r)
+            .and_then(|(done, again)| {
+                opened(steam, again);
+                done
+            })
         }
         other => other,
     };
@@ -836,7 +865,10 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
             game_running: false,
         }) => {
             crate::launchers::while_closed(launcher, || crate::optimization::apply_heroic(process))
-                .and_then(|r| r)
+                .and_then(|(done, again)| {
+                    opened(launcher, again);
+                    done
+                })
         }
         other => other,
     };
@@ -848,7 +880,12 @@ pub fn leave_out(process: &str, extras: &[Extra]) -> Result<LeftOut> {
     }
     let heroic =
         (!matches!(heroic, Ok(crate::heroic_launch::Applied::NotHeroic))).then_some(heroic);
-    Ok(LeftOut { off, steam, heroic })
+    Ok(LeftOut {
+        off,
+        steam,
+        heroic,
+        left_closed,
+    })
 }
 
 #[cfg(test)]
@@ -973,6 +1010,25 @@ mod tests {
     }
 
     #[test]
+    fn a_crash_reporter_of_another_prefix_is_another_games() {
+        use std::os::unix::process::CommandExt;
+        let (ours, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut reporter = std::process::Command::new("sh")
+            .arg0("winedbg.exe")
+            .args(["-c", "read _"])
+            .env("WINEPREFIX", ours.path())
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let since = SystemTime::now() - Duration::from_secs(60);
+        let found = |prefix: &tempfile::TempDir| reporter_running(since, Some(prefix.path()));
+        let both = (found(&ours), found(&other));
+        // Its input closes, and it ends.
+        reporter.wait().unwrap();
+        assert_eq!(both, (Some("winedbg.exe".into()), None));
+    }
+
+    #[test]
     fn the_environment_says_what_proton_and_the_layers_were_asked_for() {
         let env = Environ(
             b"ENABLE_VKBASALT=1\0FSR4_UPGRADE=1\0WINE_FULLSCREEN_FSR=0\0LD_PRELOAD=/usr/lib/mangohud/libMangoHud_shim.so\0",
@@ -1054,6 +1110,8 @@ mod tests {
             !oom_killed_in(log, 13_028),
             "another pid that starts the same"
         );
+        let limited = "Memory cgroup out of memory: Killed process 77 (Game.exe) total-vm:1kB\n";
+        assert!(oom_killed_in(limited, 77));
         assert!(!oom_killed_in(
             "Killed process 1302803 (x) by hand",
             1_302_803
@@ -1129,5 +1187,14 @@ mod tests {
         assert_eq!(count_in(&all, "Cyberpunk2077.exe", 7, now), 2);
         assert_eq!(count_in(&all, "Cyberpunk2077.exe", 1, now), 1);
         assert_eq!(count_in(&all, "Old.exe", 7, now), 0);
+        // One extra of another version is dropped, not the history.
+        let mut newer = crash("New.exe", 0);
+        newer.extras = vec![Extra::MangoHud];
+        record_at(&path, &newer).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text = text.replacen("\"mango_hud\"", "\"mango_hud\", \"later\"", 1);
+        std::fs::write(&path, text).unwrap();
+        let read = read_record(&path);
+        assert_eq!((read.len(), &read[0]), (KEPT, &newer));
     }
 }

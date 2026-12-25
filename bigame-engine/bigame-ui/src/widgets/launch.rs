@@ -257,7 +257,7 @@ pub fn vkbasalt_looks_button() -> gtk4::Button {
     info::dialog_button(&i18n("About vkBasalt's looks"), || {
         (
             i18n("vkBasalt's looks"),
-            i18n("vkBasalt draws its effects over the finished image of every Vulkan game (and Proton games, through DXVK and VKD3D). It reads the file below."),
+            i18n("vkBasalt draws its effects over the finished image of a Vulkan game (and of a Proton game, through DXVK and VKD3D). Its look comes from one file for every game: ~/.config/vkBasalt/vkBasalt.conf."),
             vec![
                 Entry {
                     title: i18n("My own file"),
@@ -268,8 +268,8 @@ pub fn vkbasalt_looks_button() -> gtk4::Button {
                     body: i18n("AMD's Contrast Adaptive Sharpening, built into vkBasalt: a crisper image, especially with TAA or upscaling, at almost no cost. Nothing is downloaded."),
                 },
                 Entry {
-                    title: i18n("Nara Linux (ReShade)"),
-                    body: i18n("Richer colour (Colourfulness), more contrast in light and shade (FakeHDR) and a fine film grain (FilmGrain2). Made by Narayan, of the Nara Linux channel on YouTube: %s. It uses three ReShade shaders, downloaded once from GitHub (ReShade and SweetFX, fixed versions, each checked against its SHA-256) into ~/.local/share/reshade.").replace("%s", vkb::NARA_VIDEO),
+                    title: i18n("Nara Linux (ReShade, three full-screen effects: costs frames)"),
+                    body: i18n("Richer color (Colourfulness), more contrast in light and shade (FakeHDR) and a fine film grain (FilmGrain2). Made by Narayan, of the Nara Linux channel on YouTube: %s. It uses three ReShade shaders, downloaded once from GitHub (ReShade and SweetFX, fixed versions, each checked against its SHA-256) into ~/.local/share/reshade.").replace("%s", vkb::NARA_VIDEO),
                 },
             ],
         )

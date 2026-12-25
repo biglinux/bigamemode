@@ -9,6 +9,7 @@ use libadwaita as adw;
 
 use crate::i18n::{N_, error_text, i18n, ni18n, tr};
 use crate::settings;
+use crate::widgets::optimization::whole_choices;
 use crate::widgets::{info, layout};
 
 fn switch(title: &str, subtitle: &str, active: bool, about: &str) -> adw::SwitchRow {
@@ -26,6 +27,7 @@ fn toggles(choices: &[(&str, String)], active: &str) -> adw::ToggleGroup {
     let group = adw::ToggleGroup::builder()
         .valign(gtk4::Align::Center)
         .homogeneous(true)
+        .can_shrink(false)
         .build();
     for (name, label) in choices {
         group.add(adw::Toggle::builder().name(*name).label(label).build());
@@ -68,7 +70,7 @@ fn appearance_group() -> adw::PreferencesGroup {
     group.add(&design_row);
 
     let scheme_row = adw::ActionRow::builder()
-        .title(i18n("Colour scheme"))
+        .title(i18n("Color scheme"))
         .subtitle(i18n("System follows the desktop's light or dark setting"))
         .build();
     let scheme_toggles = toggles(
@@ -179,6 +181,7 @@ fn falcond_row() -> adw::ActionRow {
     {
         let refresh = refresh.clone();
         release.connect_clicked(move |b| {
+            let Some(busy) = busy_alone(b) else { return };
             let b = b.clone();
             let refresh = refresh.clone();
             glib::spawn_future_local(async move {
@@ -197,6 +200,7 @@ fn falcond_row() -> adw::ActionRow {
                     anyhow::Ok((released, tidied))
                 })
                 .await;
+                drop(busy);
                 let text = match result {
                     Ok(Ok((true, Ok(())))) => {
                         i18n("falcond is back as it was before Big Game Mode")
@@ -219,11 +223,13 @@ fn falcond_row() -> adw::ActionRow {
         });
     }
     take.connect_clicked(move |b| {
+        let Some(busy) = busy_alone(b) else { return };
         let b = b.clone();
         let refresh = refresh.clone();
         glib::spawn_future_local(async move {
             b.set_sensitive(false);
             let result = gio::spawn_blocking(bigame_core::turbo::take_back_blocking).await;
+            drop(busy);
             let text = match result {
                 Ok(Ok(_)) => i18n("Big Game Mode manages falcond again"),
                 Ok(Err(e)) => {
@@ -236,6 +242,19 @@ fn falcond_row() -> adw::ActionRow {
         });
     });
     row
+}
+
+/// [`crate::app::Busy`] for a change to falcond's service, which waits for
+/// other work: Turbo or a measurement under way would go on after it.
+fn busy_alone(button: &gtk4::Button) -> Option<crate::app::Busy> {
+    if crate::app::Busy::is_held() {
+        crate::widgets::toast::show(
+            button,
+            &i18n("Another change or a measurement is under way. Try again once it ends."),
+        );
+        return None;
+    }
+    Some(crate::app::Busy::hold())
 }
 
 /// The ping target: one of the resolvers the DNS comparison in Details
@@ -261,12 +280,11 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let combo = adw::ComboRow::builder()
         .title(i18n("Ping Target"))
-        .subtitle(i18n(
-            "The resolvers the DNS comparison in Optimization measures",
-        ))
+        .use_subtitle(true)
         .model(&gtk4::StringList::new(&labels))
         .selected(selected)
         .build();
+    whole_choices(&combo);
     combo.add_suffix(&info::button(
         &i18n("Ping Target"),
         &i18n(
@@ -278,6 +296,7 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
         .title(i18n("Address to ping"))
         .text(if selected == other { current } else { "" })
         .visible(selected == other)
+        .show_apply_button(true)
         .build();
 
     {
@@ -286,38 +305,58 @@ fn ping_rows(current: &str) -> [adw::PreferencesRow; 2] {
             let chosen = row.selected();
             let is_other = chosen == other;
             entry.set_visible(is_other);
-            let target = if is_other {
-                entry.text().trim().to_owned()
-            } else {
-                usize::try_from(chosen)
-                    .ok()
-                    .and_then(|i| choices.get(i))
-                    .map(|(a, _)| a.clone())
-                    .unwrap_or_default()
-            };
-            save_ping_target(target);
+            if is_other {
+                // The one in use, until another is typed.
+                entry.set_text(&settings::load().ping_target);
+                let entry = entry.clone();
+                // Once the list the choice was made in has given focus back.
+                glib::idle_add_local_once(move || {
+                    entry.grab_focus();
+                });
+            } else if let Some((address, _)) =
+                usize::try_from(chosen).ok().and_then(|i| choices.get(i))
+            {
+                save_ping_target(row, address);
+            }
         });
     }
-    entry.connect_changed(|row| save_ping_target(row.text().trim().to_owned()));
+    entry.connect_changed(|row| row.remove_css_class("error"));
+    entry.connect_apply(|row| {
+        let target = row.text();
+        let target = target.trim();
+        if is_host(target) {
+            save_ping_target(row, target);
+        } else {
+            row.add_css_class("error");
+            crate::widgets::toast::show(row, &i18n("Not an IP address or a host name"));
+        }
+    });
     [combo.upcast(), entry.upcast()]
 }
 
 /// Run `apply` with each state `row` is switched to. When it fails, say why
 /// and put the switch back: it never shows a choice that is not kept.
+///
+/// Not within the notification: the row and the switch in it, still telling
+/// each other of the change, would then switch back and forth for ever.
 fn on_switch(row: &adw::SwitchRow, apply: impl Fn(bool) -> Result<(), String> + 'static) {
     let reverting = std::rc::Rc::new(std::cell::Cell::new(false));
     row.connect_active_notify(move |row| {
         if reverting.get() {
             return;
         }
-        if let Err(e) = apply(row.is_active()) {
+        let on = row.is_active();
+        if let Err(e) = apply(on) {
             crate::widgets::toast::show(
                 row,
                 &crate::i18n::labelled(&i18n("Could not change it"), &e),
             );
-            reverting.set(true);
-            row.set_active(!row.is_active());
-            reverting.set(false);
+            let (row, reverting) = (row.clone(), std::rc::Rc::clone(&reverting));
+            glib::idle_add_local_once(move || {
+                reverting.set(true);
+                row.set_active(!on);
+                reverting.set(false);
+            });
         }
     });
 }
@@ -343,7 +382,7 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         ),
     );
     on_switch(&online, |on| {
-        settings::set_game_info(|s| s.game_info_online = on).map_err(|e| e.to_string())
+        settings::set_game_info(|s| s.game_info_online = on).map_err(|e| error_text(&e))
     });
     group.add(&online);
     let shows: [ShowSwitch; 3] = [
@@ -373,7 +412,7 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
             .active(active)
             .build();
         on_switch(&row, move |on| {
-            settings::set_game_info(|s| set(s, on)).map_err(|e| e.to_string())
+            settings::set_game_info(|s| set(s, on)).map_err(|e| error_text(&e))
         });
         group.add(&row);
     }
@@ -452,7 +491,16 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
     let update = gtk4::Button::builder()
         .label(i18n("Refresh Cached Information"))
         .valign(gtk4::Align::Center)
+        .sensitive(crate::game_info::wants_any(current))
         .build();
+    {
+        let update = update.downgrade();
+        settings::follow_game_info(move |s| {
+            if let Some(update) = update.upgrade() {
+                update.set_sensitive(crate::game_info::wants_any(s));
+            }
+        });
+    }
     update.connect_clicked(|b| {
         if crate::game_watch::current().is_some() {
             crate::widgets::toast::show(
@@ -461,8 +509,17 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
             );
             return;
         }
-        crate::game_info::update_library();
-        crate::widgets::toast::show(b, &i18n("Asking the sources again…"));
+        let b = b.clone();
+        glib::spawn_future_local(async move {
+            let why = crate::game_info::why_not();
+            let asked = crate::game_info::update_library().await;
+            let text = match why {
+                Some(why) => why,
+                None if asked => i18n("Asking the sources again…"),
+                None => i18n("No games found"),
+            };
+            crate::widgets::toast::show(&b, &text);
+        });
     });
     let clear = gtk4::Button::builder()
         .label(i18n("Clear Downloaded Metadata"))
@@ -470,8 +527,19 @@ fn game_info_group(current: &settings::Settings) -> adw::PreferencesGroup {
         .css_classes(["destructive-action"])
         .build();
     clear.connect_clicked(|b| {
-        crate::game_info::clear();
-        crate::widgets::toast::show(b, &i18n("Downloaded game information cleared"));
+        let b = b.clone();
+        glib::spawn_future_local(async move {
+            match crate::game_info::clear().await {
+                Ok(()) => {
+                    crate::widgets::toast::show(&b, &i18n("Downloaded game information cleared"));
+                }
+                Err(e) => crate::widgets::toast::error(
+                    &b,
+                    &i18n("Could not clear the downloaded game information"),
+                    &error_text(&e),
+                ),
+            }
+        });
     });
     let actions = adw::WrapBox::builder()
         .child_spacing(8)
@@ -521,20 +589,12 @@ fn restore_all_graphics_row() -> adw::ActionRow {
                     .await
                     .unwrap_or_default();
                 anchor.set_sensitive(true);
-                let failed: Vec<String> = results
-                    .iter()
-                    .filter(|(_, r)| r.is_err())
-                    .map(|(game, _)| game.clone())
-                    .collect();
-                let text = if results.is_empty() {
-                    i18n("No game has files from AI Graphics")
-                } else if failed.is_empty() {
-                    i18n("Every game's graphics were restored")
-                } else {
-                    i18n("Not restored (close them and try again): %s")
-                        .replace("%s", &failed.join(", "))
-                };
-                crate::widgets::toast::show(&anchor, &text);
+                if results.is_empty() {
+                    let none = i18n("No game has files from AI Graphics");
+                    crate::widgets::toast::show(&anchor, &none);
+                    return;
+                }
+                show_restored(&anchor, results);
             });
         });
         dialog.present(Some(button));
@@ -543,17 +603,98 @@ fn restore_all_graphics_row() -> adw::ActionRow {
     row
 }
 
-/// Keep `target` as the ping target, unless it is empty or would be read as
-/// an option by ping.
-fn save_ping_target(target: String) {
-    if target.is_empty() || target.starts_with('-') {
+/// Say how each game's restore went. One that left something in the game, or
+/// kept a copy of a file, is listed with what and where.
+fn show_restored(
+    anchor: &gtk4::Button,
+    results: Vec<(String, anyhow::Result<bigame_core::graphics::Restoration>)>,
+) {
+    use bigame_core::graphics::transaction::FileOutcome;
+    let whole = |o: &FileOutcome| {
+        matches!(
+            o,
+            FileOutcome::Removed(_) | FileOutcome::Restored(_) | FileOutcome::WasMissing(_)
+        )
+    };
+    let all_back = results.iter().all(|(_, r)| r.is_ok());
+    let to_say: Vec<(String, String)> = results
+        .into_iter()
+        .filter(|(_, r)| !r.as_ref().is_ok_and(|done| done.files.iter().all(whole)))
+        .map(|(game, r)| (game, super::ai_graphics::restoration_text(Ok(r))))
+        .collect();
+    let heading = if all_back {
+        i18n("Every game's graphics were restored")
+    } else {
+        i18n("Some games were not restored")
+    };
+    if to_say.is_empty() {
+        crate::widgets::toast::show(anchor, &heading);
         return;
     }
-    let mut s = settings::load();
-    if s.ping_target != target {
-        s.ping_target = target;
-        settings::save(&s);
+    let list = gtk4::ListBox::builder()
+        .selection_mode(gtk4::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for (game, text) in to_say {
+        let row = adw::ActionRow::builder()
+            .title(game)
+            .subtitle(text)
+            .use_markup(false)
+            .subtitle_selectable(true)
+            .build();
+        list.append(&row);
     }
+    let scroller = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(360)
+        .child(&list)
+        .build();
+    let dialog = adw::AlertDialog::builder()
+        .heading(heading)
+        .extra_child(&scroller)
+        .build();
+    dialog.add_response("close", &i18n("Close"));
+    dialog.present(Some(anchor));
+}
+
+/// Whether `text` is an IP address or can be a host's name. One whose last
+/// part is a number is an address cut short, which ping would complete.
+fn is_host(text: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+    };
+    let name = text.strip_suffix('.').unwrap_or(text);
+    text.parse::<std::net::IpAddr>().is_ok()
+        || name.split('.').all(part)
+            && !name
+                .rsplit('.')
+                .next()
+                .is_some_and(|last| last.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Keep `target` as the ping target, or say by `row` why it is not kept.
+fn save_ping_target(row: &impl IsA<gtk4::Widget>, target: &str) {
+    let mut s = settings::load();
+    target.clone_into(&mut s.ping_target);
+    if let Err(e) = settings::try_save(&s) {
+        crate::widgets::toast::show(
+            row,
+            &crate::i18n::labelled(&i18n("Could not change it"), &error_text(&e)),
+        );
+    }
+}
+
+/// What to do with each of the user's profiles, as its file is now.
+fn plan_migration() -> Vec<bigame_core::migration::Action> {
+    bigame_core::migration::plan(
+        bigame_core::profiles::user_dir(),
+        &bigame_core::games::detect_all(),
+    )
 }
 
 /// Build the Settings page.
@@ -578,7 +719,7 @@ pub fn build() -> gtk4::Widget {
         ),
     );
     on_switch(&login, |on| {
-        settings::set_starts_at_login(on).map_err(|e| e.to_string())
+        settings::set_starts_at_login(on).map_err(|e| error_text(&e))
     });
     turbo.add(&login);
 
@@ -600,7 +741,7 @@ pub fn build() -> gtk4::Widget {
     on_switch(&offer, |on| {
         let mut s = settings::load();
         s.offer_profiles = on;
-        settings::try_save(&s).map_err(|e| e.to_string())
+        settings::try_save(&s).map_err(|e| error_text(&e))
     });
     profiles.add(&offer);
 
@@ -633,14 +774,9 @@ pub fn build() -> gtk4::Widget {
         let migrate = migrate.clone();
         let button = migrate_button.clone();
         glib::spawn_future_local(async move {
-            let plan = gio::spawn_blocking(|| {
-                bigame_core::migration::plan(
-                    bigame_core::profiles::user_dir(),
-                    &bigame_core::games::detect_all(),
-                )
-            })
-            .await
-            .unwrap_or_default();
+            let plan = gio::spawn_blocking(plan_migration)
+                .await
+                .unwrap_or_default();
             let fixable = plan
                 .iter()
                 .filter(|a| {
@@ -651,20 +787,43 @@ pub fn build() -> gtk4::Widget {
                     )
                 })
                 .count();
+            let by_hand: Vec<String> = plan
+                .iter()
+                .filter_map(|a| match a {
+                    bigame_core::migration::Action::ByHand { why, .. } => Some(tr(why)),
+                    _ => None,
+                })
+                .collect();
+            let unmatched: Vec<&str> = plan
+                .iter()
+                .filter_map(|a| match a {
+                    bigame_core::migration::Action::Unresolved { name, .. } => Some(name.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let unmatched = (!unmatched.is_empty()).then(|| {
+                i18n("No installed game matches: %s").replace("%s", &unmatched.join(", "))
+            });
+            let left: Vec<String> = by_hand.into_iter().chain(unmatched.clone()).collect();
             if fixable == 0 {
-                migrate.set_subtitle(&i18n("None need fixing"));
+                migrate.set_subtitle(&if left.is_empty() {
+                    i18n("None need fixing")
+                } else {
+                    left.join("\n")
+                });
                 return;
             }
-            migrate.set_subtitle(&ni18n(
+            let found = ni18n(
                 "%n can never match its game as it is",
                 "%n can never match their game as they are",
                 fixable,
-            ));
+            );
+            migrate.set_subtitle(&[vec![found], left].concat().join("\n"));
             button.set_visible(true);
             let migrate = migrate.clone();
             button.connect_clicked(move |b| {
-                let plan = plan.clone();
                 let migrate = migrate.clone();
+                let unmatched = unmatched.clone();
                 let b = b.clone();
                 glib::spawn_future_local(async move {
                     b.set_sensitive(false);
@@ -675,17 +834,20 @@ pub fn build() -> gtk4::Widget {
                                 bigame_core::error::UserError::plain(N_("HOME is not set"))
                             })?;
                         bigame_core::migration::apply(
-                            &plan,
+                            // The files as they are at this moment.
+                            &plan_migration(),
                             bigame_core::profiles::user_dir(),
                             &state,
                         )
                     })
                     .await;
                     match result {
-                        Ok(Ok((_, done))) => {
-                            let done: Vec<String> = done.iter().map(tr).collect();
-                            migrate.set_subtitle(&done.join(" · "));
-                            b.set_visible(false);
+                        Ok(Ok(done)) => {
+                            let said: Vec<String> =
+                                done.said.iter().map(tr).chain(unmatched).collect();
+                            migrate.set_subtitle(&said.join("\n"));
+                            b.set_sensitive(true);
+                            b.set_visible(done.failed);
                         }
                         Ok(Err(e)) => {
                             migrate.set_subtitle(&crate::i18n::labelled(
@@ -718,7 +880,7 @@ pub fn build() -> gtk4::Widget {
     on_switch(&notif_row, |on| {
         let mut s = settings::load();
         s.notifications_enabled = on;
-        settings::try_save(&s).map_err(|e| e.to_string())
+        settings::try_save(&s).map_err(|e| error_text(&e))
     });
     notif.add(&notif_row);
     left.append(&notif);
@@ -741,11 +903,11 @@ pub fn build() -> gtk4::Widget {
         &i18n("More pages and settings for people who know their hardware"),
         current.advanced_mode,
         &i18n(
-            "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favour and your games, which is all most people need.",
+            "Shows the Tuning and Details tabs of Optimization, the Logs of Records, and the technical settings in each page: falcond, CPU schedulers, Gamescope, vkBasalt, frame generation. Off, Big Game Mode shows Turbo, what games should favor and your games, which is all most people need.",
         ),
     );
     on_switch(&advanced_row, |on| {
-        settings::set_advanced(on).map_err(|e| e.to_string())
+        settings::set_advanced(on).map_err(|e| error_text(&e))
     });
     advanced.add(&advanced_row);
     advanced.add(&restore_all_graphics_row());
@@ -758,4 +920,36 @@ pub fn build() -> gtk4::Widget {
     });
 
     page.widget().clone().upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whole_addresses_and_names_are_pinged() {
+        for host in [
+            "8.8.8.8",
+            "2606:4700:4700::1111",
+            "router",
+            "ping.example.org",
+            "example.org.",
+            "my_nas-2.lan",
+        ] {
+            assert!(is_host(host), "{host}");
+        }
+        for text in [
+            "",
+            "8",
+            "8.8.8",
+            "8.8.8.8.8",
+            "bad host name",
+            "-c1",
+            "a..b",
+            ".",
+            "https://example.org",
+        ] {
+            assert!(!is_host(text), "{text}");
+        }
+    }
 }

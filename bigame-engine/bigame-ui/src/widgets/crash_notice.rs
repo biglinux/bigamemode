@@ -18,7 +18,8 @@ use bigame_core::game_crash::Crash;
 
 use crate::crash_watch::{self, Event};
 use crate::i18n::i18n;
-use crate::widgets::notice::{Kind, Notice};
+use crate::widgets::notice::{self, Kind, Notice};
+use crate::widgets::toast;
 
 /// The notice, with the crash it is about.
 pub struct CrashNotice {
@@ -32,29 +33,7 @@ impl CrashNotice {
     #[must_use]
     pub fn new() -> Rc<Self> {
         let notice = Notice::new(Kind::Error, "", "");
-        notice.widget().add_css_class("top-notice");
-        let clamp = adw::Clamp::builder()
-            .maximum_size(600)
-            .child(notice.widget())
-            .margin_top(6)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
-        let revealer = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideDown)
-            .transition_duration(250)
-            .valign(gtk4::Align::Start)
-            .halign(gtk4::Align::Fill)
-            .child(&clamp)
-            .reveal_child(false)
-            .visible(false)
-            .build();
-        // Hidden once folded away, so it takes no clicks meant for the page.
-        revealer.connect_child_revealed_notify(|r| {
-            if !r.is_child_revealed() {
-                r.set_visible(false);
-            }
-        });
+        let revealer = notice::at_top(&notice);
         let me = Rc::new(Self {
             revealer,
             notice,
@@ -88,14 +67,19 @@ impl CrashNotice {
             match event {
                 Event::Crashed(crash, times) => me.show(crash, *times),
                 Event::Busy => me.busy(),
-                Event::LeftOut { ok, text } => me.left_out(*ok, text),
+                Event::LeftOut {
+                    crash,
+                    ok,
+                    title,
+                    text,
+                } => me.left_out(crash, *ok, title, text),
             }
             glib::ControlFlow::Continue
         });
         me
     }
 
-    /// The widget, for the window to lay over its pages.
+    /// The widget, for the window to put above its pages.
     #[must_use]
     pub fn widget(&self) -> &gtk4::Revealer {
         &self.revealer
@@ -103,14 +87,13 @@ impl CrashNotice {
 
     fn show(self: &Rc<Self>, crash: &Crash, week: usize) {
         *self.crash.borrow_mut() = Some(crash.clone());
-        self.notice.set(
+        self.notice.arrive(
+            &self.revealer,
             Kind::Error,
             &crash_watch::title(crash),
             &crash_watch::body(crash, week),
         );
         self.set_actions(crash);
-        self.revealer.set_visible(true);
-        self.revealer.set_reveal_child(true);
     }
 
     fn set_actions(self: &Rc<Self>, crash: &Crash) {
@@ -125,13 +108,7 @@ impl CrashNotice {
         if let Some(dir) = crash.report.clone() {
             self.notice
                 .add_action(&i18n("Open the game's report"), false, move |button| {
-                    let file = gio::File::for_path(&dir);
-                    let window = button.root().and_downcast::<gtk4::Window>();
-                    gtk4::FileLauncher::new(Some(&file)).launch(
-                        window.as_ref(),
-                        gio::Cancellable::NONE,
-                        |_| {},
-                    );
+                    open_report(button, &dir);
                 });
         }
         if !crash.removable().is_empty() {
@@ -146,7 +123,8 @@ impl CrashNotice {
     fn busy(&self) {
         if let Some(crash) = self.crash.borrow().as_ref() {
             self.notice.clear_actions();
-            self.notice.set(
+            self.notice.arrive(
+                &self.revealer,
                 Kind::Info,
                 &crash_watch::title(crash),
                 &i18n("Leaving them out of the game's launch settings…"),
@@ -154,17 +132,16 @@ impl CrashNotice {
         }
     }
 
-    fn left_out(self: &Rc<Self>, ok: bool, text: &str) {
-        let Some(crash) = self.crash.borrow().clone() else {
+    fn left_out(self: &Rc<Self>, crash: &Crash, ok: bool, title: &str, text: &str) {
+        // The notice is about another game that crashed meanwhile.
+        if self.crash.borrow().as_ref() != Some(crash) {
+            toast::error(&self.revealer, title, text);
             return;
-        };
+        }
         if ok {
             self.notice.clear_actions();
-            self.notice.set(
-                Kind::Success,
-                &i18n("Left out of %s").replace("%s", &crash.game),
-                text,
-            );
+            self.notice
+                .arrive(&self.revealer, Kind::Success, title, text);
             let weak = Rc::downgrade(self);
             self.notice.add_action(&i18n("Dismiss"), false, move |_| {
                 if let Some(me) = weak.upgrade() {
@@ -172,20 +149,32 @@ impl CrashNotice {
                 }
             });
         } else {
-            self.notice.set(
-                Kind::Error,
-                &i18n("Not everything was left out of %s").replace("%s", &crash.game),
-                text,
-            );
+            self.notice.arrive(&self.revealer, Kind::Error, title, text);
             // The way to try again.
-            self.set_actions(&crash);
+            self.set_actions(crash);
         }
-        self.revealer.set_visible(true);
-        self.revealer.set_reveal_child(true);
     }
 
     fn hide(&self) {
         self.revealer.set_reveal_child(false);
         self.crash.borrow_mut().take();
     }
+}
+
+/// Open the game's report in folder `dir`, asked for with `button`.
+pub fn open_report(button: &gtk4::Button, dir: &std::path::Path) {
+    let window = button.root().and_downcast::<gtk4::Window>();
+    let (button, dir) = (button.downgrade(), dir.to_path_buf());
+    gtk4::FileLauncher::new(Some(&gio::File::for_path(&dir))).launch(
+        window.as_ref(),
+        gio::Cancellable::NONE,
+        move |opened| {
+            if let (Err(e), Some(button)) = (opened, button.upgrade())
+                && !e.matches(gtk4::DialogError::Dismissed)
+            {
+                let message = i18n("Could not open %s").replace("%s", &dir.display().to_string());
+                toast::error(&button, &message, e.message());
+            }
+        },
+    );
 }

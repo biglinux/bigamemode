@@ -37,6 +37,8 @@ pub mod steam_search;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -64,6 +66,8 @@ const WORKERS: usize = 3;
 /// At most this many `ProtonDB` requests in one pass; the rest wait for the
 /// next.
 const MAX_RATINGS_PER_PASS: usize = 60;
+/// A source that fails for this many games in one pass is taken to be down.
+const MAX_FAILURES_PER_PASS: usize = 5;
 /// The store's format.
 const VERSION: u32 = 1;
 /// No real store is larger.
@@ -134,7 +138,7 @@ impl Wants {
     }
 }
 
-/// A value and when it was learnt (seconds since the epoch).
+/// A value and when it was learned (seconds since the epoch).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cached<T> {
     /// The value.
@@ -144,11 +148,17 @@ pub struct Cached<T> {
 }
 
 impl<T> Cached<T> {
-    /// Whether it is older than `ttl` at `now`.
+    /// Whether it is `aged` past `ttl` at `now`.
     #[must_use]
     pub fn stale(&self, ttl: u64, now: u64) -> bool {
-        now.saturating_sub(self.at) >= ttl
+        aged(self.at, ttl, now)
     }
+}
+
+/// Whether what was learned at `at` is older than `ttl` at `now`, or was
+/// learned while the clock was ahead of `now`.
+fn aged(at: u64, ttl: u64, now: u64) -> bool {
+    now.checked_sub(at).is_none_or(|age| age >= ttl)
 }
 
 /// A source's last failure, and until when it is left alone.
@@ -233,6 +243,7 @@ impl Store {
     /// (damaged, or from a newer version) is set aside as `store.json.bad`
     /// and started again: the information comes back from its sources.
     #[must_use]
+    #[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
     pub fn load(dir: &Path) -> Self {
         let path = store_path(dir);
         let Ok(meta) = std::fs::metadata(&path) else {
@@ -252,22 +263,19 @@ impl Store {
 
     fn save(&mut self, dir: &Path) -> Result<()> {
         self.version = VERSION;
-        write_bytes(&store_path(dir), &serde_json::to_vec(self)?)
+        crate::whole_file::save(&store_path(dir), &serde_json::to_vec(self)?)
     }
 
-    /// Whether `source` is left alone at `now`.
+    /// Whether `source` is left alone at `now`. A failure recorded while the
+    /// clock was ahead of `now` keeps no source waiting.
     #[must_use]
     pub fn resting(&self, source: Source, now: u64) -> bool {
-        self.trouble.get(&source).is_some_and(|t| t.until > now)
+        self.trouble
+            .get(&source)
+            .is_some_and(|t| t.at <= now && t.until > now)
     }
 
-    fn failed(
-        &mut self,
-        source: Source,
-        message: String,
-        wait: Option<std::time::Duration>,
-        now: u64,
-    ) {
+    fn failed(&mut self, source: Source, message: String, wait: Option<Duration>, now: u64) {
         let failures = self.trouble.get(&source).map_or(0, |t| t.failures) + 1;
         let until = now + wait.map_or_else(|| backoff(failures, now), |d| d.as_secs().max(60));
         tracing::info!(target: "game_info", ?source, %message, failures, wait_secs = until - now, "a source failed; it is left alone for a while");
@@ -294,23 +302,6 @@ fn backoff(failures: u32, now: u64) -> u64 {
     let base = 300u64.saturating_mul(1 << failures.saturating_sub(1).min(7));
     let jitter = (now ^ u64::from(std::process::id())).wrapping_mul(0x9E37_79B9_7F4A_7C15) % 60;
     base.min(6 * 3600) + jitter
-}
-
-/// Write `bytes` to `path` in one rename, flushed: a reader sees the old file
-/// or the new one, never half of one.
-pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().context("no parent folder")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-    let tmp = dir.join(format!(
-        ".{}.{}",
-        path.file_name().unwrap_or_default().to_string_lossy(),
-        std::process::id()
-    ));
-    let written = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written.with_context(|| format!("write {}", path.display()))
 }
 
 /// Everything known, ready to read: the store and the indexed list.
@@ -381,11 +372,6 @@ impl Snapshot {
                 None => Linux::NotFetched,
             },
         };
-        // The native build is said, and ProtonDB's rating still shown in the
-        // details: a native game can be played through Proton too.
-        let rating = steam
-            .and_then(|id| s.protondb.get(&id))
-            .map(|c| (c.value.clone(), c.at));
         let anticheat = if self.dataset.is_empty() {
             AntiCheat::Unavailable
         } else {
@@ -428,7 +414,6 @@ impl Snapshot {
             steam,
             steam_version: found.cloned(),
             linux,
-            rating,
             anticheat,
             anticheat_at,
             players,
@@ -519,8 +504,6 @@ pub struct Info {
     pub steam_version: Option<steam_search::Found>,
     /// How well it runs.
     pub linux: Linux,
-    /// `ProtonDB`'s answer, even for a native game.
-    pub rating: Option<(protondb::Rating, u64)>,
     /// Its anti-cheat.
     pub anticheat: AntiCheat,
     /// When the anti-cheat list was last found current.
@@ -545,7 +528,7 @@ pub struct Change {
 /// What a pass did.
 #[derive(Debug, Default)]
 pub struct Refreshed {
-    /// Anything was learnt.
+    /// Anything was learned.
     pub changed: bool,
     /// Library games whose anti-cheat status changed in a new list.
     pub changes: Vec<Change>,
@@ -585,8 +568,87 @@ enum Job {
 
 /// Its answer.
 enum Answer {
-    Rating(u32, Result<protondb::Fetched, Failure>),
-    Current(u32, Result<players::Fetched<u64>, Failure>),
+    Rating(u32, protondb::Rating),
+    Current(u32, Option<u64>),
+}
+
+/// Why a source gave no answer for one game.
+struct Refusal {
+    message: String,
+    /// How long it asked to wait.
+    wait: Option<Duration>,
+    /// It would answer nothing else now either.
+    ends_pass: bool,
+}
+
+impl Refusal {
+    fn later(wait: Option<Duration>) -> Self {
+        Self {
+            message: "asked to wait".into(),
+            wait,
+            ends_pass: true,
+        }
+    }
+
+    fn failed(message: String) -> Self {
+        Self {
+            message,
+            wait: None,
+            ends_pass: false,
+        }
+    }
+}
+
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Self {
+        Self {
+            ends_pass: matches!(failure, Failure::Offline | Failure::Timeout),
+            ..Self::failed(failure.to_string())
+        }
+    }
+}
+
+/// What a source that is asked game by game said in one pass.
+#[derive(Default)]
+struct Heard {
+    answered: bool,
+    failures: usize,
+    /// The last refusal, or the one that asked for the longest wait.
+    refusal: Option<Refusal>,
+    /// It is not asked again in this pass.
+    ended: bool,
+}
+
+impl Heard {
+    fn note<T>(&mut self, answer: Result<T, Refusal>) -> Option<T> {
+        let refusal = match answer {
+            Ok(value) => {
+                self.answered = true;
+                return Some(value);
+            }
+            Err(refusal) => refusal,
+        };
+        self.failures += 1;
+        self.ended |= refusal.ends_pass || self.failures >= MAX_FAILURES_PER_PASS;
+        if self.refusal.as_ref().is_none_or(|r| r.wait <= refusal.wait) {
+            self.refusal = Some(refusal);
+        }
+        None
+    }
+
+    /// Keep in `store` whether `source` works: it does when it answered for
+    /// one game, whatever it said of another, unless it ended the pass.
+    fn settle(self, store: &mut Store, source: Source, now: u64) {
+        match self.refusal {
+            Some(r) if self.ended || !self.answered => store.failed(source, r.message, r.wait, now),
+            Some(r) => {
+                tracing::info!(target: "game_info", ?source, message = %r.message, "no answer for a game");
+                store.worked(source);
+            }
+            None if self.answered => store.worked(source),
+            None => {}
+        }
+    }
 }
 
 impl Net {
@@ -618,7 +680,7 @@ fn refresh_in(
     let mut done = Refreshed::default();
     let store = &mut snap.store;
     // Aged past `ttl`, or asked for now.
-    let due = |at: u64, ttl: u64| wants.now || now.saturating_sub(at) >= ttl;
+    let due = |at: u64, ttl: u64| wants.now || aged(at, ttl, now);
 
     // Another launcher's games: their Steam version, by title, first, so
     // what is asked below is asked for it too.
@@ -686,10 +748,15 @@ fn refresh_in(
     // A change of status is said only between two lists that both have the
     // game, so a failed fetch or a game just added is never "a change".
     if !snap.dataset.is_empty() {
+        let mut compared = HashSet::new();
         for g in games {
             let Some(id) = steam_of(store, g) else {
                 continue;
             };
+            // Two library games can share an id that the list has twice.
+            if !compared.insert(id) {
+                continue;
+            }
             let Some((entry, _)) = snap.dataset.find(Some(id), &g.title) else {
                 continue;
             };
@@ -733,18 +800,18 @@ fn refresh_in(
     // Per game: what is older than its source allows.
     let mut jobs: Vec<Job> = Vec::new();
     if wants.protondb && !store.resting(Source::Protondb, now) {
-        jobs.extend(
-            ids.iter()
-                .filter(|id| !store.native.contains(id))
-                .filter(|id| {
-                    store
-                        .protondb
-                        .get(id)
-                        .is_none_or(|c| due(c.at, PROTONDB_TTL))
-                })
-                .take(MAX_RATINGS_PER_PASS)
-                .map(|id| Job::Rating(*id)),
-        );
+        // `native` keeps what Steam said of a copy no longer installed, too.
+        let mut due: Vec<(u64, u32)> = ids
+            .iter()
+            .filter(|id| !(installed.contains(id) && store.native.contains(id)))
+            .map(|id| (store.protondb.get(id).map(|c| c.at), *id))
+            .filter(|(at, _)| at.is_none_or(|at| due(at, PROTONDB_TTL)))
+            .map(|(at, id)| (at.unwrap_or(0), id))
+            .collect();
+        // The oldest first, or a large library's last games never have a turn.
+        due.sort_unstable();
+        let first = due.into_iter().take(MAX_RATINGS_PER_PASS);
+        jobs.extend(first.map(|(_, id)| Job::Rating(id)));
     }
     if wants.players && !store.resting(Source::Steam, now) {
         jobs.extend(
@@ -753,10 +820,11 @@ fn refresh_in(
                 .map(|id| Job::Current(*id)),
         );
     }
-    let queue = std::sync::Mutex::new(jobs.into_iter());
-    // A source that failed in this pass is not asked again in it.
-    let halted: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
-    let answers = std::sync::Mutex::new(Vec::new());
+    let queue = Mutex::new(jobs.into_iter());
+    let ratings = Mutex::new(Heard::default());
+    let counts = Mutex::new(Heard::default());
+    let answers = Mutex::new(Vec::new());
+    let ended = |heard: &Mutex<Heard>| locked(heard).ended;
     std::thread::scope(|scope| {
         for _ in 0..WORKERS {
             scope.spawn(|| {
@@ -764,85 +832,44 @@ fn refresh_in(
                     if stop.load(Ordering::Relaxed) {
                         return;
                     }
-                    let Some(job) = queue.lock().ok().and_then(|mut q| q.next()) else {
+                    let Some(job) = locked(&queue).next() else {
                         return;
                     };
                     let answer = match job {
-                        Job::Rating(id) if !halted[0].load(Ordering::Relaxed) => {
-                            let r = (net.rating)(id);
-                            if !matches!(r, Ok(protondb::Fetched::Rating(_))) {
-                                halted[0].store(true, Ordering::Relaxed);
-                            }
-                            Answer::Rating(id, r)
+                        Job::Rating(id) if !ended(&ratings) => {
+                            let r = rating_in((net.rating)(id));
+                            let r = locked(&ratings).note(r);
+                            r.map(|r| Answer::Rating(id, r))
                         }
-                        Job::Current(id) if !halted[1].load(Ordering::Relaxed) => {
-                            let r = (net.current)(id);
-                            if !matches!(
-                                r,
-                                Ok(players::Fetched::Value(_) | players::Fetched::NotCounted)
-                            ) {
-                                halted[1].store(true, Ordering::Relaxed);
-                            }
-                            Answer::Current(id, r)
+                        Job::Current(id) if !ended(&counts) => {
+                            let r = count_in((net.current)(id));
+                            let r = locked(&counts).note(r);
+                            r.map(|r| Answer::Current(id, r))
                         }
-                        _ => continue,
+                        _ => None,
                     };
-                    if let Ok(mut a) = answers.lock() {
-                        a.push(answer);
-                    }
+                    locked(&answers).extend(answer);
                 }
             });
         }
     });
-    for answer in answers.into_inner().unwrap_or_default() {
+    let whole = PoisonError::into_inner;
+    let heard = ratings.into_inner().unwrap_or_else(whole);
+    heard.settle(store, Source::Protondb, now);
+    let heard = counts.into_inner().unwrap_or_else(whole);
+    heard.settle(store, Source::Steam, now);
+    for answer in answers.into_inner().unwrap_or_else(PoisonError::into_inner) {
+        done.changed = true;
         match answer {
-            Answer::Rating(id, Ok(protondb::Fetched::Rating(rating))) => {
-                store.worked(Source::Protondb);
-                store.protondb.insert(
-                    id,
-                    Cached {
-                        value: rating,
-                        at: now,
-                    },
-                );
-                done.changed = true;
+            Answer::Rating(id, value) => {
+                store.protondb.insert(id, Cached { value, at: now });
             }
-            Answer::Rating(_, Ok(protondb::Fetched::Later(wait))) => {
-                store.failed(Source::Protondb, "asked to wait".into(), wait, now);
+            Answer::Current(id, value) => {
+                store.current.insert(id, Cached { value, at: now });
+                if let Some(count) = value {
+                    players::record(store.samples.entry(id).or_default(), now, count);
+                }
             }
-            Answer::Rating(_, Ok(protondb::Fetched::Failed(e))) => {
-                store.failed(Source::Protondb, e, None, now);
-            }
-            Answer::Rating(_, Err(e)) => store.failed(Source::Protondb, e.to_string(), None, now),
-            Answer::Current(id, Ok(players::Fetched::Value(count))) => {
-                store.worked(Source::Steam);
-                store.current.insert(
-                    id,
-                    Cached {
-                        value: Some(count),
-                        at: now,
-                    },
-                );
-                players::record(store.samples.entry(id).or_default(), now, count);
-                done.changed = true;
-            }
-            Answer::Current(id, Ok(players::Fetched::NotCounted)) => {
-                store.current.insert(
-                    id,
-                    Cached {
-                        value: None,
-                        at: now,
-                    },
-                );
-                done.changed = true;
-            }
-            Answer::Current(_, Ok(players::Fetched::Later(wait))) => {
-                store.failed(Source::Steam, "asked to wait".into(), wait, now);
-            }
-            Answer::Current(_, Ok(players::Fetched::Failed(e))) => {
-                store.failed(Source::Steam, e, None, now);
-            }
-            Answer::Current(_, Err(e)) => store.failed(Source::Steam, e.to_string(), None, now),
         }
     }
 
@@ -879,10 +906,42 @@ fn refresh_in(
     (snap, done)
 }
 
+fn locked<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn rating_in(answer: Result<protondb::Fetched, Failure>) -> Result<protondb::Rating, Refusal> {
+    match answer? {
+        protondb::Fetched::Rating(rating) => Ok(rating),
+        protondb::Fetched::Later(wait) => Err(Refusal::later(wait)),
+        protondb::Fetched::Failed(e) => Err(Refusal::failed(e)),
+    }
+}
+
+/// `None`: Steam counts no players for it.
+fn count_in(answer: Result<players::Fetched<u64>, Failure>) -> Result<Option<u64>, Refusal> {
+    match answer? {
+        players::Fetched::Value(count) => Ok(Some(count)),
+        players::Fetched::NotCounted => Ok(None),
+        players::Fetched::Later(wait) => Err(Refusal::later(wait)),
+        players::Fetched::Failed(e) => Err(Refusal::failed(e)),
+    }
+}
+
+fn found_in(
+    answer: Result<steam_search::Fetched, Failure>,
+) -> Result<Option<steam_search::Found>, Refusal> {
+    match answer? {
+        steam_search::Fetched::Found(found) => Ok(found),
+        steam_search::Fetched::Later(wait) => Err(Refusal::later(wait)),
+        steam_search::Fetched::Failed(e) => Err(Refusal::failed(e)),
+    }
+}
+
 /// Look for the Steam version of the games of `games` another launcher
 /// installed and that are not Linux builds, by title: those never looked
 /// for, and those whose answer aged (a month when found, a week when not),
-/// a few in a pass, one after the other; a failure stops the rest.
+/// a few in a pass, the oldest first, one after the other.
 fn search_titles(
     store: &mut Store,
     games: &[GameRef],
@@ -906,50 +965,28 @@ fn search_titles(
     if !wants.any() || store.resting(Source::SteamSearch, now) {
         return;
     }
-    let due: Vec<(String, &str)> = titles
-        .into_iter()
-        .filter(|(key, _)| {
-            store.steam_by_title.get(key).is_none_or(|c| {
-                let ttl = if c.value.is_some() {
-                    SEARCH_FOUND_TTL
-                } else {
-                    SEARCH_NONE_TTL
-                };
-                wants.now || c.stale(ttl, now)
-            })
+    titles.retain(|(key, _)| {
+        store.steam_by_title.get(key).is_none_or(|c| {
+            let ttl = if c.value.is_some() {
+                SEARCH_FOUND_TTL
+            } else {
+                SEARCH_NONE_TTL
+            };
+            wants.now || c.stale(ttl, now)
         })
-        .take(MAX_SEARCHES_PER_PASS)
-        .collect();
-    for (key, title) in due {
-        if stop.load(Ordering::Relaxed) {
-            return;
+    });
+    titles.sort_by_key(|(key, _)| store.steam_by_title.get(key).map(|c| c.at));
+    let mut heard = Heard::default();
+    for (key, title) in titles.into_iter().take(MAX_SEARCHES_PER_PASS) {
+        if heard.ended || stop.load(Ordering::Relaxed) {
+            break;
         }
-        match (net.search)(title) {
-            Ok(steam_search::Fetched::Found(found)) => {
-                store.worked(Source::SteamSearch);
-                store.steam_by_title.insert(
-                    key,
-                    Cached {
-                        value: found,
-                        at: now,
-                    },
-                );
-                done.changed = true;
-            }
-            Ok(steam_search::Fetched::Later(wait)) => {
-                store.failed(Source::SteamSearch, "asked to wait".into(), wait, now);
-                return;
-            }
-            Ok(steam_search::Fetched::Failed(e)) => {
-                store.failed(Source::SteamSearch, e, None, now);
-                return;
-            }
-            Err(e) => {
-                store.failed(Source::SteamSearch, e.to_string(), None, now);
-                return;
-            }
+        if let Some(value) = heard.note(found_in((net.search)(title))) {
+            store.steam_by_title.insert(key, Cached { value, at: now });
+            done.changed = true;
         }
     }
+    heard.settle(store, Source::SteamSearch, now);
 }
 
 /// Forget everything downloaded: the next pass fetches it again.

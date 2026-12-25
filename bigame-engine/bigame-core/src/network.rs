@@ -45,7 +45,7 @@ pub struct Link {
     pub mtu: Option<u32>,
     /// Default gateway.
     pub gateway: Option<IpAddr>,
-    /// Queueing discipline on the root qdisc, e.g. `fq_codel`.
+    /// The queueing discipline packets wait in, e.g. `fq_codel`.
     pub qdisc: Option<String>,
 }
 
@@ -56,13 +56,18 @@ impl Link {
     /// Reported so the UI can say "already good" rather than offering to enable
     /// something that is on: `fq_codel` is the default qdisc on most
     /// distribution kernels, and claiming credit for it would be exactly the
-    /// kind of invented improvement this project refuses to make.
+    /// kind of invented improvement this project refuses to make. Wi-Fi shows
+    /// `noqueue` because the kernel's Wi-Fi stack runs its own `fq_codel`.
     #[must_use]
     pub fn has_modern_qdisc(&self) -> bool {
         self.qdisc
             .as_deref()
-            .is_some_and(|q| matches!(q, "fq_codel" | "cake" | "fq" | "fq_pie"))
+            .is_some_and(|q| is_modern(q) || (q == "noqueue" && self.medium == Medium::WiFi))
     }
+}
+
+fn is_modern(qdisc: &str) -> bool {
+    matches!(qdisc, "fq_codel" | "cake" | "fq" | "fq_pie")
 }
 
 /// Find the interface carrying the default route.
@@ -71,7 +76,7 @@ impl Link {
 #[must_use]
 pub fn primary_link() -> Option<Link> {
     let mut link = primary_link_brief()?;
-    link.qdisc = root_qdisc(&link.name);
+    link.qdisc = qdisc_of(&link.name);
     Some(link)
 }
 
@@ -79,10 +84,14 @@ pub fn primary_link() -> Option<Link> {
 /// only kernel files are read, so a live display can call it every tick.
 #[must_use]
 pub fn primary_link_brief() -> Option<Link> {
-    let (name, gateway) = default_route()?;
+    let table = |name: &str| std::fs::read_to_string(Path::new("/proc/net").join(name));
+    let (name, gateway) = table("route")
+        .ok()
+        .and_then(|t| default_route(&t))
+        .or_else(|| default_route_v6(&table("ipv6_route").ok()?))?;
     let sys = Path::new("/sys/class/net").join(&name);
     Some(Link {
-        medium: medium_of(&name, &sys),
+        medium: medium_of(&sys),
         speed_mbps: read_num(&sys.join("speed"))
             .filter(|s: &i64| *s > 0)
             .and_then(|s| u32::try_from(s).ok()),
@@ -96,10 +105,9 @@ pub fn primary_link_brief() -> Option<Link> {
 /// Parse `/proc/net/route` for the default route's interface and gateway.
 ///
 /// Reading the kernel table directly avoids depending on `ip`/`nmcli` being
-/// installed, and avoids their localised output.
-fn default_route() -> Option<(String, Option<IpAddr>)> {
-    let content = std::fs::read_to_string("/proc/net/route").ok()?;
-    for line in content.lines().skip(1) {
+/// installed, and avoids their localized output.
+fn default_route(table: &str) -> Option<(String, Option<IpAddr>)> {
+    for line in table.lines().skip(1) {
         let mut cols = line.split_whitespace();
         let iface = cols.next()?;
         let dest = cols.next()?;
@@ -117,7 +125,32 @@ fn default_route() -> Option<(String, Option<IpAddr>)> {
     None
 }
 
-fn medium_of(name: &str, sys: &Path) -> Medium {
+/// [`default_route`] for `/proc/net/ipv6_route`, whose lines are the
+/// destination and its prefix length, the source and its, the gateway, the
+/// metric, two counts, the flags and the interface.
+fn default_route_v6(table: &str) -> Option<(String, Option<IpAddr>)> {
+    const RTF_REJECT: u32 = 0x200;
+    let (_, name, gateway) = table
+        .lines()
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            let &[dest, prefix, _, _, gateway, metric, _, _, flags, name] = cols.as_slice() else {
+                return None;
+            };
+            let hex = |field| u32::from_str_radix(field, 16).ok();
+            let is_default = prefix == "00" && dest.bytes().all(|b| b == b'0');
+            if !is_default || hex(flags)? & RTF_REJECT != 0 {
+                return None;
+            }
+            let gateway = u128::from_str_radix(gateway, 16).ok()?;
+            Some((hex(metric)?, name, gateway))
+        })
+        .min_by_key(|(metric, ..)| *metric)?;
+    let gateway = (gateway != 0).then(|| IpAddr::from(std::net::Ipv6Addr::from(gateway)));
+    Some((name.to_owned(), gateway))
+}
+
+fn medium_of(sys: &Path) -> Medium {
     if sys.join("wireless").exists() || sys.join("phy80211").exists() {
         return Medium::WiFi;
     }
@@ -126,7 +159,7 @@ fn medium_of(name: &str, sys: &Path) -> Medium {
     if sys.join("device").exists() {
         return Medium::Ethernet;
     }
-    if name.starts_with("lo") {
+    if std::fs::canonicalize(sys).is_ok_and(|p| p.starts_with("/sys/devices/virtual")) {
         Medium::Virtual
     } else {
         Medium::Unknown
@@ -137,14 +170,37 @@ fn read_num<T: std::str::FromStr>(path: &Path) -> Option<T> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
-fn root_qdisc(iface: &str) -> Option<String> {
+fn qdisc_of(iface: &str) -> Option<String> {
     let out = std::process::Command::new("tc")
         .args(["qdisc", "show", "dev", iface])
         .output()
         .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().find(|l| l.contains(" root "))?;
-    line.split_whitespace().nth(1).map(str::to_owned)
+    queueing(&String::from_utf8_lossy(&out.stdout)).map(str::to_owned)
+}
+
+/// The discipline packets wait in, from `tc qdisc show`: the root one, or
+/// under a root that only gives each hardware queue its own (`mq`), the
+/// queues' own, one without latency management first.
+fn queueing(shown: &str) -> Option<&str> {
+    let (mut root, mut queues) = (None, Vec::new());
+    for line in shown.lines() {
+        let mut words = line.split_whitespace().skip(1);
+        let Some(name) = words.next() else {
+            continue;
+        };
+        match words.nth(1) {
+            Some("root") => root = Some(name),
+            // `clsact` and `ingress` filter packets; none wait in them.
+            Some("parent") if words.next() != Some("ffff:fff1") => queues.push(name),
+            _ => {}
+        }
+    }
+    let root = root?;
+    if !matches!(root, "mq" | "mqprio") {
+        return Some(root);
+    }
+    let slow = queues.iter().find(|q| !is_modern(q));
+    Some(slow.or(queues.first()).copied().unwrap_or(root))
 }
 
 // ── Latency statistics ───────────────────────────────────────────────────────
@@ -368,18 +424,23 @@ pub fn benchmark_resolver(resolver: &Resolver, domains: &[&str], timeout: Durati
     }
 }
 
-/// The resolver with the lowest median lookup latency.
+/// The resolver that lost the fewest lookups, and of those the one with the
+/// lowest median latency.
 ///
 /// Returns `None` when nothing answered. The caller must describe this result
 /// as what it is — a DNS lookup measurement — and must not present it as a
 /// change to in-game latency.
 #[must_use]
 pub fn fastest(results: &[DnsResult]) -> Option<&DnsResult> {
-    results.iter().filter(|r| r.stats.is_some()).min_by(|a, b| {
-        let am = a.stats.as_ref().map_or(f64::MAX, |s| s.median_ms);
-        let bm = b.stats.as_ref().map_or(f64::MAX, |s| s.median_ms);
-        am.total_cmp(&bm)
-    })
+    results
+        .iter()
+        .filter_map(|r| Some((r, r.stats.as_ref()?)))
+        .min_by(|(_, a), (_, b)| {
+            a.lost
+                .cmp(&b.lost)
+                .then(a.median_ms.total_cmp(&b.median_ms))
+        })
+        .map(|(result, _)| result)
 }
 
 /// The one sentence that may be said about a DNS benchmark result, marked
@@ -398,6 +459,40 @@ pub fn dns_disclaimer() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `mq` text is what iproute2 prints for a wired card with several
+    /// hardware queues.
+    #[test]
+    fn the_queues_under_mq_are_judged() {
+        let mq = "qdisc mq 0: root \n\
+                  qdisc fq_codel 0: parent :2 limit 10240p flows 1024 quantum 1514\n\
+                  qdisc fq_codel 0: parent :1 limit 10240p flows 1024 quantum 1514\n\
+                  qdisc clsact ffff: parent ffff:fff1 \n";
+        assert_eq!(queueing(mq), Some("fq_codel"));
+        let one_plain = mq.replacen("fq_codel", "pfifo_fast", 1);
+        assert_eq!(queueing(&one_plain), Some("pfifo_fast"));
+        assert_eq!(
+            queueing(
+                "qdisc cake 8001: root refcnt 2 bandwidth 100Mbit\nqdisc ingress ffff: parent ffff:fff1 \n"
+            ),
+            Some("cake")
+        );
+        assert_eq!(queueing(""), None);
+    }
+
+    #[test]
+    fn only_wifi_manages_latency_without_a_qdisc() {
+        let link = |medium| Link {
+            name: "x".into(),
+            medium,
+            speed_mbps: None,
+            mtu: None,
+            gateway: None,
+            qdisc: Some("noqueue".into()),
+        };
+        assert!(link(Medium::WiFi).has_modern_qdisc());
+        assert!(!link(Medium::Virtual).has_modern_qdisc());
+    }
 
     #[test]
     fn median_resists_a_single_outlier() {
@@ -439,7 +534,7 @@ mod tests {
 
     #[test]
     fn no_samples_yields_no_statistics() {
-        // Zero measurements must not be summarised as zero latency.
+        // Zero measurements must not be summarized as zero latency.
         assert!(LatencyStats::from_samples(Vec::new(), 5).is_none());
     }
 
@@ -518,6 +613,36 @@ mod tests {
     }
 
     #[test]
+    fn a_resolver_that_loses_lookups_is_not_the_fastest() {
+        let mut lossy = result("Lossy", Some(5.0));
+        lossy.stats.as_mut().unwrap().lost = 7;
+        let results = [lossy, result("Steady", Some(8.0))];
+        assert_eq!(fastest(&results).unwrap().resolver.name, "Steady");
+    }
+
+    #[test]
+    fn a_machine_with_only_ipv6_has_a_default_route() {
+        let zeros = "0".repeat(32);
+        let router = "fe800000000000000000000000000001";
+        let line = |dest: &str, prefix, gateway: &str, metric, flags, name| {
+            format!(
+                "{dest} {prefix} {zeros} 00 {gateway} {metric} 00000001 00000000 {flags} {name}\n"
+            )
+        };
+        let table = [
+            line(&zeros, "00", &zeros, "ffffffff", "00200200", "lo"),
+            line(router, "40", &zeros, "00000064", "00000001", "enp1s0"),
+            line(&zeros, "00", router, "00000258", "00000003", "wlan0"),
+            line(&zeros, "00", router, "00000064", "00000003", "enp1s0"),
+        ];
+        assert_eq!(
+            default_route_v6(&table.concat()),
+            Some(("enp1s0".to_owned(), "fe80::1".parse().ok()))
+        );
+        assert_eq!(default_route_v6(&table[..2].concat()), None);
+    }
+
+    #[test]
     fn fastest_ignores_resolvers_that_never_answered() {
         let results = vec![result("Dead", None), result("Google", Some(14.8))];
         assert_eq!(fastest(&results).unwrap().resolver.name, "Google");
@@ -566,17 +691,21 @@ mod tests {
     }
 
     #[test]
-    fn primary_link_follows_the_default_route() {
-        // A machine can have many virtual interfaces (docker bridges,
-        // ZeroTier, Tailscale, veth pairs); whatever comes back must be the
-        // routed one, never a virtual device that merely happens to sort first.
-        let Some(link) = primary_link() else {
-            return; // no connectivity in this environment
-        };
-        assert!(!link.name.is_empty());
-        assert!(!link.name.starts_with("veth"));
-        assert!(!link.name.starts_with("br-"));
-        assert!(!link.name.starts_with("docker"));
-        assert_ne!(link.medium, Medium::Virtual);
+    fn the_routed_interface_wins_over_bridges_listed_first() {
+        let table = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n\
+             docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n\
+             enp7s0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n\
+             enp7s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n";
+        assert_eq!(
+            default_route(table),
+            Some(("enp7s0".to_owned(), Some([192, 168, 1, 1].into())))
+        );
+        let without_default = table.replace("enp7s0\t00000000", "enp7s0\t0000A8C0");
+        assert_eq!(default_route(&without_default), None);
+    }
+
+    #[test]
+    fn an_interface_without_hardware_is_virtual() {
+        assert_eq!(medium_of(Path::new("/sys/class/net/lo")), Medium::Virtual);
     }
 }

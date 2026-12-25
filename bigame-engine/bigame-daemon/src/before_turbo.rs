@@ -77,8 +77,24 @@ pub fn is_pending() -> bool {
 /// The record, brought to this boot when the machine restarted since: no
 /// scheduler outlives one, and power-profiles-daemon keeps its profile, so
 /// one that lost power under a game still has that game's.
-async fn pending(connection: &zbus::Connection) -> Option<BeforeTurbo> {
-    let mut record = BeforeTurbo::load()?;
+///
+/// A damaged record is set aside and counts as none.
+///
+/// # Errors
+/// Returns an error when there is a record that cannot be read or set aside.
+async fn pending(connection: &zbus::Connection) -> anyhow::Result<Option<BeforeTurbo>> {
+    let read = match BeforeTurbo::load() {
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            let kept = crate::set_aside(Path::new(BEFORE_RECORD))
+                .context("the damaged record of what ran before Turbo could not be set aside")?;
+            warn!(error = %e, kept = %kept.display(), "the record of what ran before Turbo is damaged; it was set aside");
+            None
+        }
+        read => read.context("the record of what ran before Turbo could not be read")?,
+    };
+    let Some(mut record) = read else {
+        return Ok(None);
+    };
     let this_boot = kernel_started(connection).await;
     if record.is_from_another_boot(this_boot) {
         record.kernel_started = this_boot;
@@ -92,16 +108,31 @@ async fn pending(connection: &zbus::Connection) -> Option<BeforeTurbo> {
             };
         }
     }
-    Some(record)
+    Ok(Some(record))
+}
+
+/// [`pending`] where nothing can be reported but the journal.
+async fn pending_or_none(connection: &zbus::Connection) -> Option<BeforeTurbo> {
+    pending(connection)
+        .await
+        .inspect_err(|e| warn!("{e:#}"))
+        .ok()
+        .flatten()
 }
 
 /// Whether falcond may have left what a game changed, so that one started
 /// now would take it as the state to restore.
 pub async fn is_in_doubt(connection: &zbus::Connection) -> bool {
-    pending(connection).await.is_some_and(|record| {
-        record.power.is_some_and(|power| power.in_doubt)
-            || record.scheduler.is_some_and(|before| before.in_doubt)
-    })
+    match pending(connection).await {
+        Ok(record) => record.is_some_and(|record| {
+            record.power.is_some_and(|power| power.in_doubt)
+                || record.scheduler.is_some_and(|before| before.in_doubt)
+        }),
+        Err(e) => {
+            warn!("{e:#}");
+            true
+        }
+    }
 }
 
 /// Record what is in force before a stopped falcond is started, after putting
@@ -109,13 +140,14 @@ pub async fn is_in_doubt(connection: &zbus::Connection) -> bool {
 /// recorded: what is in force is falcond's.
 ///
 /// # Errors
-/// Returns an error when it cannot be written: falcond is not to be started
-/// then, or what it changes would have no way back.
+/// Returns an error when the last one cannot be read or this one written:
+/// falcond is not to be started then, or what it changes would have no way
+/// back.
 pub async fn remember(connection: &zbus::Connection, crashed: bool) -> anyhow::Result<()> {
     if is_pending() {
         put_back(connection, crashed).await;
     }
-    let mut record = pending(connection).await.unwrap_or_default();
+    let mut record = pending(connection).await?.unwrap_or_default();
     record.kernel_started = kernel_started(connection).await;
     if record.power.is_none() {
         record.power = power_in_force().await;
@@ -123,8 +155,8 @@ pub async fn remember(connection: &zbus::Connection, crashed: bool) -> anyhow::R
     if record.scheduler.is_none() {
         record.scheduler = Some(scheduler_in_force(connection).await);
     }
-    if let Some(before) = &mut record.scheduler {
-        before.falconds.extend(general_scheduler());
+    if let (Some(before), Some(general)) = (&mut record.scheduler, general_scheduler()) {
+        note_general(before, general);
     }
     save(&record)?;
     // It is there for a machine that loses power under a game, so it and its
@@ -146,9 +178,9 @@ pub async fn remember(connection: &zbus::Connection, crashed: bool) -> anyhow::R
 /// a game's.
 ///
 /// # Errors
-/// Returns an error when it cannot be written.
+/// Returns an error when it cannot be read or written.
 pub async fn adopt(connection: &zbus::Connection, holds_no_game: bool) -> anyhow::Result<()> {
-    let Some(mut record) = pending(connection).await else {
+    let Some(mut record) = pending(connection).await? else {
         let mut record = adopted(connection).await;
         if holds_no_game {
             record.power = power_in_force().await;
@@ -158,16 +190,26 @@ pub async fn adopt(connection: &zbus::Connection, holds_no_game: bool) -> anyhow
     let (Some(before), Some(general)) = (&mut record.scheduler, general_scheduler()) else {
         return Ok(());
     };
-    if before.falconds.contains(&general) {
-        return Ok(());
+    if note_general(before, general) {
+        save(&record)?;
     }
-    before.falconds.push(general);
-    save(&record)
+    Ok(())
+}
+
+/// Add the scheduler falcond's configuration names to those it named before,
+/// once each: [`before_restart`] reads a second name as a change. Returns
+/// whether it was added.
+fn note_general(before: &mut SchedulerBefore, general: String) -> bool {
+    let is_new = !before.falconds.contains(&general);
+    if is_new {
+        before.falconds.push(general);
+    }
+    is_new
 }
 
 /// Keep that falcond crashed before systemd is made to forget it.
 pub async fn note_crash(connection: &zbus::Connection) {
-    if let Some(mut record) = pending(connection).await {
+    if let Some(mut record) = pending_or_none(connection).await {
         put_in_doubt(&mut record);
         save_progress(&record);
     }
@@ -266,8 +308,12 @@ pub fn forget() -> bool {
 /// for the next attempt.
 pub async fn put_back(connection: &zbus::Connection, crashed: bool) -> bool {
     let mut record = match pending(connection).await {
-        Some(record) => record,
-        None => adopted(connection).await,
+        Ok(Some(record)) => record,
+        Ok(None) => adopted(connection).await,
+        Err(e) => {
+            warn!("{e:#}");
+            return false;
+        }
     };
     if crashed {
         put_in_doubt(&mut record);
@@ -504,7 +550,7 @@ fn is_to_undo(
 /// loaded is put back, or it would take that one as the one to put back after
 /// every game. That it `crashed` is kept: systemd forgets it at the restart.
 pub async fn before_restart(connection: &zbus::Connection, crashed: bool) {
-    let Some(mut record) = pending(connection).await else {
+    let Some(mut record) = pending_or_none(connection).await else {
         return;
     };
     if crashed {
@@ -523,7 +569,9 @@ pub async fn before_restart(connection: &zbus::Connection, crashed: bool) {
                 before.in_doubt = false;
                 before.falconds = general;
             } else {
-                before.falconds.extend(general);
+                for name in general {
+                    note_general(before, name);
+                }
             }
         }
     }
@@ -658,6 +706,15 @@ async fn answered<T>(call: impl Future<Output = zbus::Result<T>>) -> zbus::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scheduler_named_again_is_no_change() {
+        let mut before = SchedulerBefore::default();
+        assert!(note_general(&mut before, "lavd".into()));
+        assert!(!note_general(&mut before, "lavd".into()));
+        assert!(note_general(&mut before, "bpfland".into()));
+        assert_eq!(before.falconds, ["lavd", "bpfland"]);
+    }
 
     #[test]
     fn only_falconds_own_scheduler_is_undone() {

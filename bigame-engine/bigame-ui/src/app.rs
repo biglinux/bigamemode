@@ -62,6 +62,8 @@ thread_local! {
     /// how many are running, and whether Quit waits for them.
     static BUSY: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static QUIT_WHEN_DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Quit is asking the person something.
+    static IS_ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Held while work runs that quitting would leave half done; Quit then asks
@@ -75,6 +77,17 @@ impl Busy {
         BUSY.with(|b| b.set(b.get() + 1));
         Self(())
     }
+
+    /// Whether any work holds one.
+    pub fn is_held() -> bool {
+        BUSY.with(std::cell::Cell::get) > 0
+    }
+}
+
+/// Take back *Quit When Finished*: the work ended in something the person has
+/// to read. Called while the work still holds its [`Busy`].
+pub fn stay_open() {
+    QUIT_WHEN_DONE.with(|q| q.set(false));
 }
 
 impl Drop for Busy {
@@ -83,33 +96,46 @@ impl Drop for Busy {
             b.set(b.get().saturating_sub(1));
             b.get()
         });
-        if left == 0 && QUIT_WHEN_DONE.with(std::cell::Cell::get) {
+        if left == 0 && QUIT_WHEN_DONE.with(std::cell::Cell::take) {
             // Out of the drop: quitting tears down what may be dropping us.
+            // Asked again: the work may be a save that was refused.
             glib::idle_add_local_once(|| {
-                if let Some(app) = gtk4::gio::Application::default() {
-                    app.quit();
+                if let Some(app) = gtk4::gio::Application::default().and_downcast() {
+                    request_quit(&app);
                 }
             });
         }
     }
 }
 
-/// Quit, unless work is running that quitting would cut short: then ask,
-/// and quit once it has finished.
+/// Quit, once the person said what becomes of a profile's changes that are not
+/// saved and the work that quitting would cut short has finished.
 fn request_quit(app: &adw::Application) {
-    if BUSY.with(std::cell::Cell::get) == 0 {
-        app.quit();
+    if IS_ASKING.with(|asking| asking.replace(true)) {
+        crate::profile_offer::show_window(app);
         return;
     }
-    let Some(win) = app
-        .active_window()
-        .or_else(|| app.windows().into_iter().next())
-    else {
+    let app = app.clone();
+    glib::spawn_future_local(async move {
+        let may_quit =
+            crate::views::profiles::leave_editors(&app).await && may_leave_work(&app).await;
+        IS_ASKING.with(|asking| asking.set(false));
+        if may_quit {
+            app.quit();
+        }
+    });
+}
+
+/// Whether no work is running that quitting would cut short; otherwise ask
+/// whether to quit once it has finished.
+async fn may_leave_work(app: &adw::Application) -> bool {
+    if !Busy::is_held() {
+        return true;
+    }
+    let Some(win) = crate::profile_offer::show_window(app) else {
         QUIT_WHEN_DONE.with(|q| q.set(true));
-        return;
+        return false;
     };
-    win.set_visible(true);
-    win.present();
     let dialog = adw::AlertDialog::new(
         Some(&i18n("Quit when finished?")),
         Some(&i18n(
@@ -120,19 +146,13 @@ fn request_quit(app: &adw::Application) {
     dialog.add_response("quit", &i18n("Quit When Finished"));
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
-    dialog.connect_response(None, |_, response| {
-        if response != "quit" {
-            return;
-        }
-        if BUSY.with(std::cell::Cell::get) == 0 {
-            if let Some(app) = gtk4::gio::Application::default() {
-                app.quit();
-            }
-        } else {
-            QUIT_WHEN_DONE.with(|q| q.set(true));
-        }
-    });
-    dialog.present(Some(&win));
+    if dialog.choose_future(&win).await != "quit" {
+        stay_open();
+        return false;
+    }
+    let is_done = !Busy::is_held();
+    QUIT_WHEN_DONE.with(|q| q.set(!is_done));
+    is_done
 }
 
 /// Reverse-domain application identifier.
@@ -195,6 +215,9 @@ pub fn run() -> adw::glib::ExitCode {
             Ok(false) => {}
             Err(e) => tracing::warn!(target: "fg", error = %format!("{e:#}"), "could not convert the lsfg-vk configuration"),
         });
+
+        // A launch option half written when the program last ended.
+        std::thread::spawn(bigame_core::launcher_change::take_back_unfinished);
 
         // Profiles saved for a falcond build that read another directory.
         std::thread::spawn(|| {
@@ -296,15 +319,25 @@ pub fn run() -> adw::glib::ExitCode {
         }
     });
 
-    // Quitting (the tray's Quit, Ctrl+Q) resumes what Details paused: the
-    // Resume button goes away with the window, so the programs must not
-    // stay behind frozen.
-    app.connect_shutdown(|_| match bigame_core::processes::resume_all() {
-        0 => {}
-        n => tracing::info!(target: "processes", resumed = n, "paused programs resumed on quit"),
-    });
+    app.connect_shutdown(leave);
 
     app.run_with_args(&args)
+}
+
+/// What quitting (the tray's Quit, Ctrl+Q) still has to do.
+fn leave(app: &adw::Application) {
+    // A window that was closed was saved then.
+    for window in app.windows().iter().filter(|w| w.is_visible()) {
+        if let Some(window) = window.downcast_ref::<adw::ApplicationWindow>() {
+            crate::window::save_geometry(window);
+        }
+    }
+    // The Resume button of Details goes away with the window, so the programs
+    // it paused must not stay behind frozen.
+    match bigame_core::processes::resume_all() {
+        0 => {}
+        n => tracing::info!(target: "processes", resumed = n, "paused programs resumed on quit"),
+    }
 }
 
 /// Ask a running instance whose program was replaced on disk to quit, and
@@ -437,22 +470,56 @@ fn follow_turbo(app: &adw::Application, tray_handle: &std::rc::Rc<tray::TrayHand
 }
 
 /// What the launch settings ask for and the system does not have.
+#[derive(Clone)]
 struct MissingRuntime {
     packages: Vec<String>,
     /// How to install `packages`, worked out on the worker: asking
     /// whether the repositories have them runs pacman.
     install: Option<Vec<String>>,
     install_shell_command: Option<String>,
+    asked: std::time::SystemTime,
 }
 
 impl MissingRuntime {
-    fn read() -> Self {
+    /// Read what is missing. pacman is asked again only about other packages
+    /// than in `last`, or once its package lists were updated.
+    fn read(last: Option<Self>) -> Self {
         let packages = detect_missing_runtime_packages();
-        Self {
-            install: install_missing_packages_action(&packages),
-            install_shell_command: install_missing_packages_shell_command(&packages),
-            packages,
+        if let Some(last) = last
+            && last.packages == packages
+            && last.outlives_the_lists()
+        {
+            return last;
         }
+        // Offered only when every package installs from this system's
+        // repositories.
+        let available = !packages.is_empty()
+            && packages
+                .iter()
+                .all(|p| bigame_core::capabilities::in_repositories(p));
+        Self {
+            install: available
+                .then(|| install_missing_packages_action(&packages))
+                .flatten(),
+            install_shell_command: available
+                .then(|| install_missing_packages_shell_command(&packages))
+                .flatten(),
+            packages,
+            asked: std::time::SystemTime::now(),
+        }
+    }
+
+    /// Whether pacman's package lists are as they were when it was asked.
+    /// `in_repositories` keeps a "no" for a minute, so an answer from the
+    /// minute after an update may be older than it.
+    fn outlives_the_lists(&self) -> bool {
+        std::fs::metadata("/var/lib/pacman/sync")
+            .and_then(|lists| lists.modified())
+            .is_ok_and(|updated| {
+                self.asked
+                    .duration_since(updated)
+                    .is_ok_and(|since| since.as_secs() > 60)
+            })
     }
 }
 
@@ -464,17 +531,22 @@ fn follow_problems(
 ) {
     {
         let error_indicator = std::rc::Rc::clone(error_indicator);
+        let last = std::rc::Rc::new(std::cell::RefCell::new(None));
         crate::standing::subscribe(move |_| {
-            let (tray_handle, error_indicator) = (
+            let (tray_handle, error_indicator, last) = (
                 std::rc::Rc::clone(&tray_handle),
                 std::rc::Rc::clone(&error_indicator),
+                std::rc::Rc::clone(&last),
             );
             glib::spawn_future_local(async move {
-                let missing = gtk4::gio::spawn_blocking(MissingRuntime::read).await;
+                let before: Option<MissingRuntime> = last.borrow().clone();
+                let read = move || MissingRuntime::read(before);
+                let missing = gtk4::gio::spawn_blocking(read).await;
                 // The last standing, which may be newer than the one that
                 // started this reading.
                 if let (Ok(missing), Some(standing)) = (missing, crate::standing::current()) {
                     show_problems(&standing, &missing, &tray_handle, &error_indicator);
+                    last.replace(Some(missing));
                 }
             });
         });
@@ -615,10 +687,8 @@ fn detect_missing_runtime_packages() -> Vec<String> {
 fn install_missing_packages_hint(missing: &[String], runs: Option<String>) -> String {
     if let Some(cmd) = runs {
         return format!(
-            "{}\n1) {}\n2) {}\n3) {}\n\n{}\n{}",
-            i18n("Troubleshooting"),
+            "1) {}\n2) {}\n\n{}\n{}",
             i18n("Install missing packages"),
-            i18n("Restart Big Game Mode"),
             i18n("Open Optimization after starting a game to see what it really got"),
             i18n("Command"),
             cmd
@@ -626,11 +696,9 @@ fn install_missing_packages_hint(missing: &[String], runs: Option<String>) -> St
     }
 
     format!(
-        "{}\n1) {}\n2) {}\n3) {}\n\n{}: {}",
-        i18n("Troubleshooting"),
-        i18n("Install missing packages with your package manager"),
-        i18n("Restart Big Game Mode"),
-        i18n("Open Optimization after starting a game to see what it really got"),
+        "{}\n\n{}\n\n{}: {}",
+        i18n(crate::widgets::optimization::NOT_IN_REPOSITORIES),
+        i18n("Or switch off, in Optimization → Tuning, the setting that needs it."),
         i18n("Missing packages"),
         missing.join(", ")
     )
@@ -638,15 +706,6 @@ fn install_missing_packages_hint(missing: &[String], runs: Option<String>) -> St
 
 #[must_use]
 fn install_missing_packages_action(missing: &[String]) -> Option<Vec<String>> {
-    // Offered only when every package installs from this system's
-    // repositories: otherwise the user is told to use their package manager.
-    if missing.is_empty()
-        || !missing
-            .iter()
-            .all(|p| bigame_core::capabilities::in_repositories(p))
-    {
-        return None;
-    }
     // Prefer pamac-installer (full GUI window with graphical polkit auth).
     if bigame_core::capabilities::which("pamac-installer").is_some() {
         let mut argv = vec!["pamac-installer".to_string()];
@@ -670,15 +729,6 @@ fn install_missing_packages_action(missing: &[String]) -> Option<Vec<String>> {
 
 #[must_use]
 fn install_missing_packages_shell_command(missing: &[String]) -> Option<String> {
-    // Offered only when every package installs from this system's
-    // repositories: otherwise the user is told to use their package manager.
-    if missing.is_empty()
-        || !missing
-            .iter()
-            .all(|p| bigame_core::capabilities::in_repositories(p))
-    {
-        return None;
-    }
     if bigame_core::capabilities::which("pamac-installer").is_some() {
         return Some(format!("pamac-installer {}", missing.join(" ")));
     }

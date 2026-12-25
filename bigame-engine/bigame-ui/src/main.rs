@@ -37,8 +37,8 @@ enum Cli {
     Run,
     /// Print this and exit successfully.
     Print(String),
-    /// An option this program does not take: say so and exit.
-    Unknown(String),
+    /// Wrong arguments: say what is wrong and exit.
+    Refused(String),
 }
 
 /// Read the command line. A question (`--version`, `--help`) or an option
@@ -61,11 +61,15 @@ fn cli(args: &[String]) -> Cli {
             _ => {}
         }
     }
+    let has = |option: &str| args.iter().any(|a| a == option);
     // GApplication's own options pass through to it.
     match args.iter().find(|a| {
         a.starts_with('-') && !KNOWN.contains(&a.as_str()) && !a.starts_with("--gapplication-")
     }) {
-        Some(other) => Cli::Unknown(other.clone()),
+        Some(other) => Cli::Refused(format!("unknown option {other}")),
+        None if has("--network") && !has("--diagnostics") => {
+            Cli::Refused("--network needs --diagnostics".to_owned())
+        }
         None => Cli::Run,
     }
 }
@@ -78,8 +82,8 @@ fn main() -> libadwaita::glib::ExitCode {
             print!("{text}");
             return libadwaita::glib::ExitCode::SUCCESS;
         }
-        Cli::Unknown(option) => {
-            eprint!("bigame-ui: unknown option {option}\n\n{USAGE}");
+        Cli::Refused(why) => {
+            eprint!("bigame-ui: {why}\n\n{USAGE}");
             return libadwaita::glib::ExitCode::from(2);
         }
     }
@@ -106,7 +110,12 @@ fn main() -> libadwaita::glib::ExitCode {
         let mut failed = false;
         for (game, result) in results {
             match result {
-                Ok(_) => println!("restored: {game}"),
+                Ok(done) => {
+                    println!("restored: {game}");
+                    for file in &done.files {
+                        print_left(file);
+                    }
+                }
                 Err(e) => {
                     failed = true;
                     println!("NOT restored: {game} — {e:#}");
@@ -122,6 +131,41 @@ fn main() -> libadwaita::glib::ExitCode {
     init_tracing();
     i18n::init();
     app::run()
+}
+
+/// Print what a restore left in the game or kept a copy of.
+fn print_left(file: &bigame_core::graphics::transaction::FileOutcome) {
+    use bigame_core::graphics::transaction::FileOutcome;
+    match file {
+        FileOutcome::Removed(_) | FileOutcome::Restored(_) | FileOutcome::WasMissing(_) => {}
+        FileOutcome::KeptChanged(path, copy) => {
+            println!(
+                "  left alone, another program changed it: {}",
+                path.display()
+            );
+            if let Some(copy) = copy {
+                println!("  the game's earlier one is in {}", copy.display());
+            }
+        }
+        FileOutcome::Unreachable(path) => {
+            println!("  left behind a folder that is a link: {}", path.display());
+        }
+        FileOutcome::EditedCopyKept(path, copy) => println!(
+            "  your edited {} was kept in {}",
+            path.display(),
+            copy.display()
+        ),
+        FileOutcome::ChangedCopyKept(path, copy) => println!(
+            "  the changed {} was taken out; a copy is in {}",
+            path.display(),
+            copy.display()
+        ),
+        FileOutcome::OriginalKept(path, copy) => println!(
+            "  the original {} has no folder to go back to; kept in {}",
+            path.display(),
+            copy.display()
+        ),
+    }
 }
 
 /// Where Big Game Mode's own records go.
@@ -344,7 +388,12 @@ mod tests {
 
     #[test]
     fn an_unknown_option_is_refused_and_the_known_ones_run() {
-        assert_eq!(cli(&args(&["--versoin"])), Cli::Unknown("--versoin".into()));
+        for wrong in ["--versoin", "--network"] {
+            assert!(
+                matches!(cli(&args(&[wrong])), Cli::Refused(why) if why.contains(wrong)),
+                "{wrong}"
+            );
+        }
         assert_eq!(cli(&args(&[])), Cli::Run);
         assert_eq!(cli(&args(&["--background"])), Cli::Run);
         assert_eq!(cli(&args(&["--diagnostics", "--network"])), Cli::Run);

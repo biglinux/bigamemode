@@ -26,12 +26,17 @@ use gtk4::gio;
 use gtk4::glib;
 use libadwaita as adw;
 
+use bigame_core::profiles::{self, Agreed};
 use bigame_core::recommend::{self, Recommendation};
 use bigame_core::running::GameIdentity;
+use bigame_core::standing::AppliedProfile;
 
 use crate::i18n::{error_text, i18n, tr};
+use crate::widgets::optimization::{Saved, save_or_ask};
 
 const NOTIFICATION_ID: &str = "profile-offer";
+/// What came of answering the offer.
+const RESULT_ID: &str = "profile-result";
 
 /// How long a game must have been running before a profile is offered.
 const SETTLE_SECS: u64 = 20;
@@ -41,37 +46,53 @@ thread_local! {
     /// The pid last announced, so a second report of it is not a second notification.
     static ANNOUNCED: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     static LAST_GAME: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// falcond applied a profile while that game ran.
+    static HAD_PROFILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Games the user asked never to be asked about again.
-fn never_path() -> Option<PathBuf> {
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-    Some(
-        state
-            .join("bigame-mode")
-            .join("profile-offers-declined.json"),
-    )
+fn never_path() -> PathBuf {
+    bigame_core::paths::state_home()
+        .join("bigame-mode")
+        .join("profile-offers-declined.json")
 }
 
 fn declined() -> HashSet<String> {
-    never_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str(&t).ok())
+    bigame_core::whole_file::read(&never_path(), |text| serde_json::from_str(text))
         .unwrap_or_default()
 }
 
-fn decline_forever(process: &str) -> std::io::Result<()> {
+fn decline_forever(process: &str) -> anyhow::Result<()> {
     let mut set = declined();
     set.insert(process.to_owned());
-    let path = never_path().ok_or_else(|| {
-        std::io::Error::other(i18n("no home folder is set (HOME or XDG_STATE_HOME)"))
-    })?;
-    let json = serde_json::to_vec_pretty(&set).map_err(std::io::Error::other)?;
-    crate::settings::write_atomic(&path, &json)?;
+    let json = serde_json::to_vec_pretty(&set)?;
+    bigame_core::whole_file::save(&never_path(), json)?;
     tracing::info!(process, "will not offer a profile for this game again");
     Ok(())
+}
+
+/// Keep "Don't ask again" for `process`. A choice that was not kept is said
+/// in a notification: it is made from one, often with the window hidden.
+fn decline(app: &adw::Application, process: &str) {
+    let Err(e) = decline_forever(process) else {
+        return;
+    };
+    tracing::warn!(process, error = %format!("{e:#}"), "could not save \"Don't ask again\"");
+    let text = i18n("Could not save: %s").replace("%s", &error_text(&e));
+    tell(app, &gio::Notification::new(&text), &text);
+}
+
+/// Send `notification`, and show `text` in the window too when the person is
+/// looking at it.
+fn tell(app: &adw::Application, notification: &gio::Notification, text: &str) {
+    app.send_notification(Some(RESULT_ID), notification);
+    if let Some(overlay) = window_in_front(app).and_then(|w| crate::widgets::toast::in_window(&w)) {
+        overlay.add_toast(crate::widgets::toast::plain(text));
+    }
+}
+
+fn window_in_front(app: &adw::Application) -> Option<gtk4::Window> {
+    app.active_window().filter(GtkWindowExt::is_active)
 }
 
 /// Whether Turbo is on (falcond's unit is active). Asks systemd, so it runs
@@ -83,6 +104,11 @@ fn turbo_is_on() -> bool {
 /// Whether this game should be offered a profile now.
 fn should_offer(game: &GameIdentity) -> bool {
     if !crate::settings::load().offer_profiles {
+        return false;
+    }
+    // falcond matches a profile by this name, and the helper writes none
+    // under it.
+    if !profiles::valid_name(&game.process_name) {
         return false;
     }
     if !turbo_is_on() {
@@ -132,21 +158,19 @@ pub fn install(app: &adw::Application) {
         move |_, param| {
             if let Some(process) = param.and_then(glib::Variant::str) {
                 app.withdraw_notification(NOTIFICATION_ID);
-                // Asked from a notification, often with the window hidden:
-                // a choice that was not kept is said there too.
-                if let Err(e) = decline_forever(process) {
-                    tracing::warn!(process, error = %e, "could not save \"Don't ask again\"");
-                    let n = gio::Notification::new(
-                        &i18n("Could not save: %s").replace("%s", &e.to_string()),
-                    );
-                    app.send_notification(Some(NOTIFICATION_ID), &n);
-                }
+                decline(&app, process);
             }
         }
     ));
     app.add_action(&create);
     app.add_action(&review);
     app.add_action(&never);
+
+    crate::standing::subscribe(|standing| {
+        if standing.game.is_some() && standing.profile != AppliedProfile::None {
+            HAD_PROFILE.set(true);
+        }
+    });
 
     crate::game_watch::subscribe(glib::clone!(
         #[weak]
@@ -164,6 +188,7 @@ pub fn install(app: &adw::Application) {
 fn game_changed(app: &adw::Application, game: Option<&GameIdentity>) {
     let Some(game) = game.cloned() else {
         app.withdraw_notification(NOTIFICATION_ID);
+        let had_profile = HAD_PROFILE.take();
         if let Some(name) = LAST_GAME.with(|g| g.borrow_mut().take())
             && crate::settings::load().notifications_enabled
         {
@@ -175,9 +200,11 @@ fn game_changed(app: &adw::Application, game: Option<&GameIdentity>) {
                     return;
                 }
                 let n = gio::Notification::new(&i18n("%s closed").replace("%s", &name));
-                n.set_body(Some(&i18n(
-                    "Everything the game's profile changed has been put back.",
-                )));
+                if had_profile && gio::spawn_blocking(profile_was_left).await.unwrap_or(false) {
+                    n.set_body(Some(&i18n(
+                        "Everything the game's profile changed has been put back.",
+                    )));
+                }
                 app.send_notification(Some("game-exit"), &n);
             });
         }
@@ -188,6 +215,7 @@ fn game_changed(app: &adw::Application, game: Option<&GameIdentity>) {
     if ANNOUNCED.with(|a| a.replace(Some(game.pid))) == Some(game.pid) {
         return;
     }
+    HAD_PROFILE.set(false);
     LAST_GAME.with(|g| *g.borrow_mut() = Some(game.display_name.clone()));
     let app = app.clone();
     glib::spawn_future_local(async move {
@@ -256,6 +284,18 @@ fn detected_profile() -> Option<String> {
     })
 }
 
+/// Whether falcond says, within a few seconds, that no profile is applied any
+/// more. For a worker thread.
+fn profile_was_left() -> bool {
+    for _ in 0..20 {
+        if running_falcond().is_some_and(|s| s.active_profile.is_none()) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    false
+}
+
 /// What the falcond running now says of itself.
 fn running_falcond() -> Option<bigame_core::status::FalcondStatus> {
     bigame_core::status::current(&bigame_core::turbo::read_backend()?)
@@ -287,32 +327,29 @@ async fn recommendation_for(process: &str) -> Option<(GameIdentity, Recommendati
     Some((game, rec))
 }
 
-/// What creating a profile came to.
-enum Created {
-    /// Saved, and falcond reports it active for the running game.
-    Active,
-    /// Saved; falcond has not switched to it yet (it will at the next start).
-    Saved,
-    /// Not saved.
-    Failed(String),
+/// A profile saved for the running game.
+struct Created {
+    /// falcond reports it active; if not, it will at the game's next start.
+    active: bool,
+    /// Why those it replaces are still there, if any is.
+    left: Vec<anyhow::Error>,
 }
 
-fn save_and_verify(rec: &Recommendation) -> Created {
-    let result = bigame_core::dbus_client::daemon_proxy_blocking()
-        .and_then(|proxy| Ok(proxy.save_profile(&rec.name, &rec.to_falcond())?));
-    if let Err(e) = result {
-        return Created::Failed(error_text(&e));
-    }
+fn save_and_verify(rec: &Recommendation, agreed: Agreed) -> anyhow::Result<Created> {
+    let left = profiles::save_recommended(rec, agreed)?;
     // falcond reloads and rescans; the specific profile supersedes the
     // generic Proton one for the running game. Seen within a few seconds.
     for _ in 0..40 {
         let active = running_falcond().and_then(|s| s.active_profile);
         if active.as_deref() == Some(rec.name.as_str()) {
-            return Created::Active;
+            return Ok(Created { active: true, left });
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
-    Created::Saved
+    Ok(Created {
+        active: false,
+        left,
+    })
 }
 
 fn create_for(app: &adw::Application, process: &str) {
@@ -328,32 +365,55 @@ fn create_for(app: &adw::Application, process: &str) {
             return;
         };
         let saving = rec.clone();
-        let outcome = gio::spawn_blocking(move || save_and_verify(&saving))
-            .await
-            .unwrap_or_else(|_| Created::Failed(i18n("the worker thread failed")));
-        let (title, body) = match &outcome {
-            Created::Active => (
-                i18n("Profile created and active"),
-                format!("{} · {}", game.display_name, rec.name),
-            ),
-            Created::Saved => (
-                i18n("Profile created"),
-                i18n("falcond will apply it the next time the game starts."),
-            ),
-            Created::Failed(e) => (i18n("Could not create the profile"), e.clone()),
+        let save = move |agreed| save_and_verify(&saving, agreed);
+        // No question over the game: the notification says what is there, and
+        // opens it.
+        let outcome = match window_in_front(&app) {
+            Some(window) => save_or_ask(&window, save).await,
+            None => match gio::spawn_blocking(move || save(Agreed::default())).await {
+                Ok(Ok(created)) => Saved::Done(created),
+                Ok(Err(e)) => Saved::Failed(error_text(&e)),
+                Err(_) => Saved::Failed(i18n("the worker thread stopped")),
+            },
         };
-        match &outcome {
-            Created::Active => {
+        let (title, body) = match outcome {
+            Saved::Done(Created { left, .. }) if !left.is_empty() => {
+                tracing::warn!(profile = %rec.name, errors = ?left, "the replaced profile is still there");
+                let left: Vec<String> = left.iter().map(error_text).collect();
+                (
+                    i18n("Profile created"),
+                    i18n("The old profile is still there: %s").replace("%s", &left.join("\n")),
+                )
+            }
+            Saved::Done(Created { active: true, .. }) => {
                 tracing::info!(profile = %rec.name, "profile created and verified active");
+                (
+                    i18n("Profile created and active"),
+                    format!("{} · {}", game.display_name, rec.name),
+                )
             }
-            Created::Saved => tracing::warn!(profile = %rec.name, "profile saved; not yet active"),
-            Created::Failed(e) => {
+            Saved::Done(Created { active: false, .. }) => {
+                tracing::warn!(profile = %rec.name, "profile saved; not yet active");
+                (
+                    i18n("Profile created"),
+                    i18n("falcond will apply it the next time the game starts."),
+                )
+            }
+            Saved::Open(stem) => {
+                crate::views::profiles::open(&stem);
+                return;
+            }
+            Saved::Cancelled => return,
+            Saved::Failed(e) => {
                 tracing::error!(profile = %rec.name, error = %e, "profile not created");
+                (i18n("Could not create the profile"), e)
             }
-        }
+        };
         let notification = gio::Notification::new(&title);
         notification.set_body(Some(&body));
-        app.send_notification(Some("profile-result"), &notification);
+        notification
+            .set_default_action_and_target_value("app.profile-review", Some(&process.to_variant()));
+        tell(&app, &notification, &crate::i18n::labelled(&title, &body));
         crate::game_watch::check();
     });
 }
@@ -362,6 +422,16 @@ fn show_review(app: &adw::Application, process: &str) {
     let app = app.clone();
     let process = process.to_owned();
     glib::spawn_future_local(async move {
+        let named = process.clone();
+        let there = gio::spawn_blocking(move || profiles::existing(&named))
+            .await
+            .ok()
+            .flatten();
+        if let Some(stem) = there {
+            show_window(&app);
+            crate::views::profiles::open(&stem);
+            return;
+        }
         if let Some((game, rec)) = recommendation_for(&process).await {
             // The falcond profile has no GPU in it; what this GPU gets is
             // AI Graphics' answer, read like the page reads it.
@@ -431,6 +501,16 @@ fn decision_row(
     }
 }
 
+/// Bring the application's window to the front, hidden in the tray or not.
+pub fn show_window(app: &adw::Application) -> Option<gtk4::Window> {
+    let window = app
+        .active_window()
+        .or_else(|| app.windows().into_iter().next())?;
+    window.set_visible(true);
+    window.present();
+    Some(window)
+}
+
 fn present_review(
     app: &adw::Application,
     process: &str,
@@ -438,13 +518,7 @@ fn present_review(
     rec: &Recommendation,
     graphics: Option<&str>,
 ) {
-    let window = app
-        .active_window()
-        .or_else(|| app.windows().into_iter().next());
-    if let Some(w) = &window {
-        w.set_visible(true);
-        w.present();
-    }
+    let window = show_window(app);
 
     let list = gtk4::ListBox::new();
     list.add_css_class("boxed-list");
@@ -503,17 +577,9 @@ fn present_review(
     dialog.set_close_response("later");
     let process = process.to_owned();
     let app = app.clone();
-    let anchor = window.clone();
     dialog.connect_response(None, move |_, response| {
-        if never.is_active()
-            && let Err(e) = decline_forever(&process)
-            && let Some(w) = &anchor
-        {
-            crate::widgets::toast::error(
-                w,
-                &i18n("Could not save: %s").replace("%s", &e.to_string()),
-                "",
-            );
+        if never.is_active() {
+            decline(&app, &process);
         }
         if response == "create" {
             create_for(&app, &process);

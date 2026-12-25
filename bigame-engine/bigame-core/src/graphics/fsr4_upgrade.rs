@@ -15,8 +15,9 @@
 //! A game the Steam client starts gets its environment from its launch
 //! options, so that is where the variable goes: written with Steam closed,
 //! backed up and read back ([`crate::steam::set_launch_options`]), and only
-//! what this module recorded adding is ever removed ([`Added`]). A game Heroic starts gets it
-//! in its settings there (`crate::heroic_launch`), both names, since Heroic
+//! what this module recorded adding is ever removed ([`Added`]); for a game
+//! set up before it kept a record, that is the variable alone, wherever it
+//! is. A game Heroic starts gets it in its settings there (`crate::heroic_launch`), both names, since Heroic
 //! runs games with GE-Proton as often as with Valve's Proton: written with
 //! Heroic closed, and only what Big Game Mode wrote is ever removed. It is
 //! never applied by itself: the plan names it, Apply writes it.
@@ -27,7 +28,11 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::error::UserError;
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{Begun, For, LauncherChange, OwnFile, Turn};
 use crate::steam::{COMMAND, is_command, option_words};
+use crate::text::N_;
 
 /// The variable Valve's Proton and Proton-EM read.
 pub const VARIABLE: &str = "FSR4_UPGRADE=1";
@@ -42,13 +47,17 @@ pub struct Added {
     /// its `userdata` id, which stands for that id's account in every Steam
     /// install (the native and the Flatpak each have their own).
     pub account: String,
+    /// The Steam app; unset in a record from before this was kept, which
+    /// stands for any app of the process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
     /// `%command%` went in with the variable: the options had none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command: bool,
 }
 
 /// Whether `options` (Steam launch options) switch the upgrade on, for
-/// either Proton flavour.
+/// either Proton flavor.
 #[must_use]
 pub fn enabled_in(options: &str) -> bool {
     option_words(options)
@@ -118,7 +127,7 @@ pub enum Applied {
 ///
 /// # Errors
 /// Returns an error if Steam's or Heroic's configuration cannot be written
-/// or verified.
+/// or verified, or when Steam has no account here to switch it on in.
 pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
     use crate::heroic_launch::Applied as H;
     let Some(app) = app_id else {
@@ -147,51 +156,100 @@ pub fn apply(process: &str, app_id: Option<&str>, on: bool) -> Result<Applied> {
             .into_iter()
             .map(|u| (u.id, u.config))
             .collect();
-    let mut settings = crate::game_settings::load(process)?;
-    let (last, record) = apply_to_accounts(
+    if on && accounts.is_empty() {
+        anyhow::bail!(UserError::plain(N_(
+            "Steam has no account on this computer yet: open Steam and sign in first"
+        )));
+    }
+    let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
+        return Ok(Applied::SteamRunning);
+    };
+    let settings = crate::game_settings::load(process)?;
+    let Switch {
+        steam,
+        record,
+        last,
+    } = switch(
         &accounts,
+        app,
         on,
         settings.steam_fsr4_upgrade.as_deref(),
         &|config| crate::steam::launch_options(config, app),
-        &|config, value| crate::steam::set_launch_options(config, app, value),
-    )?;
-    if record != settings.steam_fsr4_upgrade {
-        settings.steam_fsr4_upgrade = record;
-        crate::game_settings::save(process, &settings)?;
-    }
+    );
+    turn.make(LauncherChange {
+        own: vec![OwnFile::changed(
+            crate::game_settings::path(process)?,
+            |settings: &mut GameSettings| {
+                settings.steam_fsr4_upgrade = record;
+                settings.steam_owed_off.fsr4 = false;
+            },
+        )?],
+        steam,
+        ..LauncherChange::default()
+    })?;
     // The rest of the user's launch options stays out of the journal, which
     // Logs and the support report export.
     tracing::info!(target: "graphics", app, on, "FSR 4 upgrade launch option written");
     Ok(Applied::SteamLaunchOptions(last))
 }
 
+/// Take the upgrade out for every game whose profile was deleted while Steam
+/// was open. With Steam still open nothing is written and the game says so
+/// ([`Applied::SteamRunning`]), to be tried again.
+#[must_use]
+pub fn sync_deleted() -> Vec<(String, Result<Applied>)> {
+    let mut out = Vec::new();
+    for process in crate::game_settings::names() {
+        if !crate::game_settings::load(&process).is_ok_and(|s| s.steam_owed_off.fsr4) {
+            continue;
+        }
+        match crate::steam_gamescope::written_apps(&process) {
+            Ok(apps) => out.extend(
+                apps.iter()
+                    .map(|app| (process.clone(), apply(&process, Some(app), false))),
+            ),
+            Err(e) => out.push((process, Err(e))),
+        }
+    }
+    out
+}
+
 impl Added {
-    /// Whether this record is of the account `id` whose configuration is
-    /// `config`.
-    fn names(&self, id: &str, config: &std::path::Path) -> bool {
-        self.account == id || std::path::Path::new(&self.account) == config
+    /// Whether this record is of `app` in the account `id` whose
+    /// configuration is `config`.
+    fn names(&self, id: &str, config: &std::path::Path, app: &str) -> bool {
+        (self.account == id || std::path::Path::new(&self.account) == config)
+            && self.app.as_deref().is_none_or(|of| of == app)
     }
 }
 
-/// The launch option switched in every account it belongs in, as one
-/// change: every account's new options are worked out before any is
-/// written, and an account that cannot be written puts back the ones
-/// written before it. Returns the last account's options and what to record
-/// of what was added.
+/// The launch option switched in every account it belongs in.
+struct Switch {
+    /// The accounts whose options change.
+    steam: Vec<crate::steam::Change>,
+    /// What to record of what was added.
+    record: Option<Vec<Added>>,
+    /// The last account's options.
+    last: String,
+}
+
+/// Work out the switch for the game `app`.
 ///
 /// On goes to the accounts that have launch options for the game — the ones
 /// that play it — or, when none has any yet, to every account (Steam keeps
 /// nothing for a game played with its defaults, and which account plays it
 /// cannot be told). Off takes out only what `added` records, from the
-/// accounts it names; with nothing recorded (a game set up before this was
-/// kept), the variable this module writes is taken out wherever it is.
-fn apply_to_accounts(
+/// accounts it names, and keeps the record of one that is not here now; with
+/// nothing recorded (a game set up before this was
+/// kept), the variable this module writes is taken out wherever it is, and
+/// a leading `%command%` stays: it may be the user's.
+fn switch(
     accounts: &[(String, std::path::PathBuf)],
+    app: &str,
     on: bool,
     added: Option<&[Added]>,
     read: &dyn Fn(&std::path::Path) -> Option<String>,
-    write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
-) -> Result<(String, Option<Vec<Added>>)> {
+) -> Switch {
     let playing: Vec<&(String, std::path::PathBuf)> =
         accounts.iter().filter(|(_, c)| read(c).is_some()).collect();
     let targets: Vec<&(String, std::path::PathBuf)> = match (on, added) {
@@ -200,11 +258,10 @@ fn apply_to_accounts(
         (false, None) => accounts.iter().collect(),
         (false, Some(list)) => accounts
             .iter()
-            .filter(|(id, config)| list.iter().any(|a| a.names(id, config)))
+            .filter(|(id, config)| list.iter().any(|a| a.names(id, config, app)))
             .collect(),
     };
-    // Every account's new options first.
-    let mut changes: Vec<(&std::path::Path, String, String)> = Vec::new();
+    let mut steam = Vec::new();
     let mut now_added: Vec<Added> = Vec::new();
     let mut last = String::new();
     for (id, config) in targets {
@@ -214,6 +271,7 @@ fn apply_to_accounts(
                 Some((options, command)) => {
                     now_added.push(Added {
                         account: config.to_string_lossy().into_owned(),
+                        app: Some(app.to_owned()),
                         command,
                     });
                     options
@@ -221,27 +279,19 @@ fn apply_to_accounts(
                 None => current.clone(),
             }
         } else {
-            let command =
-                added.is_none_or(|list| list.iter().any(|a| a.names(id, config) && a.command));
+            let command = added
+                .is_some_and(|list| list.iter().any(|a| a.names(id, config, app) && a.command));
             without_upgrade(&current, command)
         };
         if wanted != current {
-            changes.push((config, current, wanted.clone()));
+            steam.push(crate::steam::Change {
+                config: config.clone(),
+                app: app.to_owned(),
+                before: current,
+                after: wanted.clone(),
+            });
         }
         last = wanted;
-    }
-    let mut written: Vec<(&std::path::Path, &str)> = Vec::new();
-    for (config, before, wanted) in &changes {
-        if let Err(e) = write(config, wanted) {
-            for (done, before) in written.iter().rev() {
-                if let Err(undo) = write(done, before) {
-                    tracing::warn!(target: "graphics", error = %format!("{undo:#}"),
-                        "a Steam account's launch options could not be put back");
-                }
-            }
-            return Err(e);
-        }
-        written.push((config, before));
     }
     let record = if on {
         if now_added.is_empty() {
@@ -250,7 +300,11 @@ fn apply_to_accounts(
             let mut all: Vec<Added> = added
                 .unwrap_or_default()
                 .iter()
-                .filter(|a| !now_added.iter().any(|n| n.account == a.account))
+                .filter(|a| {
+                    !now_added
+                        .iter()
+                        .any(|n| n.account == a.account && (a.app.is_none() || a.app == n.app))
+                })
                 .cloned()
                 .collect();
             all.extend(now_added);
@@ -258,9 +312,20 @@ fn apply_to_accounts(
             Some(all)
         }
     } else {
-        Some(Vec::new())
+        Some(
+            added
+                .unwrap_or_default()
+                .iter()
+                .filter(|a| !accounts.iter().any(|(id, config)| a.names(id, config, app)))
+                .cloned()
+                .collect(),
+        )
     };
-    Ok((last, record))
+    Switch {
+        steam,
+        record,
+        last,
+    }
 }
 
 /// Whether the Steam game `app_id` has the upgrade in its launch options in
@@ -369,6 +434,21 @@ mod tests {
             .collect()
     }
 
+    /// Switch the option and write it, with the record to save.
+    fn switched(
+        accounts: &[(String, std::path::PathBuf)],
+        on: bool,
+        added: Option<&[Added]>,
+        read: &dyn Fn(&std::path::Path) -> Option<String>,
+        write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
+    ) -> Result<(String, Option<Vec<Added>>)> {
+        let switch = switch(accounts, "10", on, added, read);
+        for c in &switch.steam {
+            write(&c.config, &c.after)?;
+        }
+        Ok((switch.last, switch.record))
+    }
+
     #[test]
     fn the_option_goes_only_where_the_game_is_played_and_leaves_only_from_there() {
         // Account "a" plays the game; "b" has never set anything for it.
@@ -378,7 +458,7 @@ mod tests {
             store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
             Ok(())
         };
-        let (_, record) = apply_to_accounts(&ids(&["a", "b"]), true, None, &read, &write).unwrap();
+        let (_, record) = switched(&ids(&["a", "b"]), true, None, &read, &write).unwrap();
         assert_eq!(
             store.get("a").as_deref(),
             Some("FSR4_UPGRADE=1 %command% -novid")
@@ -388,12 +468,13 @@ mod tests {
             record,
             Some(vec![Added {
                 account: "a".into(),
+                app: Some("10".into()),
                 command: true
             }])
         );
         // Off: out of "a" again, as it was.
         let (_, record) =
-            apply_to_accounts(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
+            switched(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
         assert_eq!(store.get("a").as_deref(), Some("-novid"));
         assert_eq!(record, Some(Vec::new()));
 
@@ -405,12 +486,27 @@ mod tests {
             store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
             Ok(())
         };
-        let (_, record) =
-            apply_to_accounts(&ids(&["a", "b"]), true, Some(&[]), &read, &write).unwrap();
+        let (_, record) = switched(&ids(&["a", "b"]), true, Some(&[]), &read, &write).unwrap();
         assert_eq!(record.as_ref().map(Vec::len), Some(1));
-        apply_to_accounts(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
+        switched(&ids(&["a", "b"]), false, record.as_deref(), &read, &write).unwrap();
         assert_eq!(store.get("a").as_deref(), Some(""));
         assert_eq!(store.get("b").as_deref(), Some("FSR4_UPGRADE=1 %command%"));
+    }
+
+    #[test]
+    fn off_without_a_record_leaves_the_command() {
+        let store = Accounts::new(&[
+            ("a", "FSR4_UPGRADE=1 %command% -x"),
+            ("b", "%command% -novid"),
+        ]);
+        let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
+        let write = |c: &std::path::Path, v: &str| {
+            store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
+            Ok(())
+        };
+        switched(&ids(&["a", "b"]), false, None, &read, &write).unwrap();
+        assert_eq!(store.get("a").as_deref(), Some("%command% -x"));
+        assert_eq!(store.get("b").as_deref(), Some("%command% -novid"));
     }
 
     #[test]
@@ -427,15 +523,16 @@ mod tests {
             ("1234".to_owned(), std::path::PathBuf::from("/native")),
             ("1234".to_owned(), std::path::PathBuf::from("/flatpak")),
         ];
-        let (_, record) = apply_to_accounts(&accounts, true, None, &read, &write).unwrap();
+        let (_, record) = switched(&accounts, true, None, &read, &write).unwrap();
         assert_eq!(
             record,
             Some(vec![Added {
                 account: "/native".into(),
+                app: Some("10".into()),
                 command: true
             }])
         );
-        apply_to_accounts(&accounts, false, record.as_deref(), &read, &write).unwrap();
+        switched(&accounts, false, record.as_deref(), &read, &write).unwrap();
         assert_eq!(store.get("/native").as_deref(), Some("-x"));
         assert_eq!(
             store.get("/flatpak").as_deref(),
@@ -451,27 +548,30 @@ mod tests {
         .unwrap();
         let old = [Added {
             account: "1234".into(),
+            app: None,
             command: false,
         }];
-        apply_to_accounts(&accounts, false, Some(&old), &read, &write).unwrap();
+        switched(&accounts, false, Some(&old), &read, &write).unwrap();
         assert_eq!(store.get("/native").as_deref(), Some("%command% -x"));
         assert_eq!(store.get("/flatpak").as_deref(), Some("%command%"));
     }
 
     #[test]
-    fn an_account_that_cannot_be_written_puts_back_the_ones_before_it() {
-        let store = Accounts::new(&[("a", "-x"), ("b", "-y")]);
+    fn off_keeps_the_record_of_an_account_not_here_now() {
+        let store = Accounts::new(&[("a", "FSR4_UPGRADE=1 %command%")]);
         let read = |c: &std::path::Path| store.0.borrow().get(c).cloned();
         let write = |c: &std::path::Path, v: &str| {
-            anyhow::ensure!(
-                c != std::path::Path::new("b") || !v.contains(VARIABLE),
-                "read-only"
-            );
             store.0.borrow_mut().insert(c.to_path_buf(), v.to_owned());
             Ok(())
         };
-        assert!(apply_to_accounts(&ids(&["a", "b"]), true, None, &read, &write).is_err());
-        assert_eq!(store.get("a").as_deref(), Some("-x"), "put back");
-        assert_eq!(store.get("b").as_deref(), Some("-y"));
+        let added = |account: &str| Added {
+            account: account.into(),
+            app: Some("10".into()),
+            command: true,
+        };
+        let both = [added("a"), added("b")];
+        let (_, record) = switched(&ids(&["a"]), false, Some(&both), &read, &write).unwrap();
+        assert_eq!(store.get("a").as_deref(), Some(""));
+        assert_eq!(record, Some(vec![added("b")]));
     }
 }

@@ -1,7 +1,7 @@
 # Maintainer: Rafael Ruscher <rruscher@gmail.com>
 
 pkgname=bigame-mode
-pkgver=3.1.0
+pkgver=3.1.1
 pkgrel=1
 pkgdesc="Big Game Mode, BigLinux's game mode: Turbo and per-game profiles on falcond, each game's Linux compatibility, anti-cheat and players, AI Graphics (OptiScaler) and a live view of what each game really gets"
 arch=('x86_64')
@@ -150,11 +150,11 @@ build() {
         -o locale/merged/com.biglinux.BiGameMode.metainfo.xml
     msgfmt --xml -d locale --template=data/com.biglinux.BiGameMode.policy \
         -o locale/merged/com.biglinux.BiGameMode.policy
-    # msgfmt tags a translation with a BCP 47 name (pt-BR). polkit looks one
-    # up by the POSIX locale name (pt_BR), then by the language alone (pt),
-    # and never matches pt-BR: asked for pt_BR, polkit 127 served another
+    # msgfmt tags a translation with a BCP 47 name (pt-BR, zh-Hant-TW). polkit
+    # looks one up by the POSIX locale name (pt_BR), then by the language alone
+    # (pt), and never matches pt-BR: asked for pt_BR, polkit 127 served another
     # policy's pt text over its pt-BR one. Back to the POSIX form.
-    sed -E -i 's/xml:lang="([a-z]{2,3})-([A-Z]{2})"/xml:lang="\1_\2"/g' \
+    sed -E -i 's/xml:lang="([a-z]{2,3})(-[A-Z][a-z]{3})?-([A-Z]{2})"/xml:lang="\1_\3"/g' \
         locale/merged/com.biglinux.BiGameMode.policy
 }
 
@@ -213,6 +213,13 @@ package() {
         lang=$(basename "$(dirname "$(dirname "${mo}")")")
         install -Dm644 "${mo}" \
             "${pkgdir}/usr/share/locale/${lang}/LC_MESSAGES/${pkgname}.mo"
+    done
+    # gettext looks for zh_HK, then zh, and never for another country's
+    # catalogue: Hong Kong and Macau read the traditional one, and every other
+    # Chinese locale (Singapore) the simplified one.
+    for lang in zh:zh_CN zh_HK:zh_TW zh_MO:zh_TW; do
+        install -Dm644 "locale/mo/${lang#*:}/LC_MESSAGES/${pkgname}.mo" \
+            "${pkgdir}/usr/share/locale/${lang%:*}/LC_MESSAGES/${pkgname}.mo"
     done
 
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"

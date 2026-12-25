@@ -16,7 +16,7 @@ use crate::models::{FrameGenSettings, UpscalingSettings};
 use crate::text::N_;
 
 /// Combined video configuration stored as a single TOML file.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VideoConfig {
     /// Spatial upscaling pipeline (Gamescope, Wine FSR, vkBasalt).
@@ -25,7 +25,9 @@ pub struct VideoConfig {
     pub frame_gen: FrameGenSettings,
 }
 
-fn config_path() -> PathBuf {
+/// Where the launch settings are kept.
+#[must_use]
+pub fn config_path() -> PathBuf {
     config_dir().join("bigame-mode").join("video.toml")
 }
 
@@ -33,7 +35,9 @@ fn config_dir() -> PathBuf {
     crate::paths::config_home()
 }
 
-/// Load video config from disk. Returns defaults on any error (missing file, parse fail).
+/// The launch settings kept, or the defaults: with no file, and with one that
+/// is not TOML, of which a copy is kept beside it. A value this version does
+/// not know, of a newer one, reads as its default and stays in the file.
 #[must_use]
 pub fn load() -> VideoConfig {
     load_from(&config_path())
@@ -46,13 +50,42 @@ pub fn load() -> VideoConfig {
 /// threads races them and can write into the real user profile.
 #[must_use]
 pub fn load_from(path: &Path) -> VideoConfig {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| toml::from_str(&s).ok())
+    crate::whole_file::read(path, str::parse::<toml::Table>)
+        .map(known)
         .unwrap_or_default()
 }
 
-/// Persist video config to `$XDG_CONFIG_HOME/bigame-mode/video.toml`.
+/// The settings `file` holds, each value that does not read left at its
+/// default.
+fn known(file: toml::Table) -> VideoConfig {
+    if let Ok(cfg) = file.clone().try_into() {
+        return cfg;
+    }
+    let mut good = toml::Table::new();
+    for (section, values) in file {
+        let toml::Value::Table(values) = values else {
+            continue;
+        };
+        for (key, value) in values {
+            let mut with = good.clone();
+            let entry = with
+                .entry(&section)
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let toml::Value::Table(entry) = entry {
+                entry.insert(key, value);
+            }
+            if with.clone().try_into::<VideoConfig>().is_ok() {
+                good = with;
+            }
+        }
+    }
+    good.try_into().unwrap_or_default()
+}
+
+/// Change the launch settings from `was` to `now`: only the values that
+/// differ are written, over the file as it is at this moment, so a change
+/// made elsewhere and what another version wrote stay. A copy of a file that
+/// is not TOML is kept beside it, as `video.toml.unusable`.
 ///
 /// Also writes the corresponding systemd user environment.d snippet so the
 /// computed env vars (Wine FSR, vkBasalt) reach game processes spawned
@@ -63,26 +96,65 @@ pub fn load_from(path: &Path) -> VideoConfig {
 /// do not get the change, and the caller says so.
 ///
 /// # Errors
-/// Returns error if directory creation or file write fails.
-pub fn save(cfg: &VideoConfig) -> Result<Option<anyhow::Error>> {
-    save_to(cfg, &config_path())?;
+/// Returns an error if the file exists and cannot be read, or cannot be
+/// written.
+pub fn change(was: &VideoConfig, now: &VideoConfig) -> Result<Option<anyhow::Error>> {
+    let saved = change_at(&config_path(), was, now)?;
     // The settings are saved either way; the session part is reported apart.
-    let unsynced = write_env_file(cfg).err();
+    let unsynced = write_env_file(&saved).err();
     if let Some(e) = &unsynced {
         tracing::warn!(error = %format!("{e:#}"), "saved, but the session environment was not updated");
     }
     Ok(unsynced)
 }
 
-/// Persist video config to a specific file, without touching `environment.d`.
-///
-/// # Errors
-/// Returns an error if directory creation or file write fails.
-pub fn save_to(cfg: &VideoConfig, path: &Path) -> Result<()> {
-    let content = toml::to_string_pretty(cfg).context("serialize video config")?;
+/// [`change`] in the file at `path`, without touching `environment.d`: the
+/// settings the file then holds.
+fn change_at(path: &Path, was: &VideoConfig, now: &VideoConfig) -> Result<VideoConfig> {
+    let mut file = match std::fs::read(path) {
+        Ok(bytes) => settings_table(&bytes).unwrap_or_else(|e| {
+            crate::whole_file::keep_copy(path, &bytes, &format!("{e:#}"));
+            toml::Table::new()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+    };
+    let table = |cfg| toml::Table::try_from(cfg).context("serialize video config");
+    lay_over(&mut file, &table(was)?, &table(now)?);
+    let content = toml::to_string_pretty(&file).context("serialize video config")?;
     // Written in one rename: a file cut short by a crash or a full disk
     // reads as no file, and every setting in it would fall back to default.
-    crate::turbo_preset::write_atomic(path, &content).context("write video config")
+    crate::whole_file::save(path, &content).context("write video config")?;
+    Ok(known(file))
+}
+
+/// What a settings file holds, unknown keys and values included.
+fn settings_table(bytes: &[u8]) -> Result<toml::Table> {
+    Ok(std::str::from_utf8(bytes)?.parse()?)
+}
+
+/// Bring `file` to every value `now` has and `was` does not.
+fn lay_over(file: &mut toml::Table, was: &toml::Table, now: &toml::Table) {
+    let none = toml::Table::new();
+    for (key, value) in now {
+        if let toml::Value::Table(value) = value {
+            let was = was
+                .get(key)
+                .and_then(toml::Value::as_table)
+                .unwrap_or(&none);
+            let entry = file
+                .entry(key)
+                .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+            if let toml::Value::Table(entry) = entry {
+                lay_over(entry, was, value);
+            }
+        } else if was.get(key) != Some(value) {
+            file.insert(key.clone(), value.clone());
+        }
+    }
+    for key in was.keys().filter(|key| !now.contains_key(*key)) {
+        file.remove(key);
+    }
 }
 
 /// The session environment file: `~/.config/environment.d/bigame-mode.conf`.
@@ -131,6 +203,19 @@ pub fn write_env_file(cfg: &VideoConfig) -> Result<()> {
     Ok(())
 }
 
+/// `value` as environment.d(5) reads it back: `$` starts a variable there, and
+/// a backslash escapes.
+fn environment_d_value(value: &str) -> String {
+    if !value.contains(['\\', '"', '\'', '$']) {
+        return value.to_owned();
+    }
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "$$");
+    format!("\"{escaped}\"")
+}
+
 /// The environment.d file at `path` holding `env`, or no file for none.
 fn write_env_file_at(path: &Path, env: &HashMap<String, String>) -> Result<()> {
     if env.is_empty() {
@@ -144,11 +229,10 @@ fn write_env_file_at(path: &Path, env: &HashMap<String, String>) -> Result<()> {
     keys.sort();
     let mut content = String::from("# Managed by BiGameMode. Do not edit manually.\n");
     for k in keys {
-        // environment.d is KEY=VALUE per line, no quoting required for our values.
-        let _ = writeln!(content, "{}={}", k, env[k]);
+        let _ = writeln!(content, "{k}={}", environment_d_value(&env[k]));
     }
     // The next login reads it whole or not at all.
-    crate::turbo_preset::write_atomic(path, &content).context("write env file")
+    crate::whole_file::save(path, &content).context("write env file")
 }
 
 /// Bring the running session to `cfg`'s variables with the Turbo preset in
@@ -195,10 +279,10 @@ pub fn sync_session_env_with(
 /// every Vulkan program, and at any value it keeps the layer for games out
 /// of Steam's games ([`crate::vkbasalt_layer`]).
 ///
-/// What the login put there from an older `environment.d` cannot be unset
-/// (systemd 261, see [`session_change`]): it is held at `0` until the next
-/// login, which no longer reads it. Games then get vkBasalt through their
-/// own launch only.
+/// What the login put there from `environment.d` cannot be unset (systemd
+/// 261, see [`session_change`]) and is held at `0`: until the next login for
+/// a file Big Game Mode 3.0.0 wrote, in every session for one of the
+/// person's own. Games then get vkBasalt through their own launch only.
 fn keep_vkbasalt_out() -> Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     /// The login holds the switch: unsetting it again would only bring the
@@ -226,25 +310,21 @@ fn keep_vkbasalt_out() -> Result<()> {
     FROM_THE_LOGIN.store(true, Ordering::Relaxed);
     let off = format!("{switch}=0");
     change_manager_environment(&[], std::slice::from_ref(&off))?;
-    if now()?.as_deref() != Some("0") {
+    let held = now()?;
+    if held.as_deref() != Some("0") {
         anyhow::bail!(UserError::with(
             N_("the session environment did not change: missing %s, still set %s"),
-            [off, String::new()]
+            [off, format!("{switch}={}", held.unwrap_or_default())]
         ));
     }
     tracing::warn!(
-        "the login put vkBasalt's switch in the session; it is held off until the next login"
+        "the login puts vkBasalt's switch in the session, where it reaches every program; it is held off"
     );
     Ok(())
 }
 
 /// What [`sync_session_env`] brings the running session to: `cfg`'s
-/// variables with the Turbo preset in force laid over them.
-#[must_use]
-pub fn session_env(cfg: &VideoConfig) -> HashMap<String, String> {
-    session_env_with(cfg, &crate::turbo_preset::layer())
-}
-
+/// variables with a Turbo preset's `layer` over them.
 fn session_env_with(
     cfg: &VideoConfig,
     layer: &crate::turbo_preset::Layer,
@@ -432,6 +512,7 @@ fn read_back(unset: &[String], set: &[String], now: &[String]) -> ReadBack {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "moves what the tests move")]
 mod tests {
     use super::*;
 
@@ -584,24 +665,98 @@ mod tests {
         cfg.upscaling.gamescope_sharpness = 7;
         cfg.frame_gen.enabled = true;
 
-        save_to(&cfg, &path).expect("save should succeed");
-        let loaded = load_from(&path);
-
-        assert!(loaded.upscaling.gamescope_enabled);
-        assert_eq!(loaded.upscaling.gamescope_sharpness, 7);
-        assert!(loaded.frame_gen.enabled);
+        let saved = change_at(&path, &VideoConfig::default(), &cfg).unwrap();
+        assert_eq!(saved, cfg);
+        assert_eq!(load_from(&path), cfg);
 
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_change_keeps_what_it_does_not_touch() {
+        let path = temp_config("change");
+        // Since the page read it: the sharpness set by hand, and a key of
+        // another version.
+        std::fs::write(
+            &path,
+            "later = 1\n[upscaling]\ngamescope_sharpness = 9\nvkbasalt_config_path = \"/a\"\nother = true\n",
+        )
+        .unwrap();
+        let mut was = VideoConfig::default();
+        was.upscaling.vkbasalt_config_path = Some("/a".to_owned());
+        let mut now = VideoConfig::default();
+        now.upscaling.wine_fsr_enabled = true;
+        let saved = change_at(&path, &was, &now).unwrap();
+        assert!(saved.upscaling.wine_fsr_enabled);
+        assert_eq!(saved.upscaling.gamescope_sharpness, 9);
+        assert_eq!(saved.upscaling.vkbasalt_config_path, None);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("later = 1") && text.contains("other = true"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn an_unknown_value_leaves_the_others_as_they_are() {
+        let path = temp_config("newer");
+        std::fs::write(
+            &path,
+            "[upscaling]\ngamescope_enabled = true\nwine_fsr_mode = \"ultra_plus\"\n\n[frame_gen]\nenabled = true\n",
+        )
+        .unwrap();
+        let was = load_from(&path);
+        assert!(was.upscaling.gamescope_enabled && was.frame_gen.enabled);
+        let mut now = was.clone();
+        now.upscaling.vkbasalt_enabled = !was.upscaling.vkbasalt_enabled;
+        assert_eq!(change_at(&path, &was, &now).unwrap(), now);
+        assert_eq!(load_from(&path), now);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("wine_fsr_mode = \"ultra_plus\""), "{text}");
+        assert!(!path.with_file_name("video.toml.unusable").exists());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_beside_the_new_one() {
+        let path = temp_config("damaged");
+        std::fs::write(&path, b"[upscaling\nwine").unwrap();
+        let mut now = VideoConfig::default();
+        now.upscaling.wine_fsr_enabled = true;
+        change_at(&path, &VideoConfig::default(), &now).unwrap();
+        assert_eq!(load_from(&path), now);
+        assert_eq!(
+            std::fs::read(path.with_file_name("video.toml.unusable")).unwrap(),
+            b"[upscaling\nwine"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// The expected lines were read back by systemd's
+    /// `30-systemd-environment-d-generator`.
+    #[test]
+    fn a_path_reaches_the_session_as_it_is() {
+        for (value, line) in [
+            ("/h/a b.conf", "/h/a b.conf"),
+            (
+                "dxgi.maxFrameRate = 60; d3d9.x = 1",
+                "dxgi.maxFrameRate = 60; d3d9.x = 1",
+            ),
+            (
+                r#"/h/my $HOME\x/a "b" c'.conf"#,
+                r#""/h/my $$HOME\\x/a \"b\" c'.conf""#,
+            ),
+        ] {
+            assert_eq!(environment_d_value(value), line);
+        }
     }
 
     #[test]
     fn the_files_are_replaced_whole() {
         let path = temp_config("atomic");
         let dir = path.parent().unwrap().to_path_buf();
-        let mut cfg = VideoConfig::default();
-        save_to(&cfg, &path).unwrap();
+        let defaults = VideoConfig::default();
+        let mut cfg = defaults.clone();
         cfg.upscaling.gamescope_sharpness = 9;
-        save_to(&cfg, &path).unwrap();
+        change_at(&path, &defaults, &cfg).unwrap();
         assert_eq!(load_from(&path).upscaling.gamescope_sharpness, 9);
         let env_file = dir.join("environment.d").join("bigame-mode.conf");
         let env = HashMap::from([
@@ -627,7 +782,7 @@ mod tests {
         let kept = dir.join("dotfiles-video.toml");
         std::fs::rename(&path, &kept).unwrap();
         std::os::unix::fs::symlink(&kept, &path).unwrap();
-        save_to(&cfg, &path).unwrap();
+        change_at(&path, &defaults, &cfg).unwrap();
         assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
         assert_eq!(load_from(&kept).upscaling.gamescope_sharpness, 9);
         // Nothing to put in the session: no file at all.
@@ -643,6 +798,8 @@ mod tests {
 
         std::fs::write(&path, b"this is not toml {{{").unwrap();
         assert!(!load_from(&path).upscaling.gamescope_enabled);
+        let kept = path.with_file_name("video.toml.unusable");
+        assert_eq!(std::fs::read(kept).unwrap(), b"this is not toml {{{");
 
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }

@@ -9,8 +9,9 @@
 //! What is known about releases comes from the project's GitHub releases,
 //! held to the same checks as a download ([`optiscaler::parse_releases`]):
 //! stable, one archive, a published SHA-256. The list is cached beside the
-//! downloads and refreshed at most once a day, and only when a page that
-//! needs it is open — never during a game's launch.
+//! downloads and refreshed at most once a day, an hour after a try that
+//! failed, and only when a page that needs it is open: never during a game's
+//! launch.
 
 use std::path::{Path, PathBuf};
 
@@ -33,11 +34,18 @@ const MAX_API_RESPONSE: u64 = 4 << 20;
 /// How long a fetched list is used before it is fetched again.
 pub const REFRESH_AFTER_SECS: u64 = 24 * 60 * 60;
 
+/// How long after a failed fetch the next one is made: without a network each
+/// takes up to 20 seconds.
+const RETRY_AFTER_SECS: u64 = 60 * 60;
+
 /// The releases known on this machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Known {
     /// Unix time of the last successful fetch (0: never).
     pub fetched_at: u64,
+    /// Unix time of the last fetch that failed since (0: none).
+    #[serde(default)]
+    tried_at: u64,
     /// Stable releases, newest first.
     pub releases: Vec<Release>,
 }
@@ -55,10 +63,12 @@ impl Known {
         self.releases.iter().find(|r| r.version == version)
     }
 
-    /// Whether the list is older than [`REFRESH_AFTER_SECS`] at `now`.
+    /// Whether the list is older than [`REFRESH_AFTER_SECS`] at `now`, or
+    /// was fetched while the clock was ahead of it.
     #[must_use]
     pub fn stale(&self, now: u64) -> bool {
-        now.saturating_sub(self.fetched_at) >= REFRESH_AFTER_SECS
+        now.checked_sub(self.fetched_at)
+            .is_none_or(|age| age >= REFRESH_AFTER_SECS)
     }
 }
 
@@ -76,12 +86,7 @@ pub fn load(cache: &Path) -> Known {
 }
 
 fn save(cache: &Path, known: &Known) -> Result<()> {
-    std::fs::create_dir_all(cache)?;
-    let path = known_path(cache);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(known)?)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    crate::whole_file::save(&known_path(cache), serde_json::to_string_pretty(known)?)
 }
 
 /// Fetch the release list from GitHub and save it.
@@ -126,6 +131,7 @@ pub fn refresh(cache: &Path) -> Result<Known> {
     );
     let known = Known {
         fetched_at: crate::unix_now(),
+        tried_at: 0,
         releases,
     };
     save(cache, &known)?;
@@ -138,14 +144,24 @@ pub fn refresh(cache: &Path) -> Result<Known> {
 /// (offline, rate-limited) keeps the saved list: an update offer can wait.
 #[must_use]
 pub fn load_fresh(cache: &Path) -> Known {
-    let known = load(cache);
-    if !known.stale(crate::unix_now()) {
+    fresh(cache, crate::unix_now(), refresh)
+}
+
+fn fresh(cache: &Path, now: u64, fetch: impl FnOnce(&Path) -> Result<Known>) -> Known {
+    let mut known = load(cache);
+    let tried = now.checked_sub(known.tried_at);
+    if !known.stale(now) || tried.is_some_and(|age| age < RETRY_AFTER_SECS) {
         return known;
     }
-    match refresh(cache) {
+    match fetch(cache) {
         Ok(k) => k,
         Err(e) => {
             tracing::info!(target: "graphics", error = %e, "OptiScaler release list not refreshed");
+            known.tried_at = now;
+            if let Err(e) = save(cache, &known) {
+                tracing::warn!(target: "graphics", error = %format!("{e:#}"),
+                    "the time of the failed try was not kept");
+            }
             known
         }
     }
@@ -270,6 +286,7 @@ mod tests {
     fn known(vs: &[&str]) -> Known {
         Known {
             fetched_at: 100,
+            tried_at: 0,
             releases: vs.iter().map(|v| rel(v)).collect(),
         }
     }
@@ -415,5 +432,27 @@ mod tests {
         assert_eq!(load(dir.path()), k);
         assert!(!k.stale(100 + REFRESH_AFTER_SECS - 1));
         assert!(k.stale(100 + REFRESH_AFTER_SECS));
+        assert!(k.stale(99), "fetched after now: the clock was wrong");
+    }
+
+    #[test]
+    fn a_failed_fetch_is_tried_again_an_hour_later() {
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), &known(&["0.9.4"])).unwrap();
+        let later = 100 + REFRESH_AFTER_SECS;
+        for (now, asked) in [
+            (later, true),
+            (later + RETRY_AFTER_SECS - 1, false),
+            (later + RETRY_AFTER_SECS, true),
+            (later, true), // the clock was ahead
+        ] {
+            let mut calls = 0;
+            let kept = fresh(dir.path(), now, |_| {
+                calls += 1;
+                bail!("offline")
+            });
+            assert_eq!(calls == 1, asked, "{now}");
+            assert_eq!(kept.releases, known(&["0.9.4"]).releases);
+        }
     }
 }

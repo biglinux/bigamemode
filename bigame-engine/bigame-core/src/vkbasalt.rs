@@ -11,6 +11,8 @@
 //! the style is written only after the shaders are in place: downloaded on
 //! request from pinned commits, each checked against its SHA-256.
 
+use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -201,16 +203,75 @@ pub fn style_config(style: Style, dir: &Path) -> Option<String> {
              # Nara Linux style, by Narayan (Nara Linux channel): {NARA_VIDEO}\n\
              # Shaders from ReShade (crosire/reshade-shaders) and SweetFX (CeeJayDK/SweetFX).\n\
              {}",
-            NARA_TEMPLATE.replace(TEMPLATE_DIR, &dir.to_string_lossy())
+            with_shaders_in(NARA_TEMPLATE, dir)
         )),
     }
 }
 
+/// `template` with its shader folder replaced by `dir`. Each path is quoted:
+/// vkBasalt drops the spaces of a value outside quotes, and ends the game when
+/// a shader is not found.
+fn with_shaders_in(template: &str, dir: &Path) -> String {
+    let mut out = String::with_capacity(template.len());
+    for line in template.lines() {
+        let path = line
+            .split_once(" = ")
+            .and_then(|(key, path)| Some((key, path.strip_prefix(TEMPLATE_DIR)?)));
+        let _ = match path {
+            Some((key, rest)) => writeln!(out, "{key} = \"{}{rest}\"", dir.display()),
+            None => writeln!(out, "{line}"),
+        };
+    }
+    out
+}
+
+/// What `curl` is given to download `url` into `part`: HTTPS only, redirects
+/// only to HTTPS, failing on HTTP errors and on more than `MAX_SHADER` bytes.
+fn curl_arguments(url: &str, part: &Path) -> Vec<OsString> {
+    let size = MAX_SHADER.to_string();
+    let mut args: Vec<OsString> = [
+        // First, or it is ignored: no ~/.curlrc may change what this does.
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--max-filesize",
+        &size,
+        "--connect-timeout",
+        "20",
+        "--max-time",
+        "120",
+        "--output",
+    ]
+    .map(OsString::from)
+    .into();
+    args.push(part.into());
+    args.push(url.into());
+    args
+}
+
+/// Move the downloaded `part` to `dest` when it is `shader`, and delete it
+/// when it is not.
+#[expect(clippy::disallowed_methods, reason = "kept: a download, checked first")]
+fn put_in_place(shader: &Shader, part: &Path, dest: &Path) -> Result<()> {
+    let got = crate::graphics::manifest::sha256_file(part)?;
+    if got != shader.sha256 {
+        let _ = std::fs::remove_file(part);
+        bail!(UserError::with(
+            N_("download does not match %s: SHA-256 %s"),
+            [shader.path.to_owned(), got]
+        ));
+    }
+    std::fs::rename(part, dest).with_context(|| format!("put {}", dest.display()))
+}
+
 /// Download the Nara Linux style's shaders into `dir`, each checked before
 /// it is put in place. Files already there and unchanged are kept.
-///
-/// `curl` gets an argument vector: HTTPS only, redirects only to HTTPS,
-/// failing on HTTP errors and on more than `MAX_SHADER` bytes.
 ///
 /// # Errors
 /// Returns an error if a download fails or does not match its hash.
@@ -232,27 +293,7 @@ pub fn fetch_shaders(dir: &Path) -> Result<()> {
         );
         tracing::info!(target: "vkbasalt", %url, "downloading a shader");
         let out = std::process::Command::new("curl")
-            .args([
-                // First, or it is ignored: no ~/.curlrc may change what this does.
-                "--disable",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "--max-filesize",
-                &MAX_SHADER.to_string(),
-                "--connect-timeout",
-                "20",
-                "--max-time",
-                "120",
-                "--output",
-            ])
-            .arg(&part)
-            .arg(&url)
+            .args(curl_arguments(&url, &part))
             .output()
             .context("run curl")?;
         if !out.status.success() {
@@ -265,15 +306,7 @@ pub fn fetch_shaders(dir: &Path) -> Result<()> {
                 ]
             ));
         }
-        let got = crate::graphics::manifest::sha256_file(&part)?;
-        if got != s.sha256 {
-            let _ = std::fs::remove_file(&part);
-            bail!(UserError::with(
-                N_("download does not match %s: SHA-256 %s"),
-                [s.path.to_owned(), got]
-            ));
-        }
-        std::fs::rename(&part, &dest).with_context(|| format!("put {}", dest.display()))?;
+        put_in_place(s, &part, &dest)?;
     }
     ensure!(
         shaders_ready_in(dir),
@@ -319,7 +352,7 @@ fn set_style_at(style: Style, path: &Path, backup: &Path, dir: &Path) -> Result<
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            crate::mangohud::replace_file(path, text.as_bytes())?;
+            crate::whole_file::replace_synced(path, text.as_bytes())?;
         }
     }
     Ok(())
@@ -330,7 +363,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_style_is_recognised_by_its_first_line() {
+    fn a_style_is_recognized_by_its_first_line() {
         let dir = Path::new("/x/reshade");
         assert_eq!(state_of(None), StyleState::Defaults);
         assert_eq!(state_of(Some("effects = cas\n")), StyleState::Own);
@@ -342,20 +375,9 @@ mod tests {
 
     #[test]
     fn the_nara_style_names_the_shader_folder_and_its_effects() {
-        let text = style_config(
-            Style::NaraLinux,
-            Path::new("/home/ana/.local/share/reshade"),
-        )
-        .unwrap();
+        let text = style_config(Style::NaraLinux, Path::new("/home/ana/my shaders")).unwrap();
         assert!(!text.contains("USERNAME"));
-        assert!(
-            text.contains(
-                "Colourfulness = /home/ana/.local/share/reshade/shaders/Colourfulness.fx"
-            )
-        );
-        assert!(
-            text.contains("FakeHDR = /home/ana/.local/share/reshade/shaders/SweetFX/FakeHDR.fx")
-        );
+        assert!(text.contains("reshadeIncludePath = \"/home/ana/my shaders/shaders\"\n"));
         let effects = text
             .lines()
             .rev()
@@ -367,11 +389,61 @@ mod tests {
                 .lines()
                 .find_map(|l| l.strip_prefix(&format!("{effect} = ")))
                 .unwrap();
+            // Quoted, or vkBasalt drops the space.
             let rel = line
-                .strip_prefix("/home/ana/.local/share/reshade/")
+                .strip_prefix("\"/home/ana/my shaders/")
+                .and_then(|rest| rest.strip_suffix('"'))
                 .unwrap();
             assert!(SHADERS.iter().any(|s| s.dest == rel), "{effect}: {rel}");
         }
+    }
+
+    /// Guards: security refusal: what a download may be before a game loads it.
+    #[test]
+    fn a_shader_is_taken_only_over_https_and_with_its_hash() {
+        let args = curl_arguments("https://example.org/a.fx", Path::new("/s/a.part"));
+        let args: Vec<&str> = args.iter().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(args[0], "--disable");
+        for pair in [
+            ["--proto", "=https"],
+            ["--proto-redir", "=https"],
+            ["--max-filesize", "262144"],
+            ["--output", "/s/a.part"],
+        ] {
+            assert!(args.windows(2).any(|w| w == pair), "{pair:?}");
+        }
+        assert!(args.contains(&"--fail"));
+        assert_eq!(args.last(), Some(&"https://example.org/a.fx"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let (part, dest) = (dir.path().join("a.part"), dir.path().join("a.fx"));
+        std::fs::write(&part, "hello").unwrap();
+        let mut shader = Shader {
+            dest: "a.fx",
+            repo: "",
+            commit: "",
+            path: "a.fx",
+            // `printf hello | sha256sum`
+            sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+        };
+        put_in_place(&shader, &part, &dest).unwrap();
+        assert!(dest.exists() && !part.exists());
+        std::fs::remove_file(&dest).unwrap();
+        std::fs::write(&part, "hello").unwrap();
+        shader.sha256 = "00";
+        assert!(put_in_place(&shader, &part, &dest).is_err());
+        assert!(!dest.exists() && !part.exists());
+    }
+
+    #[test]
+    fn shaders_with_other_content_are_not_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        for shader in SHADERS {
+            let file = dir.path().join(shader.dest);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "other").unwrap();
+        }
+        assert!(!shaders_ready_in(dir.path()));
     }
 
     #[test]

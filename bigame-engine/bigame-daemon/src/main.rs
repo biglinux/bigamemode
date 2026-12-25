@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
+use bigame_core::config;
 use bigame_core::profiles::{USER_PROFILES_DIRS, user_dir};
 use tracing::{Level, error, info, warn};
 use tracing_subscriber::FmtSubscriber;
@@ -82,13 +83,12 @@ impl BiGameDaemon {
         self.authorize(&hdr, actions::MANAGE_PROFILES).await?;
         let _write = self.writes.lock().await;
         validate::profile_name(name).map_err(invalid)?;
-        validate::profile_payload(payload).map_err(invalid)?;
-        validate::profile_name_matches(name, payload).map_err(invalid)?;
+        let dir = user_dir();
+        user_profiles::may_save(name, payload, dir).map_err(invalid)?;
         validate::not_a_root_process(name, &validate::root_process_names(Path::new("/proc")))
             .map_err(invalid)?;
 
         user_profiles::settle();
-        let dir = user_dir();
         std::fs::create_dir_all(dir)
             .map_err(|e| failed(&format!("create {}: {e}", dir.display())))?;
 
@@ -131,7 +131,8 @@ impl BiGameDaemon {
         }
     }
 
-    /// Replace falcond's global configuration and ask it to reload.
+    /// Set these settings (`key = value` lines) in falcond's general
+    /// configuration, the rest of the file as it is, and have falcond read it.
     #[zbus(name = "ApplyFalcondConfig")]
     async fn apply_falcond_config(
         &self,
@@ -140,21 +141,28 @@ impl BiGameDaemon {
     ) -> Result<(), zbus::fdo::Error> {
         self.authorize(&hdr, actions::WRITE_CONFIG).await?;
         let mut write = self.writes.lock().await;
-        validate::config_payload(config_payload).map_err(invalid)?;
-
         let path = Path::new(FALCOND_CONFIG);
+        let schedulers = bigame_core::sched::known_to_falcond();
+        let asked = validate::config_settings(config_payload, &schedulers).map_err(invalid)?;
+        let before = match std::fs::read_to_string(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(failed(&format!("read falcond config: {e}")));
+            }
+            read => read.unwrap_or_default(),
+        };
+        let after = config::rewritten(&before, &asked);
+
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| failed(&format!("create {}: {e}", parent.display())))?;
         }
-        let before = std::fs::read_to_string(path).unwrap_or_default();
-        let restarts = startup_settings(&before) != startup_settings(config_payload);
+        let restarts = startup_settings(&before) != startup_settings(&after);
         if restarts {
             backend::before_new_settings(&self.connection)
                 .await
                 .map_err(|e| failed(&format!("record what falcond found: {e:#}")))?;
         }
-        write_atomic(path, config_payload.as_bytes(), 0o644)
+        write_atomic(path, after.as_bytes(), 0o644)
             .map_err(|e| failed(&format!("write falcond config: {e:#}")))?;
 
         info!(path = FALCOND_CONFIG, "falcond configuration written");
@@ -307,9 +315,43 @@ fn failed(reason: &str) -> zbus::fdo::Error {
 /// A reader — falcond, in every case here — must never observe a partially
 /// written configuration, and a crash mid-write must not truncate the file that
 /// was already there. Not synced: Turbo would wait seconds for a disk busy
-/// with a download. The temp file is new and unique (`O_EXCL`, never through
-/// a symlink), so nothing that already exists under its name is written into.
+/// with a download.
 fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {
+    replace(path, content, mode, |_| Ok(()))
+}
+
+/// [`write_atomic`] for a file whose loss could not be made good: the content
+/// is on the disk before it takes the name, and the name before this returns.
+fn write_durable(path: &Path, content: &[u8], mode: u32) -> Result<()> {
+    replace(path, content, mode, std::fs::File::sync_all)?;
+    if let Some(dir) = path.parent() {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// Rename the damaged `record` to `<name>.unusable.json` and return that path:
+/// kept in its place, it would refuse Turbo for good.
+#[expect(clippy::disallowed_methods, reason = "kept: sets a damaged file aside")]
+fn set_aside(record: &Path) -> std::io::Result<PathBuf> {
+    let kept = record.with_extension("unusable.json");
+    std::fs::rename(record, &kept)?;
+    Ok(kept)
+}
+
+/// Write a temporary file beside `path`, `finish` it and rename it over `path`.
+/// It is new and unique (`O_EXCL`, never through a symlink), so nothing that
+/// already exists under its name is written into.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "kept: the helper's own files, which refuse links"
+)]
+fn replace(
+    path: &Path,
+    content: &[u8],
+    mode: u32,
+    finish: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+) -> Result<()> {
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path
         .parent()
@@ -328,7 +370,10 @@ fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<()> {
         .mode(mode)
         .custom_flags(libc::O_NOFOLLOW)
         .open(&tmp)
-        .and_then(|mut f| f.write_all(content))
+        .and_then(|mut f| {
+            f.write_all(content)?;
+            finish(&f)
+        })
         .and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
@@ -387,16 +432,16 @@ fn write_all_cpus(attr: &str, value: &str, label: &str) -> Result<(), zbus::fdo:
         }
     }
 
-    if written == 0 {
-        return Err(zbus::fdo::Error::NotSupported(format!(
-            "no CPU exposes {attr} on this system"
-        )));
-    }
     if !failures.is_empty() {
         return Err(failed(&format!(
             "{label} applied to {written} CPUs but failed on {}: {}",
             failures.len(),
             failures.join("; ")
+        )));
+    }
+    if written == 0 {
+        return Err(zbus::fdo::Error::NotSupported(format!(
+            "no CPU exposes {attr} on this system"
         )));
     }
     info!(cpus = written, value, "{label} set");
@@ -416,12 +461,12 @@ fn find_vcache_attribute() -> Option<PathBuf> {
 // Four worker threads, not tokio's default of one per CPU: with that, the
 // helper's thread count followed the machine (17 tasks on 16 threads), and
 // the unit's `TasksMax=64` would stop it starting on a 64-thread processor.
-// Writing calls serialise on one lock anyway, and every wait — Polkit, a
+// Writing calls serialize on one lock anyway, and every wait — Polkit, a
 // password prompt, systemd settling — is asynchronous.
 #[tokio::main(worker_threads = 4)]
 async fn main() -> Result<()> {
     // Under systemd the output is the journal, which timestamps every line
-    // itself and shows colour codes as `[2m…[0m` in `journalctl`.
+    // itself and shows color codes as `[2m…[0m` in `journalctl`.
     let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
     let builder = FmtSubscriber::builder()
         .with_max_level(Level::INFO)
@@ -467,21 +512,12 @@ async fn main() -> Result<()> {
 /// `enable_performance_mode` decides at start-up whether it connects to
 /// power-profiles-daemon at all (falcond 2.0.2, `daemon.zig`). A change to
 /// any of them needs a restart to take effect; anything else, a reload.
-fn startup_settings(text: &str) -> Vec<(String, String)> {
-    const KEYS: &[&str] = &[
-        "enable_performance_mode",
-        "scx_sched",
-        "scx_sched_props",
-        "vcache_mode",
-    ];
-    // Read the strict way the payload was validated, so a setting cannot sit
-    // where this reader misses it and falcond does not.
-    let mut found: Vec<(String, String)> = validate::config_settings(text)
-        .into_iter()
-        .filter(|(k, _)| KEYS.contains(&k.as_str()))
-        .collect();
-    found.sort();
-    found
+fn startup_settings(text: &str) -> (bool, [String; 3]) {
+    let read = config::parse(text);
+    (
+        read.enable_performance_mode,
+        [read.scx_sched, read.scx_sched_props, read.vcache_mode],
+    )
 }
 
 #[cfg(test)]
@@ -512,6 +548,14 @@ mod tests {
                 "{to}"
             );
         }
+        // Told apart beside an administrator's own key too.
+        assert_ne!(
+            startup_settings(&format!("{base}admin_note = keep\n")),
+            startup_settings(&format!(
+                "{}admin_note = keep\n",
+                base.replace("lavd", "bpfland")
+            ))
+        );
         // Quoting does not count as a change.
         assert_eq!(
             startup_settings(base),

@@ -25,7 +25,7 @@ use libadwaita as adw;
 use bigame_core::launchers::Launcher;
 
 use crate::i18n::{error_text, i18n};
-use crate::widgets::notice::{Kind, Notice};
+use crate::widgets::notice::{self, Kind, Notice};
 
 /// The desktop notification's id, so a newer one replaces it.
 const NOTIFICATION_ID: &str = "launcher-reopen";
@@ -44,6 +44,9 @@ pub struct LauncherNotice {
     dismissed: RefCell<Vec<Launcher>>,
     /// A launcher is being reopened: nothing else is asked meanwhile.
     reopening: Cell<bool>,
+    /// A launcher was closed and could not be opened again: said until it is
+    /// dismissed or a retry works.
+    failed: Cell<bool>,
 }
 
 /// The notice's title for `launcher`, one sentence per launcher so each
@@ -90,29 +93,7 @@ impl LauncherNotice {
     #[must_use]
     pub fn new(app: &adw::Application) -> Rc<Self> {
         let notice = Notice::new(Kind::Info, "", &body());
-        notice.widget().add_css_class("top-notice");
-        let clamp = adw::Clamp::builder()
-            .maximum_size(600)
-            .child(notice.widget())
-            .margin_top(6)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
-        let revealer = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideDown)
-            .transition_duration(250)
-            .valign(gtk4::Align::Start)
-            .halign(gtk4::Align::Fill)
-            .child(&clamp)
-            .reveal_child(false)
-            .visible(false)
-            .build();
-        // Hidden once folded away, so it takes no clicks meant for the page.
-        revealer.connect_child_revealed_notify(|r| {
-            if !r.is_child_revealed() {
-                r.set_visible(false);
-            }
-        });
+        let revealer = notice::at_top(&notice);
 
         let me = Rc::new(Self {
             revealer,
@@ -120,6 +101,7 @@ impl LauncherNotice {
             queue: RefCell::new(Vec::new()),
             dismissed: RefCell::new(Vec::new()),
             reopening: Cell::new(false),
+            failed: Cell::new(false),
         });
 
         let action = gio::SimpleAction::new("reopen-launcher", Some(glib::VariantTy::STRING));
@@ -136,7 +118,7 @@ impl LauncherNotice {
         me
     }
 
-    /// The widget, for the window to lay over its pages.
+    /// The widget, for the window to put above its pages.
     #[must_use]
     pub fn widget(&self) -> &gtk4::Revealer {
         &self.revealer
@@ -163,7 +145,7 @@ impl LauncherNotice {
     /// first one not dismissed. `announce`: with the window hidden, say it
     /// in a desktop notification too.
     fn read(self: &Rc<Self>, announce: bool) {
-        if self.reopening.get() {
+        if self.reopening.get() || self.failed.get() {
             return;
         }
         let me = Rc::clone(self);
@@ -172,7 +154,7 @@ impl LauncherNotice {
             else {
                 return;
             };
-            if me.reopening.get() {
+            if me.reopening.get() || me.failed.get() {
                 return;
             }
             let queue: Vec<Launcher> = behind
@@ -190,10 +172,9 @@ impl LauncherNotice {
             self.hide();
             return;
         };
-        self.notice.set(Kind::Info, &title(launcher), &body());
+        self.notice
+            .arrive(&self.revealer, Kind::Info, &title(launcher), &body());
         self.set_actions(launcher);
-        self.revealer.set_visible(true);
-        self.revealer.set_reveal_child(true);
         if announce && !self.window_shown() {
             notify_desktop(launcher);
         }
@@ -216,6 +197,10 @@ impl LauncherNotice {
                 me.dismissed.borrow_mut().push(launcher);
                 me.queue.borrow_mut().retain(|l| *l != launcher);
                 me.show_first(false);
+                // What changed while the failure was on screen.
+                if me.failed.replace(false) {
+                    me.read(false);
+                }
             }
         });
         let weak = Rc::downgrade(self);
@@ -247,14 +232,19 @@ impl LauncherNotice {
             app.withdraw_notification(RESULT_ID);
         }
         self.notice.clear_actions();
-        self.notice.set(
+        self.notice.arrive(
+            &self.revealer,
             Kind::Info,
             &title(launcher),
             &i18n("Closing %s and opening it again…").replace("%s", launcher.name()),
         );
+        self.failed.set(false);
         let me = Rc::clone(self);
+        // Quit would leave the launcher closed.
+        let busy = crate::app::Busy::hold();
         glib::spawn_future_local(async move {
             let done = gio::spawn_blocking(move || bigame_core::launchers::reopen(launcher)).await;
+            drop(busy);
             me.reopening.set(false);
             match done {
                 Ok(Ok(())) => {
@@ -272,16 +262,16 @@ impl LauncherNotice {
                 }
                 Ok(Err(e)) => {
                     // Said where it was asked, with the way to try again.
+                    me.failed.set(true);
                     tracing::warn!(launcher = launcher.name(), error = %format!("{e:#}"), "could not reopen the launcher");
                     let failed =
                         i18n("%s could not be opened again").replace("%s", launcher.name());
-                    me.notice.set(Kind::Error, &failed, &error_text(&e));
+                    me.notice
+                        .arrive(&me.revealer, Kind::Error, &failed, &error_text(&e));
                     if !me.window_shown() {
                         notify_result(&failed, Some(&error_text(&e)), Some(launcher));
                     }
                     me.set_actions(launcher);
-                    me.revealer.set_visible(true);
-                    me.revealer.set_reveal_child(true);
                 }
                 Err(_) => me.show_first(false),
             }

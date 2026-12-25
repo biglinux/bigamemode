@@ -14,7 +14,7 @@
 //! Uses `bigame_core::profiles` for CRUD operations. Saves go through the
 //! privileged helper (D-Bus, Polkit) into falcond's user profile directory.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -30,6 +30,78 @@ use crate::widgets::game_card;
 use crate::widgets::game_fields::GameFields;
 use crate::widgets::optimization as ui;
 use crate::widgets::toast;
+
+thread_local! {
+    /// The library on screen, for [`open`].
+    static LIBRARY: RefCell<std::rc::Weak<LibraryView>> = const { RefCell::new(std::rc::Weak::new()) };
+    /// The editors made, some of them gone by now.
+    static EDITORS: RefCell<Vec<std::rc::Weak<Editor>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Show the profile in file `stem` in Games, from anywhere in the window: in
+/// its editor when it has one open, or in a new one.
+pub fn open(stem: &str) {
+    let Some(view) = LIBRARY.with_borrow(std::rc::Weak::upgrade) else {
+        return;
+    };
+    let is_its = |editor: &Rc<Editor>| editor.saved.borrow().stem() == Some(stem);
+    if let Some(editor) = open_editors().into_iter().find(is_its) {
+        editor.bring_to_front();
+        return;
+    }
+    let card = view
+        .entries
+        .borrow()
+        .iter()
+        .find(|e| e.profile_stem.as_deref() == Some(stem))
+        .cloned();
+    view.nav.push(&build_detail_page(stem, card));
+    go_to_games(&view.nav);
+}
+
+fn go_to_games(nav: &adw::NavigationView) {
+    if let Err(e) = nav.activate_action("win.go", Some(&"games".to_variant())) {
+        tracing::warn!(error = %e, "could not open Games");
+    }
+}
+
+/// The editors whose page is still in Games.
+fn open_editors() -> Vec<Rc<Editor>> {
+    EDITORS.with_borrow_mut(|editors| {
+        editors.retain(|e| e.upgrade().is_some_and(|e| e.nav().is_some()));
+        editors.iter().filter_map(std::rc::Weak::upgrade).collect()
+    })
+}
+
+/// Leave every editor with changes that are not saved, asking about each.
+/// Returns whether the person let all of them go; one that is saving now is
+/// passed over.
+pub async fn leave_editors(app: &adw::Application) -> bool {
+    for editor in open_editors() {
+        if editor.is_saving() || !editor.unsaved() {
+            continue;
+        }
+        crate::profile_offer::show_window(app);
+        editor.bring_to_front();
+        if !editor.leave().await {
+            return false;
+        }
+    }
+    true
+}
+
+/// [`open`], for the profile that applies to `process`.
+pub async fn open_for(process: String) {
+    let found = gio::spawn_blocking(move || {
+        bigame_core::profiles::index()
+            .into_iter()
+            .find(|r| r.matches(&process))
+    })
+    .await;
+    if let Ok(Some(profile)) = found {
+        open(&profile.stem);
+    }
+}
 
 /// Build the Profiles view with navigation stack.
 #[must_use]
@@ -50,8 +122,8 @@ struct LibraryView {
     /// widget name is its index here, which the filter and the sort read
     /// (a sorted grid's positions are not the entries' order).
     entries: RefCell<Vec<game_card::Entry>>,
-    /// The cards' game information, in the same order.
-    badges: RefCell<Vec<game_card::Badges>>,
+    /// The cards, in the same order.
+    cards: RefCell<Vec<game_card::Card>>,
     /// The search and the filters.
     search: gtk4::SearchEntry,
     status_filter: adw::ToggleGroup,
@@ -74,17 +146,27 @@ struct LibraryView {
     others: adw::ExpanderRow,
     /// Rows added to `others`, removed before the next fill.
     other_rows: RefCell<Vec<adw::ActionRow>>,
-    /// The library on screen; a scan whose result equals it changes nothing.
-    /// The library on screen, with the games that have AI Graphics files.
-    shown: RefCell<Option<(bigame_core::library::Library, HashSet<String>)>>,
+    /// What is on screen; a scan whose result equals it changes nothing.
+    shown: RefCell<Option<Shown>>,
     /// Whether a scan is running, and whether one was asked for meanwhile.
     scanning: RefCell<(bool, bool)>,
+}
+
+/// What the cards are built from.
+#[derive(Clone, PartialEq, Default)]
+struct Shown {
+    library: bigame_core::library::Library,
+    /// The games that have AI Graphics files.
+    ai_installed: HashSet<String>,
+    /// Advanced mode: a card's button edits the game's profile. In simple
+    /// mode it plays the game.
+    advanced: bool,
 }
 
 impl LibraryView {
     /// The entry of a grid cell, by the index its card is named with.
     fn entry_of(&self, child: &gtk4::FlowBoxChild) -> Option<game_card::Entry> {
-        let i: usize = child.child()?.widget_name().parse().ok()?;
+        let i: usize = child.widget_name().parse().ok()?;
         self.entries.borrow().get(i).cloned()
     }
 
@@ -94,13 +176,20 @@ impl LibraryView {
         let snap = crate::game_info::snapshot();
         let settings = crate::settings::load();
         let now = bigame_core::unix_now();
-        for b in self.badges.borrow().iter() {
-            b.show(&snap, &settings, now);
+        for card in self.cards.borrow().iter() {
+            card.badges.show(&snap, &settings, now);
         }
         if self.sort.selected() > 0 {
             self.grid.invalidate_sort();
         }
         self.apply_filters();
+    }
+
+    /// Say on its card which game is open.
+    fn show_running(&self, running: Option<&bigame_core::running::GameIdentity>) {
+        for (entry, card) in self.entries.borrow().iter().zip(self.cards.borrow().iter()) {
+            card.show_running(running.is_some_and(|r| entry.is(r)));
+        }
     }
 
     /// Ask the sources about the library's games, when a pass may run.
@@ -240,9 +329,13 @@ impl LibraryView {
             .unwrap_or(0);
         *self.sources.borrow_mut() = sources;
         self.source_filter.set_selected(selected);
-        // One launcher: nothing to choose.
+    }
+
+    /// Show the launcher filter in `advanced` mode, when there is more than
+    /// one to choose from.
+    fn show_source_filter(&self, advanced: bool) {
         self.source_filter
-            .set_visible(self.sources.borrow().len() > 1);
+            .set_visible(advanced && self.sources.borrow().len() > 1);
     }
 }
 
@@ -435,7 +528,7 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         stack,
         grid,
         entries: RefCell::new(Vec::new()),
-        badges: RefCell::new(Vec::new()),
+        cards: RefCell::new(Vec::new()),
         search: search.clone(),
         status_filter: status_filter.clone(),
         source_filter: source_filter.clone(),
@@ -452,6 +545,7 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         shown: RefCell::new(None),
         scanning: RefCell::new((false, false)),
     });
+    LIBRARY.set(Rc::downgrade(&view));
 
     // Simple mode: no blank profile, import or filters a beginner does not
     // need, and the cards' button plays. Switched live.
@@ -473,7 +567,9 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         crate::settings::follow_advanced(move |on| {
             add_btn.set_visible(on);
             import_btn.set_visible(on);
-            source_filter.set_visible(on);
+            if let Some(view) = weak.upgrade() {
+                view.show_source_filter(on);
+            }
             status_filter.set_visible(on);
             second.set_visible(on);
             if !on {
@@ -564,30 +660,42 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         });
         crate::game_info::load();
     }
+    {
+        let weak = Rc::downgrade(&view);
+        crate::game_watch::subscribe(move |running| {
+            let Some(v) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            v.show_running(running);
+            glib::ControlFlow::Continue
+        });
+    }
     // While the library is on screen in the window in front, ask again now
     // and then: each source is asked only once what it said has aged
     // (Steam's counts after 15 minutes), so most looks ask nothing.
     {
         let weak = Rc::downgrade(&view);
+        let timer = Rc::new(Cell::new(None::<glib::SourceId>));
+        let stop = Rc::clone(&timer);
         view.grid.connect_map(move |_| {
             let weak = weak.clone();
-            glib::timeout_add_seconds_local(300, move || {
-                let Some(v) = weak.upgrade() else {
-                    return glib::ControlFlow::Break;
+            timer.set(Some(glib::timeout_add_seconds_local(300, move || {
+                let active = |v: &Rc<LibraryView>| {
+                    v.grid
+                        .root()
+                        .and_downcast::<gtk4::Window>()
+                        .is_some_and(|w| w.is_active())
                 };
-                if !v.grid.is_mapped() {
-                    return glib::ControlFlow::Break;
-                }
-                let active = v
-                    .grid
-                    .root()
-                    .and_downcast::<gtk4::Window>()
-                    .is_some_and(|w| w.is_active());
-                if active {
+                if let Some(v) = weak.upgrade().filter(active) {
                     v.request_game_info();
                 }
                 glib::ControlFlow::Continue
-            });
+            })));
+        });
+        view.grid.connect_unmap(move |_| {
+            if let Some(timer) = stop.take() {
+                timer.remove();
+            }
         });
     }
     {
@@ -639,11 +747,7 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         let view = Rc::clone(&view);
         wizard_btn.connect_clicked(move |btn| {
             let view = Rc::clone(&view);
-            let anchor = btn.clone();
-            crate::views::profile_wizard::open(btn, move |_| {
-                toast::show(&anchor, &i18n("Profile created"));
-                refresh_library(&view);
-            });
+            crate::views::profile_wizard::open(btn, move || refresh_library(&view));
         });
     }
 
@@ -669,34 +773,13 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
             filters.append(&filter);
             dialog.set_filters(Some(&filters));
 
-            let btn_ref = btn.clone();
             let view = Rc::clone(&view);
             let win = btn.root().and_downcast::<gtk4::Window>();
             dialog.open(win.as_ref(), gio::Cancellable::NONE, move |result| {
                 if let Ok(file) = result
                     && let Some(path) = file.path()
                 {
-                    gtk4::glib::spawn_future_local(async move {
-                        // Saving goes through the helper and may wait on a
-                        // Polkit prompt: off the main thread.
-                        let result =
-                            gio::spawn_blocking(move || bigame_core::profiles::import(&path))
-                                .await
-                                .unwrap_or_else(|_| Err(anyhow::anyhow!("import panicked")));
-                        match result {
-                            Ok(name) => {
-                                toast::show(&btn_ref, &i18n("Profile imported"));
-                                refresh_library(&view);
-                                view.nav.push(&build_detail_page(&name, None));
-                            }
-                            Err(e) => {
-                                toast::show(
-                                    &btn_ref,
-                                    &i18n("Import failed: %s").replace("%s", &error_text(&e)),
-                                );
-                            }
-                        }
-                    });
+                    import_profile(&view, path);
                 }
             });
         });
@@ -707,34 +790,14 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         let view = Rc::clone(&view);
         let drop_target =
             gtk4::DropTarget::new(gio::File::static_type(), gtk4::gdk::DragAction::COPY);
-        drop_target.connect_drop(move |target, value, _x, _y| {
+        drop_target.connect_drop(move |_, value, _x, _y| {
             let Some(file) = value.get::<gio::File>().ok() else {
                 return false;
             };
             let Some(path) = file.path() else {
                 return false;
             };
-            let view = Rc::clone(&view);
-            let target_ref = target.clone();
-            gtk4::glib::spawn_future_local(async move {
-                let result = gio::spawn_blocking(move || bigame_core::profiles::import(&path))
-                    .await
-                    .unwrap_or_else(|_| Err(anyhow::anyhow!("import panicked")));
-                let Some(widget) = target_ref.widget() else {
-                    return;
-                };
-                match result {
-                    Ok(name) => {
-                        refresh_library(&view);
-                        toast::show(&widget, &i18n("Profile imported via drag-and-drop"));
-                        view.nav.push(&build_detail_page(&name, None));
-                    }
-                    Err(e) => toast::show(
-                        &widget,
-                        &i18n("Import failed: %s").replace("%s", &error_text(&e)),
-                    ),
-                }
-            });
+            import_profile(&view, path);
             true
         });
         page.widget().add_controller(drop_target);
@@ -744,6 +807,31 @@ fn build_list_page(nav_view: &adw::NavigationView) -> adw::NavigationPage {
         .title(i18n("Game Library"))
         .child(page.widget())
         .build()
+}
+
+/// Import the profile in `path` and open it.
+fn import_profile(view: &Rc<LibraryView>, path: std::path::PathBuf) {
+    let view = Rc::clone(view);
+    glib::spawn_future_local(async move {
+        let saved = ui::save_or_ask(&view.nav, move |agreed| {
+            bigame_core::profiles::import(&path, agreed)
+        })
+        .await;
+        match saved {
+            ui::Saved::Done(report) => {
+                ui::report_save(&view.nav, &report, &i18n("Profile imported"));
+                refresh_library(&view);
+                if !report.falcond_missing {
+                    view.nav.push(&build_detail_page(&report.process, None));
+                }
+            }
+            ui::Saved::Open(stem) => open(&stem),
+            ui::Saved::Cancelled => {}
+            ui::Saved::Failed(why) => {
+                toast::show(&view.nav, &i18n("Import failed: %s").replace("%s", &why));
+            }
+        }
+    });
 }
 
 /// The wizard's button: the recommended way to make a profile, said on it.
@@ -783,77 +871,136 @@ fn wizard_button() -> gtk4::Button {
     button
 }
 
-/// The editor for the profile in file `stem`, each part read from its owner
-/// (`GameOptimization::load`). `card` is the game's card, when the editor
-/// was opened from one: its title and install folder.
-fn build_detail_page(stem: &str, card: Option<&game_card::Entry>) -> adw::NavigationPage {
-    build_editor(GameOptimization::load(stem), card, false)
+/// The profile an editor shows.
+enum Source {
+    /// The one in the file of this stem, each part read from its owner.
+    File(String),
+    /// A new one for this process.
+    New(String),
+    /// One just saved, whose parts are not all where they belong yet.
+    Saved(Box<GameOptimization>),
+}
+
+impl Source {
+    fn read(&self) -> anyhow::Result<GameOptimization> {
+        match self {
+            Self::File(stem) => GameOptimization::open(stem),
+            Self::New(process) => Ok(GameOptimization::new(process)),
+            Self::Saved(g) => Ok((**g).clone()),
+        }
+    }
+}
+
+/// The editor for the profile in file `stem`. `card` is the game's card, when
+/// the editor was opened from one: its title and install folder.
+fn build_detail_page(stem: &str, card: Option<game_card::Entry>) -> adw::NavigationPage {
+    editor_page(stem, card, Source::File(stem.to_owned()))
 }
 
 /// The editor for a new profile keyed on `process`.
-fn build_new_page(process: &str, card: Option<&game_card::Entry>) -> adw::NavigationPage {
-    build_editor(GameOptimization::new(process), card, true)
+fn build_new_page(process: &str, card: Option<game_card::Entry>) -> adw::NavigationPage {
+    editor_page(&i18n("New Profile"), card, Source::New(process.to_owned()))
 }
 
-/// A game's profile: the same sections as Tuning, for this game only.
-///
-/// What the editor needs to know about the machine and the game (sched-ext
-/// over the system bus, `/usr/bin`, `OptiScaler` in the game's folder) is read
-/// off the main thread; the page shows a spinner until then.
-fn build_editor(
-    g: GameOptimization,
-    card: Option<&game_card::Entry>,
-    is_new: bool,
-) -> adw::NavigationPage {
-    let title = card.map_or_else(|| g.profile.name.clone(), |c| c.title.clone());
+/// A page for a game's profile: the same sections as Tuning, for this game
+/// only. It shows a spinner until [`fill_editor`] has read them.
+fn editor_page(title: &str, card: Option<game_card::Entry>, source: Source) -> adw::NavigationPage {
     let spinner = adw::Spinner::builder()
         .width_request(32)
         .height_request(32)
         .halign(gtk4::Align::Center)
         .valign(gtk4::Align::Center)
         .build();
-    let nav_page = adw::NavigationPage::builder()
-        .title(if is_new {
-            i18n("New Profile")
-        } else if title.is_empty() {
-            g.profile.name.clone()
-        } else {
-            title.clone()
-        })
+    let page = adw::NavigationPage::builder()
+        .title(title)
         .child(&spinner)
         .build();
-    let card = card.cloned();
-    let target = card.as_ref().and_then(|c| c.target.clone());
-    let process = g.profile.name.clone();
-    let shown = nav_page.clone();
-    glib::spawn_future_local(async move {
-        let read = gio::spawn_blocking(move || {
-            (
-                ui::Machine::detect(),
-                ui::Game::detect(&process, &title, target),
-            )
-        })
-        .await;
-        match read {
-            Ok((m, game)) => shown.set_child(Some(&editor(g, card.as_ref(), is_new, &m, game))),
-            Err(_) => shown.set_child(Some(
-                &adw::StatusPage::builder()
-                    .icon_name("dialog-error-symbolic")
-                    .title(i18n("the worker thread stopped"))
-                    .build(),
-            )),
-        }
-    });
-    nav_page
+    fill_editor(&page, card, source);
+    page
 }
 
-/// [`build_editor`]'s page once the machine `m` and the `game` are read.
+/// Put in `page` the editor for `source`, named for its game; what the page
+/// holds stays until then.
+///
+/// The profile and what the editor needs to know about the machine and the
+/// game (sched-ext over the system bus, `/usr/bin`, `OptiScaler` in the game's
+/// folder) are read off the main thread.
+fn fill_editor(page: &adw::NavigationPage, card: Option<game_card::Entry>, source: Source) {
+    let title = card
+        .as_ref()
+        .map(|c| c.title.clone())
+        .filter(|t| !t.is_empty());
+    let target = card.as_ref().and_then(|c| c.target.clone());
+    let is_new = matches!(source, Source::New(_));
+    let file = match &source {
+        Source::File(stem) => Some(stem.clone()),
+        Source::New(_) | Source::Saved(_) => None,
+    };
+    let page = page.clone();
+    glib::spawn_future_local(async move {
+        let read = gio::spawn_blocking(move || {
+            let g = source.read()?;
+            let title = title.unwrap_or_else(|| g.profile.name.clone());
+            let game = ui::Game::detect(&g.profile.name, &title, target);
+            anyhow::Ok((g, ui::Machine::detect(), game))
+        })
+        .await;
+        let content = match read {
+            Ok(Ok((g, m, game))) => {
+                if !is_new {
+                    page.set_title(&game.title);
+                }
+                editor(&page, g, card.as_ref(), is_new, &m, game)
+            }
+            Ok(Err(e)) => unreadable(&page, file.as_deref(), &error_text(&e)),
+            Err(_) => unreadable(&page, None, &i18n("the worker thread stopped")),
+        };
+        page.set_child(Some(&content));
+        // What had the focus, if the page was filled before, is gone.
+        let in_front = nav_of(&page)
+            .and_then(|nav| nav.visible_page())
+            .is_some_and(|visible| visible == page);
+        if page.is_mapped() && in_front {
+            content.child_focus(gtk4::DirectionType::TabForward);
+        }
+    });
+}
+
+/// The view `page` is in.
+fn nav_of(page: &adw::NavigationPage) -> Option<adw::NavigationView> {
+    page.ancestor(adw::NavigationView::static_type())
+        .and_downcast()
+}
+
+/// What `page` holds in place of the editor when its profile cannot be shown:
+/// why, and a way to delete it when it is the user's, in `file`.
+fn unreadable(page: &adw::NavigationPage, file: Option<&str>, why: &str) -> adw::ToolbarView {
+    let status = adw::StatusPage::builder()
+        .icon_name("dialog-error-symbolic")
+        .title(i18n("This profile cannot be opened"))
+        .description(glib::markup_escape_text(why))
+        .build();
+    let header = adw::HeaderBar::new();
+    header.set_show_end_title_buttons(false);
+    header.set_show_start_title_buttons(false);
+    if let Some(stem) = file.filter(|stem| bigame_core::profiles::is_users(stem)) {
+        header.pack_end(&delete_button(page, stem, stem, stem));
+    }
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&header);
+    content.set_content(Some(&status));
+    page.set_can_pop(true);
+    content
+}
+
+/// [`fill_editor`]'s content once the machine `m` and the `game` are read.
 ///
 /// The rows are `widgets::game_fields`', the same the wizard shows one per
 /// step, over the same `GameOptimization`; Save writes each part to its
 /// owner and says which part did not take.
 #[expect(clippy::too_many_lines, reason = "one view, built top to bottom")]
 fn editor(
+    nav_page: &adw::NavigationPage,
     g: GameOptimization,
     card: Option<&game_card::Entry>,
     is_new: bool,
@@ -875,8 +1022,11 @@ fn editor(
         Some(_) => ui::Reach::Nothing,
         None => ui::Reach::Unknown,
     };
+    game.native = card.is_some_and(|c| c.game.linux_build);
 
-    page.add(&ui::scope_banner(ui::Scope::Game(&game.title)));
+    if !game.title.is_empty() {
+        page.add(&ui::scope_banner(ui::Scope::Game(&game.title)));
+    }
     // What the world knows of the game, beside what its profile does.
     if let Some(c) = card {
         crate::widgets::game_info_panel::add(&page, &c.game);
@@ -894,7 +1044,7 @@ fn editor(
     ));
     name_row.add_suffix(&crate::widgets::info::button(
         &i18n("Process Name"),
-        &i18n("falcond recognises the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."),
+        &i18n("falcond recognizes the game by the name of its process (as the system monitor shows it), not by its title. A profile under another name never applies."),
     ));
     if is_new {
         let identity = adw::PreferencesGroup::new();
@@ -910,7 +1060,7 @@ fn editor(
     right.append(&fields.frame_generation.group);
     right.append(&fields.mangohud.group);
     left.append(&advanced_group(
-        &g.profile.name,
+        &g,
         (!is_new).then_some(&name_row),
         game.reach,
     ));
@@ -936,53 +1086,34 @@ fn editor(
     bar.append(&save_hint);
     bar.append(&save_btn);
 
-    let shared = Rc::new(RefCell::new(g));
-    // The profile is on disk: it was opened, or has been saved since.
-    let exists = Rc::new(std::cell::Cell::new(!is_new));
-    // What the page shows now, as a profile, or why it cannot be saved.
-    let edited: Rc<dyn Fn() -> Result<GameOptimization, String>> = {
-        let (shared, fields) = (Rc::clone(&shared), Rc::clone(&fields));
+    let saved = Rc::new(RefCell::new(g));
+    let shown: Rc<dyn Fn() -> GameOptimization> = {
+        let (saved, fields) = (Rc::clone(&saved), Rc::clone(&fields));
         Rc::new(move || {
-            let mut g = shared.borrow().clone();
+            let mut g = saved.borrow().clone();
             name_row.text().trim().clone_into(&mut g.profile.name);
             fields.apply(&mut g);
-            let (errors, _) = g.problems();
-            if errors.is_empty() {
-                Ok(g)
-            } else {
-                Err(errors
-                    .iter()
-                    .map(|e| i18n(e))
-                    .collect::<Vec<_>>()
-                    .join("\n"))
-            }
+            g
         })
     };
+    // As the rows give it back, so that only what is changed in them differs.
+    let opened = shown();
+    saved.replace(opened);
+    let editor = Rc::new(Editor {
+        page: nav_page.downgrade(),
+        saved,
+        shown,
+        card: card.cloned(),
+        is_new,
+        save_btn: save_btn.downgrade(),
+        refused: glib::WeakRef::new(),
+    });
+    EDITORS.with_borrow_mut(|editors| editors.push(Rc::downgrade(&editor)));
     {
-        let (shared, edited, exists) = (Rc::clone(&shared), Rc::clone(&edited), Rc::clone(&exists));
-        save_btn.connect_clicked(move |btn| {
-            let g = match edited() {
-                Ok(g) => g,
-                Err(errors) => {
-                    crate::widgets::toast::error(btn, &i18n("The profile was not saved"), &errors);
-                    return;
-                }
-            };
-            let (_, warnings) = g.problems();
-            if !warnings.is_empty() {
-                let soft: Vec<String> = warnings.iter().map(|w| i18n(w)).collect();
-                toast::show(btn, &format!("⚠ {}", soft.join("; ")));
-            }
-            btn.set_sensitive(false);
-            btn.set_label(&i18n("Saving…"));
-            let (b, exists) = (btn.clone(), Rc::clone(&exists));
-            save_profile(btn.upcast_ref(), &shared, g, move |saved| {
-                if saved {
-                    exists.set(true);
-                }
-                b.set_sensitive(true);
-                b.set_label(&i18n("Save Profile"));
-            });
+        let editor = Rc::clone(&editor);
+        save_btn.connect_clicked(move |_| {
+            let editor = Rc::clone(&editor);
+            glib::spawn_future_local(async move { editor.save_shown().await });
         });
     }
 
@@ -993,64 +1124,259 @@ fn editor(
     // Start the game from here, with Turbo and this profile: the same launch
     // as the card's "Launch (Turbo)".
     if let Some(entry) = card.filter(|c| c.launch.is_some()) {
-        detail_header.pack_end(&launch_button(
-            entry.clone(),
-            &shared,
-            &edited,
-            &exists,
-            &save_btn,
-        ));
+        detail_header.pack_end(&launch_button(entry.clone(), &editor));
     }
-    if !is_new {
-        add_header_actions(&detail_header, &shared.borrow().profile.name);
+    if let Some(stem) = editor.saved.borrow().stem() {
+        detail_header.pack_end(&export_button(stem));
+    }
+    {
+        let saved = editor.saved.borrow();
+        if let Some(stem) = saved.stem().filter(|_| saved.is_users()) {
+            let process = &saved.profile.name;
+            detail_header.pack_end(&delete_button(nav_page, stem, process, &game.title));
+        }
     }
     toolbar.add_top_bar(&detail_header);
     toolbar.set_content(Some(page.widget()));
     toolbar.add_bottom_bar(&bar);
+    let leave = gio::SimpleAction::new("leave", None);
+    // The view's own ways back do not ask: each one is given again here.
+    nav_page.set_can_pop(false);
+    detail_header.pack_start(
+        &gtk4::Button::builder()
+            .icon_name("go-previous-symbolic")
+            .tooltip_text(i18n("Back"))
+            .action_name("editor.leave")
+            .build(),
+    );
+    add_ways_back(&toolbar, &leave);
+    leave.connect_activate(move |_, _| {
+        let editor = Rc::clone(&editor);
+        glib::spawn_future_local(async move { editor.leave().await });
+    });
     toolbar
 }
 
-/// Save `g` off the main thread — the helper may wait on a Polkit password
-/// prompt, and the window must keep drawing meanwhile — keep it as the
-/// page's profile, and say what took. `done` is told whether it was saved.
-fn save_profile(
-    anchor: &gtk4::Widget,
-    shared: &Rc<RefCell<GameOptimization>>,
-    g: GameOptimization,
-    done: impl FnOnce(bool) + 'static,
-) {
-    let (anchor, shared) = (anchor.clone(), Rc::clone(shared));
-    glib::spawn_future_local(async move {
-        let result = gio::spawn_blocking(move || {
-            let mut g = g;
-            g.save().map(|report| (g, report))
-        })
-        .await;
-        let saved = match result {
-            Ok(Ok((saved, report))) => {
-                *shared.borrow_mut() = saved;
-                crate::widgets::optimization::report_save(&anchor, &report);
-                true
+/// Run `leave` as `editor.leave` in `content`, by the keys and the mouse
+/// button that go back in a navigation view too.
+fn add_ways_back(content: &adw::ToolbarView, leave: &gio::SimpleAction) {
+    let actions = gio::SimpleActionGroup::new();
+    actions.add_action(leave);
+    content.insert_action_group("editor", Some(&actions));
+    let keys = gtk4::ShortcutController::new();
+    keys.add_shortcut(gtk4::Shortcut::new(
+        gtk4::ShortcutTrigger::parse_string("Escape|<Alt>Left|Back"),
+        Some(gtk4::NamedAction::new("editor.leave")),
+    ));
+    content.add_controller(keys);
+    let mouse = gtk4::GestureClick::builder().button(8).build();
+    let leave = leave.clone();
+    mouse.connect_pressed(move |_, _, _, _| leave.activate(None));
+    content.add_controller(mouse);
+}
+
+/// A profile's open editor. Its page's widgets own it.
+struct Editor {
+    page: glib::WeakRef<adw::NavigationPage>,
+    /// The profile as opened or last saved.
+    saved: Rc<RefCell<GameOptimization>>,
+    /// The profile as the page shows it now.
+    shown: Rc<dyn Fn() -> GameOptimization>,
+    /// The game's card, when the editor was opened from one.
+    card: Option<game_card::Entry>,
+    /// Never saved yet.
+    is_new: bool,
+    save_btn: glib::WeakRef<gtk4::Button>,
+    /// What the last save was refused with, on screen until the next one.
+    refused: glib::WeakRef<adw::Toast>,
+}
+
+impl Editor {
+    /// The view the page is in: what outlives the page's widgets, which a
+    /// save replaces, and the page itself, which can be left meanwhile.
+    fn nav(&self) -> Option<adw::NavigationView> {
+        nav_of(&self.page.upgrade()?)
+    }
+
+    /// Show its page over any other in the view, which stay open under it.
+    fn bring_to_front(&self) {
+        let (Some(nav), Some(page)) = (self.nav(), self.page.upgrade()) else {
+            return;
+        };
+        let open = nav.navigation_stack();
+        let mut pages: Vec<adw::NavigationPage> =
+            open.iter().filter_map(std::result::Result::ok).collect();
+        if pages.last() != Some(&page) {
+            pages.retain(|p| *p != page);
+            pages.push(page);
+            nav.replace(&pages);
+        }
+        go_to_games(&nav);
+    }
+
+    fn unsaved(&self) -> bool {
+        let saved = self.saved.borrow();
+        saved.is_partly_saved() || (self.shown)().differs_from(&saved)
+    }
+
+    fn is_saving(&self) -> bool {
+        self.save_btn.upgrade().is_some_and(|b| !b.is_sensitive())
+    }
+
+    /// The profile as the page shows it, or why it cannot be saved.
+    fn edited(&self) -> Result<GameOptimization, String> {
+        let g = (self.shown)();
+        let (errors, _) = g.problems();
+        if errors.is_empty() {
+            return Ok(g);
+        }
+        let errors: Vec<String> = errors.iter().map(|e| i18n(e)).collect();
+        Err(errors.join("\n"))
+    }
+
+    /// Go back, asking first what becomes of changes that are not saved.
+    /// Returns whether the person let the page go. Does nothing while a save
+    /// runs: it may yet be refused. A save that leaves a part unwritten keeps
+    /// the page, which says what to do for it.
+    async fn leave(&self) -> bool {
+        let Some(nav) = self.nav().filter(|_| !self.is_saving()) else {
+            return false;
+        };
+        if self.unsaved() {
+            match ui::ask_unsaved(&nav).await.as_str() {
+                "save" => {
+                    if !self.save_shown().await || self.saved.borrow().is_partly_saved() {
+                        return false;
+                    }
+                }
+                "discard" => {}
+                _ => return false,
             }
-            Ok(Err(e)) => {
-                crate::widgets::toast::error(
-                    &anchor,
-                    &i18n("The profile was not saved"),
-                    &error_text(&e),
-                );
-                false
-            }
-            Err(_) => {
-                crate::widgets::toast::error(
-                    &anchor,
-                    &i18n("The profile was not saved"),
-                    &i18n("the worker thread stopped"),
-                );
-                false
+        }
+        if nav.visible_page() == self.page.upgrade() {
+            nav.pop();
+        }
+        true
+    }
+
+    /// [`Self::save`] what the page shows, or say why it cannot be saved.
+    async fn save_shown(&self) -> bool {
+        let Some(nav) = self.nav() else {
+            return false;
+        };
+        if let Some(refused) = self.refused.upgrade() {
+            refused.dismiss();
+        }
+        let g = match self.edited() {
+            Ok(g) => g,
+            Err(errors) => {
+                let refused = toast::refused(&nav, &i18n("The profile was not saved"), &errors);
+                self.refused.set(refused.as_ref());
+                return false;
             }
         };
-        done(saved);
-    });
+        let (_, warnings) = g.problems();
+        if !warnings.is_empty() {
+            let soft: Vec<String> = warnings.iter().map(|w| i18n(w)).collect();
+            toast::show(&nav, &format!("⚠ {}", soft.join("; ")));
+        }
+        self.save(g).await
+    }
+
+    fn set_saving(&self, saving: bool) {
+        if let Some(btn) = self.save_btn.upgrade() {
+            btn.set_sensitive(!saving);
+            btn.set_label(&if saving {
+                i18n("Saving…")
+            } else {
+                i18n("Save Profile")
+            });
+            if !saving && let Some(page) = self.page.upgrade() {
+                ui::refocus(&btn, &page);
+            }
+        }
+    }
+
+    /// Save `g`, the page's profile as edited, asking first what only the
+    /// person can decide, and say what took. Returns whether it was saved.
+    async fn save(&self, mut g: GameOptimization) -> bool {
+        let (Some(page), Some(nav)) = (self.page.upgrade(), self.nav()) else {
+            return false;
+        };
+        if let Some(old) = g.renamed_from() {
+            match ask_rename(&page, old, &g.profile.name).await.as_str() {
+                "rename" => {}
+                "keep" => g.keep_original(),
+                _ => return false,
+            }
+        }
+        self.set_saving(true);
+        // Quitting waits for it: the helper may already have the profile.
+        let busy = crate::app::Busy::hold();
+        let asked_name = g.profile.name.clone();
+        let saved = ui::save_or_ask(&page, move |agreed| {
+            let mut g = g.clone();
+            g.save(agreed).map(|report| (g, report))
+        })
+        .await;
+        drop(busy);
+        self.set_saving(false);
+        let (g, report) = match saved {
+            ui::Saved::Done(done) => done,
+            ui::Saved::Open(stem) => {
+                if self.saved.borrow().stem() == Some(&stem) {
+                    fill_editor(&page, self.card.clone(), Source::File(stem));
+                } else {
+                    open(&stem);
+                }
+                return false;
+            }
+            ui::Saved::Cancelled => return false,
+            ui::Saved::Failed(why) => {
+                let refused = toast::refused(&nav, &i18n("The profile was not saved"), &why);
+                self.refused.set(refused.as_ref());
+                return false;
+            }
+        };
+        ui::report_save(&nav, &report, &i18n("Profile saved"));
+        let name = g.profile.name.clone();
+        let before = self.saved.replace(g.clone());
+        let renamed = !before.profile.name.eq_ignore_ascii_case(&name);
+        // Under another file or name, everything the page says of it changes.
+        if self.is_new
+            || before.profile.name != name
+            || asked_name != name
+            || before.stem() != g.stem()
+        {
+            // A profile for another process is not this card's game's.
+            let card = self.card.clone().filter(|_| !renamed);
+            // Read again: the game may have parts this save left alone.
+            let file = g.stem().filter(|_| !g.is_partly_saved()).map(str::to_owned);
+            let source = file.map_or_else(|| Source::Saved(Box::new(g)), Source::File);
+            fill_editor(&page, card, source);
+        }
+        true
+    }
+}
+
+/// Ask whether the profile for the process `old` becomes `new`'s (`rename`)
+/// or stays beside a new one (`keep`).
+async fn ask_rename(parent: &impl IsA<gtk4::Widget>, old: &str, new: &str) -> glib::GString {
+    let dialog = adw::AlertDialog::builder()
+        .heading(i18n("Rename this profile?"))
+        .body(
+            i18n("This is the profile for %a. Rename it, and it is for %b only; keep both, and %a keeps the profile it has.")
+                .replace("%a", old)
+                .replace("%b", new),
+        )
+        .build();
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("keep", &i18n("Keep both"));
+    dialog.add_response("rename", &i18n("Rename"));
+    dialog.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("rename"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(parent).await
 }
 
 /// "Launch (Turbo)" at the head of a game's profile.
@@ -1058,13 +1384,7 @@ fn save_profile(
 /// It checks the profile, offers to save what is not saved yet (a profile
 /// that is not saved does not apply), switches Turbo on through Home's
 /// `app.turbo` when it is off, and starts the game as its card does.
-fn launch_button(
-    entry: game_card::Entry,
-    shared: &Rc<RefCell<GameOptimization>>,
-    edited: &Rc<dyn Fn() -> Result<GameOptimization, String>>,
-    exists: &Rc<std::cell::Cell<bool>>,
-    save_btn: &gtk4::Button,
-) -> gtk4::Button {
+fn launch_button(entry: game_card::Entry, editor: &Rc<Editor>) -> gtk4::Button {
     let button = gtk4::Button::builder()
         .child(
             &adw::ButtonContent::builder()
@@ -1075,14 +1395,9 @@ fn launch_button(
         .tooltip_text(i18n("Start this game with Turbo on and this profile"))
         .css_classes(["suggested-action"])
         .build();
-    let (shared, edited, exists, save_btn) = (
-        Rc::clone(shared),
-        Rc::clone(edited),
-        Rc::clone(exists),
-        save_btn.clone(),
-    );
+    let editor = Rc::clone(editor);
     button.connect_clicked(move |btn| {
-        let g = match edited() {
+        let g = match editor.edited() {
             Ok(g) => g,
             Err(errors) => {
                 crate::widgets::toast::error(
@@ -1095,8 +1410,7 @@ fn launch_button(
         };
         let anchor: gtk4::Widget = btn.clone().upcast();
         let entry = entry.clone();
-        let is_saved = exists.get() && g == *shared.borrow();
-        if is_saved {
+        if !editor.is_new && !editor.unsaved() {
             with_turbo(&anchor, entry);
             return;
         }
@@ -1113,18 +1427,22 @@ fn launch_button(
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
-        let (shared, exists, save_btn) = (Rc::clone(&shared), Rc::clone(&exists), save_btn.clone());
+        let editor = Rc::clone(&editor);
         dialog.connect_response(None, move |_, response| match response {
             "launch" => with_turbo(&anchor, entry.clone()),
             "save" => {
-                save_btn.set_sensitive(false);
-                let (anchor, entry, save_btn, exists) =
-                    (anchor.clone(), entry.clone(), save_btn.clone(), Rc::clone(&exists));
-                save_profile(&anchor.clone(), &shared, g.clone(), move |saved| {
-                    save_btn.set_sensitive(true);
-                    if saved {
-                        exists.set(true);
-                        with_turbo(&anchor, entry);
+                let Some(nav) = editor.nav() else {
+                    return;
+                };
+                let (editor, g) = (Rc::clone(&editor), g.clone());
+                // Started with the settings of the process it was saved for.
+                let entry = game_card::Entry {
+                    key: g.profile.name.clone(),
+                    ..entry.clone()
+                };
+                glib::spawn_future_local(async move {
+                    if editor.save(g).await {
+                        with_turbo(nav.upcast_ref(), entry);
                     }
                 });
             }
@@ -1215,7 +1533,7 @@ fn with_turbo(anchor: &gtk4::Widget, entry: game_card::Entry) {
 /// Advanced, last as in Tuning: the process name (for a profile that
 /// exists) and where this game's settings are kept, each with its ⓘ.
 fn advanced_group(
-    process: &str,
+    g: &GameOptimization,
     name_row: Option<&adw::EntryRow>,
     reach: ui::Reach,
 ) -> adw::PreferencesGroup {
@@ -1239,11 +1557,15 @@ fn advanced_group(
         row.add_suffix(&crate::widgets::info::button(title, about));
         row
     };
-    let stem = if process.is_empty() { "…" } else { process };
+    let process = g.profile.name.as_str();
+    let named = if process.is_empty() { "…" } else { process };
     group.add(&file(
         &i18n("Profile file"),
-        bigame_core::profiles::user_dir()
-            .join(format!("{stem}.conf"))
+        g.stem()
+            .map_or_else(
+                || bigame_core::profiles::user_dir().join(format!("{named}.conf")),
+                bigame_core::profiles::resolve_path,
+            )
             .display()
             .to_string(),
         "text-x-generic-symbolic",
@@ -1254,7 +1576,7 @@ fn advanced_group(
     group.add(&file(
         &i18n("This game's settings"),
         bigame_core::game_settings::dir()
-            .join(format!("{stem}.toml"))
+            .join(format!("{named}.toml"))
             .to_string_lossy()
             .into_owned(),
         "folder-symbolic",
@@ -1314,14 +1636,14 @@ fn advanced_group(
     group
 }
 
-/// Export and Delete, for a profile that exists.
-fn add_header_actions(header: &adw::HeaderBar, name: &str) {
+/// Export, for the profile in file `stem`.
+fn export_button(stem: &str) -> gtk4::Button {
     let export_btn = gtk4::Button::builder()
         .icon_name("document-save-as-symbolic")
         .tooltip_text(i18n("Export Profile"))
         .build();
     export_btn.update_property(&[gtk4::accessible::Property::Label(&i18n("Export Profile"))]);
-    let export_name = name.to_owned();
+    let export_name = stem.to_owned();
     export_btn.connect_clicked(move |btn| {
         let dialog = gtk4::FileDialog::builder()
             .title(i18n("Export Profile"))
@@ -1342,58 +1664,93 @@ fn add_header_actions(header: &adw::HeaderBar, name: &str) {
             }
         });
     });
-    header.pack_end(&export_btn);
+    export_btn
+}
 
-    // No "activate" button: falcond applies a game's profile by itself
-    // when the game's process starts.
+/// Delete, for the user's profile in file `stem`, for `process`, that `page`
+/// shows. No "activate" beside it: falcond applies a game's profile by itself
+/// when the game's process starts.
+fn delete_button(
+    page: &adw::NavigationPage,
+    stem: &str,
+    process: &str,
+    title: &str,
+) -> gtk4::Button {
     let delete_btn = gtk4::Button::builder()
         .icon_name("user-trash-symbolic")
         .tooltip_text(i18n("Delete Profile"))
         .css_classes(["destructive-action"])
         .build();
     delete_btn.update_property(&[gtk4::accessible::Property::Label(&i18n("Delete Profile"))]);
-    let profile_name = name.to_owned();
+    let page = page.downgrade();
+    let (stem, process, title) = (stem.to_owned(), process.to_owned(), title.to_owned());
     delete_btn.connect_clicked(move |btn| {
-        let dialog = adw::AlertDialog::builder()
-            .heading(i18n("Delete Profile?"))
-            .body(i18n("Remove \"%s\" permanently?").replace("%s", &profile_name))
-            .build();
-        dialog.add_response("cancel", &i18n("Cancel"));
-        dialog.add_response("delete", &i18n("Delete"));
-        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
-        let name = profile_name.clone();
-        let btn_ref = btn.clone();
-        dialog.connect_response(None, move |_dlg, response| {
-            if response != "delete" {
-                return;
-            }
-            // Report what happened, not what was attempted.
-            let n = name.clone();
-            btn_ref.set_sensitive(false);
-            let feedback = btn_ref.clone();
-            glib::spawn_future_local(async move {
-                let result = gio::spawn_blocking(move || bigame_core::profiles::delete(&n)).await;
-                match result {
-                    Ok(Ok(deleted)) => report_deleted(&feedback, &deleted),
-                    Ok(Err(e)) => {
-                        feedback.set_sensitive(true);
-                        toast::show(
-                            &feedback,
-                            &i18n("Could not delete profile: %s").replace("%s", &error_text(&e)),
-                        );
-                    }
-                    Err(_) => {
-                        feedback.set_sensitive(true);
-                        toast::show(&feedback, &i18n("Could not delete profile"));
-                    }
+        let Some(nav) = page.upgrade().and_then(|page| nav_of(&page)) else {
+            return;
+        };
+        let (page, btn) = (page.clone(), btn.clone());
+        let (stem, process, title) = (stem.clone(), process.clone(), title.clone());
+        btn.set_sensitive(false);
+        glib::spawn_future_local(async move {
+            if delete_profile(&nav, stem, process, &title).await {
+                if nav.visible_page() == page.upgrade() {
+                    nav.pop();
                 }
-            });
+            } else {
+                btn.set_sensitive(true);
+            }
         });
-        dialog.present(Some(btn));
     });
-    header.pack_end(&delete_btn);
+    delete_btn
+}
+
+/// Delete the user's profile in file `stem`, for `process`, once the person
+/// agrees, and say what happened over `nav`. Returns whether it is gone.
+async fn delete_profile(
+    nav: &adw::NavigationView,
+    stem: String,
+    process: String,
+    title: &str,
+) -> bool {
+    let shipped = gio::spawn_blocking(move || bigame_core::profiles::shipped(&process))
+        .await
+        .unwrap_or(false);
+    let mut body =
+        i18n("The profile for %s will be removed. This cannot be undone.").replace("%s", title);
+    if shipped {
+        body.push(' ');
+        body.push_str(&i18n(
+            "falcond's own profile for this game applies in its place.",
+        ));
+    }
+    let dialog = adw::AlertDialog::new(Some(&i18n("Delete this profile?")), Some(&body));
+    dialog.add_response("cancel", &i18n("Cancel"));
+    dialog.add_response("delete", &i18n("Delete"));
+    dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    if dialog.choose_future(nav).await != "delete" {
+        return false;
+    }
+    // The helper's D-Bus call waits for Polkit's password: off the main
+    // thread, or the window freezes until it is typed.
+    match gio::spawn_blocking(move || bigame_core::profiles::delete(&stem)).await {
+        Ok(Ok(deleted)) => {
+            report_deleted(nav, &deleted);
+            true
+        }
+        Ok(Err(e)) => {
+            toast::show(
+                nav,
+                &i18n("Could not delete profile: %s").replace("%s", &error_text(&e)),
+            );
+            false
+        }
+        Err(_) => {
+            toast::show(nav, &i18n("Could not delete profile"));
+            false
+        }
+    }
 }
 
 /// A deleted profile, as far as it went: the launchers that were open keep
@@ -1404,18 +1761,7 @@ fn report_deleted(anchor: &impl IsA<gtk4::Widget>, deleted: &bigame_core::profil
         toast::show(anchor, &i18n("Profile deleted"));
         return;
     }
-    let mut details = Vec::new();
-    if deleted.steam_running() {
-        details.push(i18n(
-            "Launch options: close Steam first: it keeps them in memory and would overwrite the change.",
-        ));
-    }
-    if deleted.heroic_running().is_some() {
-        details.push(i18n(
-            "Launch settings: close Heroic first: it keeps this game's settings in memory and would overwrite the change.",
-        ));
-    }
-    details.extend(deleted.errors().into_iter().map(error_text));
+    let details = ui::left_in_launchers(deleted);
     toast::error(anchor, &i18n("Profile deleted"), &details.join("\n\n"));
 }
 
@@ -1441,10 +1787,13 @@ fn refresh_library(view: &Rc<LibraryView>) {
     glib::spawn_future_local(async move {
         let (scanned, beyond) = gio::spawn_blocking(|| {
             (
-                (
-                    bigame_core::library::scan(),
-                    bigame_core::graphics::installed_processes(&bigame_core::graphics::state_dir()),
-                ),
+                Shown {
+                    library: bigame_core::library::scan(),
+                    ai_installed: bigame_core::graphics::installed_processes(
+                        &bigame_core::graphics::state_dir(),
+                    ),
+                    advanced: crate::settings::load().advanced_mode,
+                },
                 bigame_core::profiles::beyond_falcond_limit(&bigame_core::profiles::index()),
             )
         })
@@ -1453,7 +1802,7 @@ fn refresh_library(view: &Rc<LibraryView>) {
         view.show_limit(beyond);
         if view.shown.borrow().as_ref() != Some(&scanned) {
             *view.shown.borrow_mut() = Some(scanned.clone());
-            show_library(&view, &scanned.0, &scanned.1);
+            show_library(&view, &scanned);
         }
         view.refresh_btn.set_icon_name("view-refresh-symbolic");
         view.refresh_btn.set_sensitive(true);
@@ -1468,51 +1817,45 @@ fn refresh_library(view: &Rc<LibraryView>) {
     });
 }
 
-/// Put `library` on screen, in one pass, so the change is one frame.
-fn show_library(
-    view: &Rc<LibraryView>,
-    library: &bigame_core::library::Library,
-    ai_installed: &HashSet<String>,
-) {
+/// Put what was scanned on screen, in one pass, so the change is one frame.
+fn show_library(view: &Rc<LibraryView>, scanned: &Shown) {
+    let library = &scanned.library;
     while let Some(child) = view.grid.first_child() {
         view.grid.remove(&child);
     }
     let entries: Vec<game_card::Entry> = library
         .games
         .iter()
-        .map(|e| card_entry(e, ai_installed))
+        .map(|e| card_entry(e, &scanned.ai_installed))
         .collect();
     view.entries.borrow_mut().clone_from(&entries);
     view.set_sources(&entries);
-    let advanced = crate::settings::load().advanced_mode;
-    let mut badges = Vec::with_capacity(entries.len());
+    view.show_source_filter(scanned.advanced);
+    let mut cards = Vec::with_capacity(entries.len());
     for (index, entry) in entries.into_iter().enumerate() {
         let nav_activate = view.nav.clone();
         let nav_menu = view.nav.clone();
         // Weak: the cards belong to the view, and the view must not be kept
         // alive by its own cards.
         let library = Rc::downgrade(view);
-        // Simple mode: a card's button plays the game.
-        let play: Option<game_card::Play> = (!advanced && entry.launch.is_some()).then(|| {
-            let anchor = view.grid.clone().upcast::<gtk4::Widget>();
-            Rc::new(move |entry: &game_card::Entry| launch_game(entry, &anchor)) as game_card::Play
-        });
-        let (card, card_badges) = game_card::build(
+        let play: Option<game_card::Play> =
+            (!scanned.advanced && entry.launch.is_some()).then(|| {
+                let anchor = view.grid.clone().upcast::<gtk4::Widget>();
+                Rc::new(move |entry: &game_card::Entry| launch_game(entry, &anchor))
+                    as game_card::Play
+            });
+        let card = game_card::build(
             &entry,
             play,
             move |entry| open_profile(entry, &nav_activate),
             move |entry, anchor| show_card_menu(entry, anchor, &nav_menu, &library),
         );
-        card.set_widget_name(&index.to_string());
-        badges.push(card_badges);
-        view.grid.insert(&card, -1);
-        // The card is the focus stop, not the cell around it: one ring,
-        // one Tab per game.
-        if let Some(cell) = view.grid.last_child() {
-            cell.set_focusable(false);
-        }
+        card.cell.set_widget_name(&index.to_string());
+        view.grid.insert(&card.cell, -1);
+        cards.push(card);
     }
-    *view.badges.borrow_mut() = badges;
+    *view.cards.borrow_mut() = cards;
+    view.show_running(crate::game_watch::current().as_ref());
     view.show_game_info();
     view.request_game_info();
 
@@ -1530,6 +1873,7 @@ fn show_library(
         let row = adw::ActionRow::builder()
             .title(&profile.name)
             .subtitle(i18n("Custom profile"))
+            .use_markup(false)
             .activatable(true)
             .build();
         row.add_suffix(&gtk4::Image::from_icon_name("go-next-symbolic"));
@@ -1899,8 +2243,8 @@ fn launch_failed(anchor: &gtk4::Widget, title: &str, why: &str) {
 /// keyed on the game's real process name, so falcond can match it.
 fn open_profile(entry: &game_card::Entry, nav: &adw::NavigationView) {
     match &entry.profile_stem {
-        Some(stem) => nav.push(&build_detail_page(stem, Some(entry))),
-        None => nav.push(&build_new_page(&entry.key, Some(entry))),
+        Some(stem) => nav.push(&build_detail_page(stem, Some(entry.clone()))),
+        None => nav.push(&build_new_page(&entry.key, Some(entry.clone()))),
     }
 }
 
@@ -1908,7 +2252,7 @@ fn open_profile(entry: &game_card::Entry, nav: &adw::NavigationView) {
 /// the application menu in the user's language.
 pub(crate) fn source_label(source: bigame_core::games::Source) -> String {
     match source {
-        bigame_core::games::Source::Native => i18n("Native"),
+        bigame_core::games::Source::Native => i18n("Application menu"),
         other => other.label().to_owned(),
     }
 }
@@ -1969,22 +2313,23 @@ fn show_card_menu(
         let launch = gio::SimpleAction::new("launch", None);
         let entry = entry.clone();
         let anchor = anchor.clone();
+        launch.set_enabled(!crate::game_watch::current().is_some_and(|g| entry.is(&g)));
         launch.connect_activate(move |_, _| launch_game(&entry, &anchor));
         group.add_action(&launch);
     }
 
     if !entry.has_profile {
         let wizard = gio::SimpleAction::new("wizard", None);
-        let key = entry.key.clone();
+        let (key, native) = (entry.key.clone(), entry.game.linux_build);
         let anchor = anchor.clone();
         let rescan = rescan.clone();
         wizard.connect_activate(move |_, _| {
-            let anchor_saved = anchor.clone();
-            let rescan = rescan.clone();
-            crate::views::profile_wizard::open_with_suggested_name(&anchor, &key, move |_| {
-                toast::show(&anchor_saved, &i18n("Profile created"));
-                rescan();
-            });
+            crate::views::profile_wizard::open_with_suggested_name(
+                &anchor,
+                &key,
+                native,
+                rescan.clone(),
+            );
         });
         group.add_action(&wizard);
     }
@@ -2012,17 +2357,27 @@ fn show_card_menu(
             let target = target.clone();
             let rescan = rescan.clone();
             glib::spawn_future_local(async move {
-                let t = target.clone();
-                // The page's Restore: Big Game Mode's Wine FSR switch goes
-                // too, and what was left alone is said, not a success.
-                let result = gio::spawn_blocking(move || bigame_core::graphics::restore(&t)).await;
+                use crate::views::ai_graphics::{Over, ask_about_changed, restoration_text};
+                let _busy = crate::app::Busy::hold();
+                let changed = ask_about_changed(&anchor, &target, Over::Restore).await;
+                if let Some(changed) = changed {
+                    // The page's Restore: Big Game Mode's Wine FSR switch goes
+                    // too, and what was left alone is said, not a success.
+                    let restore = move || bigame_core::graphics::restore(&target, changed);
+                    let result = gio::spawn_blocking(restore).await;
+                    let is_done = matches!(&result, Ok(Ok(done)) if done.is_complete());
+                    let text = restoration_text(result);
+                    if !is_done {
+                        tracing::warn!(target: "graphics", why = text, "a Restore did not go through");
+                        crate::app::stay_open();
+                    }
+                    if let Some(overlay) = toast::overlay_for(&anchor, &text) {
+                        overlay.add_toast(toast::result(&overlay, &text));
+                    }
+                    rescan();
+                }
                 RESTORING.with_borrow_mut(|r| r.remove(&key));
                 action.set_enabled(true);
-                toast::show(
-                    &anchor,
-                    &crate::views::ai_graphics::restoration_text(result),
-                );
-                rescan();
             });
         });
         group.add_action(&restore);
@@ -2058,51 +2413,15 @@ fn show_card_menu(
 
     if let Some(stem) = entry.profile_stem.clone().filter(|_| !entry.system_profile) {
         let delete = gio::SimpleAction::new("delete", None);
-        let entry = entry.clone();
-        let anchor_ref = anchor.clone();
+        let (entry, nav) = (entry.clone(), nav.clone());
         delete.connect_activate(move |_, _| {
-            let dialog = adw::AlertDialog::new(
-                Some(&i18n("Delete this profile?")),
-                Some(
-                    &i18n("The profile for %s will be removed. This cannot be undone.")
-                        .replace("%s", &entry.title),
-                ),
-            );
-            dialog.add_response("cancel", &i18n("Cancel"));
-            dialog.add_response("delete", &i18n("Delete"));
-            dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-            dialog.set_default_response(Some("cancel"));
-            dialog.set_close_response("cancel");
-
-            let stem = stem.clone();
-            let anchor_inner = anchor_ref.clone();
-            let rescan = rescan.clone();
-            dialog.connect_response(None, move |_, response| {
-                if response != "delete" {
-                    return;
+            let (nav, stem, entry, rescan) =
+                (nav.clone(), stem.clone(), entry.clone(), rescan.clone());
+            glib::spawn_future_local(async move {
+                if delete_profile(&nav, stem, entry.key, &entry.title).await {
+                    rescan();
                 }
-                let stem = stem.clone();
-                let anchor = anchor_inner.clone();
-                let rescan = rescan.clone();
-                // The helper's D-Bus call waits for Polkit's password: off
-                // the main thread, or the window freezes until it is typed.
-                glib::spawn_future_local(async move {
-                    let result =
-                        gio::spawn_blocking(move || bigame_core::profiles::delete(&stem)).await;
-                    match result {
-                        Ok(Ok(deleted)) => {
-                            report_deleted(&anchor, &deleted);
-                            rescan();
-                        }
-                        Ok(Err(e)) => toast::show(
-                            &anchor,
-                            &i18n("Could not delete profile: %s").replace("%s", &error_text(&e)),
-                        ),
-                        Err(_) => toast::show(&anchor, &i18n("Could not delete profile")),
-                    }
-                });
             });
-            dialog.present(Some(&anchor_ref));
         });
         group.add_action(&delete);
     }
@@ -2133,7 +2452,6 @@ mod tests {
             steam: Some(1),
             steam_version: None,
             linux,
-            rating: None,
             anticheat,
             anticheat_at: None,
             players: None,

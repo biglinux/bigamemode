@@ -40,6 +40,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{Begun, For, LauncherChange, OwnFile, Turn};
 use crate::text::N_;
 
 /// A game's `MangoHud` setting.
@@ -97,11 +99,7 @@ pub fn launch_options(
         // A wrapper anywhere before the command already runs MangoHud
         // (`mangohud gamemoderun %command%`): a second would draw it twice.
         Mode::Forced
-            if !command(&words).is_some_and(|i| {
-                words[..i]
-                    .iter()
-                    .any(|w| *w == WRAPPER || w.ends_with("/mangohud"))
-            }) =>
+            if !command(&words).is_some_and(|i| words[..i].iter().any(|w| runs_mangohud(w))) =>
         {
             Some(WRAPPER)
         }
@@ -130,15 +128,57 @@ pub fn launch_options(
 /// the game says so ([`Applied::SteamRunning`]), to be tried again.
 #[must_use]
 pub fn sync_turned_off() -> Vec<(String, Result<Applied>)> {
-    let Ok(records) = read_record::<std::collections::BTreeMap<String, SteamRecord>>(&added_path())
-    else {
+    let Ok(records) = read_record::<SteamRecords>(&added_path()) else {
         return Vec::new();
     };
     records
-        .keys()
+        .into_iter()
+        .filter(|(_, record)| holds_a_word(record))
+        .map(|(process, _)| process)
         .filter(|p| crate::game_settings::load(p).map_or(true, |s| s.mangohud == Mode::Off))
-        .map(|p| (p.clone(), apply(p, Mode::Off)))
+        .map(|p| {
+            let applied = apply(&p, Mode::Off);
+            (p, applied)
+        })
         .collect()
+}
+
+/// Whether `record` has something to take out: a game whose options already
+/// showed `MangoHud` got nothing added.
+fn holds_a_word(record: &SteamRecord) -> bool {
+    match record {
+        SteamRecord::Accounts(by) => by.values().any(|apps| !apps.is_empty()),
+        SteamRecord::Game(word) => !word.is_empty(),
+    }
+}
+
+/// The Steam apps whose launch options hold a word recorded as added for
+/// `process`.
+///
+/// # Errors
+/// Returns an error when the record cannot be read.
+pub(crate) fn recorded_apps(process: &str) -> Result<std::collections::BTreeSet<String>> {
+    let records: SteamRecords = read_record(&added_path())?;
+    Ok(match records.get(process) {
+        Some(SteamRecord::Accounts(by)) => crate::steam_gamescope::app_ids(by).collect(),
+        Some(SteamRecord::Game(_)) | None => std::collections::BTreeSet::new(),
+    })
+}
+
+/// The word in a Steam game's launch options that shows `MangoHud`. Without
+/// `%command%` they are the game's arguments, and show nothing.
+#[must_use]
+pub fn word_in(options: &str) -> Option<&str> {
+    let words = crate::steam::option_words(options);
+    let command = words.iter().position(|w| crate::steam::is_command(w))?;
+    words[..command]
+        .iter()
+        .copied()
+        .find(|w| *w == LAYER || runs_mangohud(w))
+}
+
+fn runs_mangohud(word: &str) -> bool {
+    word == WRAPPER || word.ends_with("/mangohud")
 }
 
 /// Where the words added to Steam's launch options are recorded.
@@ -155,6 +195,8 @@ enum SteamRecord {
     /// One word for every account, as versions before 2.3.2 recorded it.
     Game(String),
 }
+
+type SteamRecords = std::collections::BTreeMap<String, SteamRecord>;
 
 /// The word added for `process` in `account`'s options for `app`. With no
 /// record (an older version wrote the options), the word for the mode it
@@ -196,7 +238,7 @@ pub(crate) fn write_record<T: Serialize>(path: &std::path::Path, record: &T) -> 
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     }
-    replace_file(path, toml::to_string(record)?.as_bytes())
+    crate::whole_file::replace_synced(path, toml::to_string(record)?.as_bytes())
 }
 
 /// Every account's new options for `mode` in the game's apps, worked out
@@ -281,18 +323,31 @@ pub enum Applied {
 /// Returns an error if the setting cannot be saved, Steam's configuration
 /// cannot be written or verified, or the Flatpak Steam has no `MangoHud`.
 pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
-    let games: Vec<crate::games::DetectedGame> = crate::games::detect_all()
+    apply_over(process, crate::game_settings::load(process)?.mangohud, mode)
+}
+
+/// Take `MangoHud` out of the game whose process is `process`, whose saved
+/// choice was `saved` and is Off already.
+///
+/// # Errors
+/// As [`apply`].
+pub(crate) fn take_out(process: &str, saved: Mode) -> Result<Applied> {
+    apply_over(process, saved, Mode::Off)
+}
+
+fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
+    let launcher = crate::games::detect_all()
         .into_iter()
         .filter(|g| g.profile_key() == process)
-        .collect();
-    if let Some(launcher) = games.iter().find_map(|g| g.launcher.clone()) {
-        return apply_to_launcher(process, &launcher, mode);
+        .find_map(|g| g.launcher);
+    if let Some(launcher) = launcher {
+        return apply_to_launcher(process, &launcher, saved, mode);
     }
-    let apps: Vec<String> = games
-        .into_iter()
-        .filter(|g| g.source == crate::games::Source::Steam)
-        .filter_map(|g| g.app_id)
-        .collect();
+    let apps = if mode == Mode::Off {
+        crate::steam_gamescope::written_apps(process)?
+    } else {
+        crate::steam_gamescope::steam_apps(process)
+    };
     // A Steam game whose launch options cannot be written now keeps its old
     // setting too: a saved choice that is not in effect would be a lie.
     if !apps.is_empty() && crate::steam::is_running() {
@@ -311,31 +366,42 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
             [command]
         ));
     }
-    let mut settings = crate::game_settings::load(process)?;
-    let record = added_path();
-    let mut records: std::collections::BTreeMap<String, SteamRecord> = read_record(&record)?;
-    // The launch options first, the saved choice after: if Steam's file cannot
-    // be written, the choice stays as it was instead of claiming a mode the
-    // game will not get.
+    if apps.is_empty() {
+        crate::game_settings::change(process, |s| s.mangohud = mode)?;
+        return Ok(Applied::LaunchPlan);
+    }
+    let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
+        return Ok(Applied::SteamRunning);
+    };
+    let records: SteamRecords = read_record(&added_path())?;
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
-    let (changes, added, last) = steam_plan(
+    let (steam, added, last) = steam_plan(
         &accounts,
         &apps,
         &|config, app| crate::steam::launch_options(config, app),
         records.get(process),
-        settings.mangohud,
+        saved,
         mode,
     );
-    crate::steam::set_all(&changes)?;
-    if !apps.is_empty() {
-        records.insert(process.to_owned(), SteamRecord::Accounts(added));
-        write_record(&record, &records)?;
-    }
-    settings.mangohud = mode;
-    crate::game_settings::save(process, &settings)?;
-    if apps.is_empty() {
-        return Ok(Applied::LaunchPlan);
-    }
+    turn.make(LauncherChange {
+        own: vec![
+            OwnFile::changed(added_path(), |records: &mut SteamRecords| {
+                // While the choice is on, no record would mean an older
+                // version wrote the options (`added_in`).
+                if mode == Mode::Off {
+                    records.remove(process);
+                } else {
+                    records.insert(process.to_owned(), SteamRecord::Accounts(added));
+                }
+            })?,
+            OwnFile::changed(
+                crate::game_settings::path(process)?,
+                |settings: &mut GameSettings| settings.mangohud = mode,
+            )?,
+        ],
+        steam,
+        ..LauncherChange::default()
+    })?;
     Ok(Applied::SteamLaunchOptions(last))
 }
 
@@ -343,43 +409,32 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
 fn apply_to_launcher(
     process: &str,
     launcher: &crate::games::LauncherRef,
+    saved: Mode,
     mode: Mode,
 ) -> Result<Applied> {
     use crate::games::LauncherRef;
     match launcher {
         LauncherRef::Heroic { .. } => {
-            // Written with the game's other launch settings in Heroic, from
-            // the saved choice; the choice goes back if it is not written.
-            let mut settings = crate::game_settings::load(process)?;
-            let before = settings.mangohud;
-            settings.mangohud = mode;
-            crate::game_settings::save(process, &settings)?;
-            let applied = crate::optimization::apply_heroic(process);
-            if !matches!(
-                applied,
-                Ok(crate::heroic_launch::Applied::Written
-                    | crate::heroic_launch::Applied::Unchanged
-                    | crate::heroic_launch::Applied::NotHeroic)
-            ) {
-                let mut settings = crate::game_settings::load(process)?;
-                settings.mangohud = before;
-                crate::game_settings::save(process, &settings)?;
-            }
-            if let crate::heroic_launch::Applied::HeroicRunning { .. } = applied? {
-                return Ok(Applied::LauncherRunning("Heroic"));
+            match crate::optimization::set_heroic_mangohud(process, mode)? {
+                crate::heroic_launch::Applied::HeroicRunning { .. } => {
+                    return Ok(Applied::LauncherRunning("Heroic"));
+                }
+                crate::heroic_launch::Applied::NotHeroic => {
+                    crate::game_settings::change(process, |s| s.mangohud = mode)?;
+                }
+                crate::heroic_launch::Applied::Written
+                | crate::heroic_launch::Applied::Unchanged => {}
             }
         }
         LauncherRef::Lutris { config_file } => {
-            let mut settings = crate::game_settings::load(process)?;
             lutris_apply(
                 config_file,
                 &lutris_record_path(),
-                settings.mangohud,
+                saved,
                 mode,
                 &write_keeping_backup,
             )?;
-            settings.mangohud = mode;
-            crate::game_settings::save(process, &settings)?;
+            crate::game_settings::change(process, |s| s.mangohud = mode)?;
         }
     }
     Ok(Applied::Launcher {
@@ -408,80 +463,17 @@ pub(crate) fn write_keeping_backup_in(
     text: &str,
     dir: &std::path::Path,
 ) -> Result<()> {
-    use anyhow::Context;
     if file.exists() {
         std::fs::create_dir_all(dir)?;
         let name = file
             .to_string_lossy()
             .trim_start_matches('/')
             .replace('/', "__");
-        let bak = dir.join(name);
-        if !bak.exists() {
-            std::fs::copy(file, &bak).with_context(|| format!("back up {}", file.display()))?;
-        }
+        crate::whole_file::back_up(file, &dir.join(name))?;
     } else if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    replace_file(file, text.as_bytes())
-}
-
-/// Replace `path` with `content`: written whole to a temporary of its own
-/// beside it, flushed, renamed over it and the folder flushed, so a crash
-/// leaves the old file or the new one, never half of either, and two
-/// writers never share a temporary. The file keeps its permissions, and a
-/// dotfile manager's symlink (stow, chezmoi) stays a symlink: the file it
-/// points to is the one replaced.
-pub(crate) fn replace_file(path: &std::path::Path, content: &[u8]) -> Result<()> {
-    use anyhow::Context;
-    use std::io::Write as _;
-    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-    static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let dir = path.parent().context("path has no parent")?;
-    let name = path
-        .file_name()
-        .context("path has no file name")?
-        .to_string_lossy();
-    let tmp = dir.join(format!(
-        ".{name}.bigame-{}-{}.tmp",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let mode = std::fs::metadata(&path)
-        .ok()
-        .map(|m| m.permissions().mode() & 0o777);
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .mode(mode.unwrap_or(0o644))
-        .open(&tmp)
-        .and_then(|mut f| {
-            // The umask narrowed the mode it was created with.
-            if let Some(mode) = mode {
-                f.set_permissions(std::fs::Permissions::from_mode(mode))?;
-            }
-            f.write_all(content)?;
-            f.sync_all()
-        });
-    let renamed = written
-        .with_context(|| format!("write {}", tmp.display()))
-        .and_then(|()| {
-            std::fs::rename(&tmp, &path).with_context(|| format!("replace {}", path.display()))
-        });
-    if let Err(e) = renamed {
-        if let Err(cleanup) = std::fs::remove_file(&tmp)
-            && cleanup.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(path = %tmp.display(), error = %cleanup, "could not remove a temporary file");
-        }
-        return Err(e);
-    }
-    // The file is in place; only the rename's durability is at stake.
-    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
-        tracing::warn!(path = %dir.display(), error = %e, "could not flush a folder");
-    }
-    Ok(())
+    crate::whole_file::replace_synced(file, text.as_bytes())
 }
 
 /// Where the `mangohud` line each Lutris game had before Big Game Mode first
@@ -517,6 +509,12 @@ fn lutris_apply(
             None => current.clone(),
         }
     } else {
+        anyhow::ensure!(
+            lutris_editable(&current),
+            UserError::plain(N_(
+                "This game's system options in Lutris were written by hand in a form Big Game Mode does not change. Nothing was written: switch MangoHud on in Lutris."
+            ))
+        );
         if !before.contains_key(&key) {
             // Recorded before the file changes: a failure between the two
             // must not lose what the user had.
@@ -533,6 +531,32 @@ fn lutris_apply(
         write_record(record, &before)?;
     }
     Ok(())
+}
+
+/// Whether the `system:` section of a Lutris game YAML, if any, is laid out as
+/// Lutris writes it: anything else would lose options or stop parsing with a
+/// line put in.
+fn lutris_editable(current: &str) -> bool {
+    let mut lines = current.lines();
+    while let Some(line) = lines.next() {
+        if line.starts_with("\"system\"") || line.starts_with("'system'") {
+            return false;
+        }
+        let Some(rest) = line.strip_prefix("system:") else {
+            continue;
+        };
+        let first = lines
+            .clone()
+            .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+            .unwrap_or_default();
+        let indent = first.len() - first.trim_start().len();
+        return match rest.trim() {
+            "" => indent == 0 || indent == 2,
+            "{}" => true,
+            _ => false,
+        };
+    }
+    true
 }
 
 /// Where the `mangohud` option of the `system:` section is in `lines`.
@@ -881,7 +905,7 @@ fn set_style_at(style: Style, path: &std::path::Path, backup: &std::path::Path) 
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            replace_file(path, text.as_bytes())?;
+            crate::whole_file::replace_synced(path, text.as_bytes())?;
         }
     }
     Ok(())
@@ -935,18 +959,35 @@ pub(crate) fn keep_aside(path: &std::path::Path, backup: &std::path::Path) -> Re
     .with_context(|| format!("keep {}", path.display()))
 }
 
-/// Put the file kept in `backup` back at `path`; whether one was kept. A
-/// symlink at `path` stays: the file it points to is the one put back.
+/// Put what is kept in `backup` back at `path`; whether anything was. A kept
+/// symlink comes back as one. Of a kept file, a symlink at `path` stays: the
+/// file it points to is the one put back.
 ///
 /// # Errors
-/// Returns an error when the kept file cannot be moved back.
+/// Returns an error when the kept file cannot be put back; it is then still
+/// in `backup`.
+#[expect(clippy::disallowed_methods, reason = "kept: puts a symlink back")]
 pub(crate) fn put_back(backup: &std::path::Path, path: &std::path::Path) -> Result<bool> {
     use anyhow::Context;
-    if std::fs::symlink_metadata(backup).is_err() {
+    let Ok(kept) = std::fs::symlink_metadata(backup) else {
         return Ok(false);
+    };
+    if kept.file_type().is_symlink() {
+        let target = std::fs::read_link(backup)
+            .with_context(|| format!("read link {}", backup.display()))?;
+        // Made beside `path` and moved over it: `backup` may be on another
+        // file system.
+        let link = path.with_extension(format!("bigame-{}.link", std::process::id()));
+        std::os::unix::fs::symlink(target, &link)
+            .and_then(|()| std::fs::rename(&link, path))
+            .with_context(|| format!("put back {}", path.display()))?;
+        std::fs::remove_file(backup).with_context(|| format!("remove {}", backup.display()))?;
+        return Ok(true);
     }
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    std::fs::rename(backup, &path).with_context(|| format!("put back {}", path.display()))?;
+    // Not a rename: the two may be on different file systems.
+    let kept = std::fs::read(backup).with_context(|| format!("read {}", backup.display()))?;
+    crate::whole_file::replace_synced(path, &kept)?;
+    std::fs::remove_file(backup).with_context(|| format!("remove {}", backup.display()))?;
     Ok(true)
 }
 
@@ -1031,7 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn a_style_is_recognised_by_its_first_line() {
+    fn a_style_is_recognized_by_its_first_line() {
         assert_eq!(style_state_of(None), StyleState::Defaults);
         assert_eq!(style_state_of(Some("fps\n")), StyleState::Own);
         for style in [Style::Basic, Style::Full] {
@@ -1159,6 +1200,19 @@ mod tests {
             ("mangohud %command%".into(), Some(WRAPPER.into()))
         );
         assert_eq!(steam("", None, Mode::Off), (String::new(), None));
+    }
+
+    #[test]
+    fn the_overlay_is_found_in_launch_options() {
+        for (options, word) in [
+            ("MANGOHUD=1 gamemoderun %command%", Some("MANGOHUD=1")),
+            ("gamemoderun mangohud %command% -novid", Some("mangohud")),
+            ("MANGOHUD=0 %command% mangohud", None),
+            ("MANGOHUD=1", None),
+            ("", None),
+        ] {
+            assert_eq!(word_in(options), word, "{options}");
+        }
     }
 
     #[test]
@@ -1363,6 +1417,32 @@ mod tests {
     }
 
     #[test]
+    fn a_system_section_written_by_hand_is_refused() {
+        for taken in [
+            "name: Game\n",
+            "system: {}\nwine: {}\n",
+            "system:\nwine: {}\n",
+            "system:\n  # mine\n  env:\n    LANG: C\n",
+        ] {
+            assert!(lutris_editable(taken), "{taken}");
+        }
+        for by_hand in [
+            "system: {env: {LANG: C}, gamemode: true}\n",
+            "system:\n    gamemode: true\n",
+            "\"system\":\n  gamemode: true\n",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (file, record) = (dir.path().join("game.yml"), dir.path().join("record.toml"));
+            std::fs::write(&file, by_hand).unwrap();
+            let refused = lutris_apply(&file, &record, Mode::Off, Mode::On, &|_, _| {
+                panic!("written: {by_hand}")
+            });
+            assert!(refused.is_err(), "{by_hand}");
+            assert!(!record.exists());
+        }
+    }
+
+    #[test]
     fn lutris_gets_its_own_option_and_nothing_else_moves() {
         // As Lutris writes a game with no system options.
         let plain = "game:\n  exe: /games/Game/run.sh\nname: Game\nrunner: linux\n";
@@ -1402,59 +1482,6 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_file_keeps_its_mode_its_symlink_and_leaves_no_temporary() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("dotfiles/game.yml");
-        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
-        std::fs::write(&real, "old\n").unwrap();
-        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let link = dir.path().join("game.yml");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-
-        replace_file(&link, b"new\n").unwrap();
-        assert!(
-            std::fs::symlink_metadata(&link)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new\n");
-        assert_eq!(
-            std::fs::metadata(&real).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        // A file that was not there gets an ordinary one.
-        replace_file(&dir.path().join("fresh.yml"), b"x").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("fresh.yml")).unwrap(),
-            "x"
-        );
-
-        // Writers at once each use a temporary of their own.
-        std::thread::scope(|s| {
-            for i in 0..8 {
-                let real = &real;
-                s.spawn(move || replace_file(real, format!("{i}\n").as_bytes()).unwrap());
-            }
-        });
-        let last: u32 = std::fs::read_to_string(&real)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        assert!(last < 8);
-        for d in [dir.path(), real.parent().unwrap()] {
-            let names: Vec<String> = std::fs::read_dir(d)
-                .unwrap()
-                .flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect();
-            assert!(!names.iter().any(|n| n.starts_with('.')), "{names:?}");
-        }
-    }
-
-    #[test]
     fn the_launchers_file_is_kept_once_and_then_replaced() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("lutris/games/game.yml");
@@ -1480,7 +1507,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("game.yml");
         let record = dir.path().join("state/lutris-before.toml");
-        let write = |f: &std::path::Path, t: &str| replace_file(f, t.as_bytes());
+        let write =
+            |f: &std::path::Path, t: &str| crate::whole_file::replace_synced(f, t.as_bytes());
         let game = "game:\n  exe: /g/x\nsystem:\n  env:\n    LANG: C\n";
         let run = |before: &str, saved, mode| {
             std::fs::write(&file, before).unwrap();
@@ -1526,5 +1554,34 @@ mod tests {
         let meta = "[Application]\nname=com.heroicgameslauncher.hgl\nruntime=org.freedesktop.Platform/x86_64/25.08\nsdk=org.freedesktop.Sdk/x86_64/25.08\n";
         assert_eq!(flatpak_runtime_branch(meta).as_deref(), Some("25.08"));
         assert_eq!(flatpak_runtime_branch("[Application]\n"), None);
+    }
+
+    #[test]
+    fn a_kept_symlink_comes_back_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let [link, real, backup] = ["link", "real", "backup"].map(|n| dir.path().join(n));
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        keep_aside(&link, &backup).unwrap();
+        crate::whole_file::replace_synced(&link, b"the program's").unwrap();
+        // What it points to is there again by then.
+        std::fs::write(&real, "mine").unwrap();
+        assert!(put_back(&backup, &link).unwrap());
+        assert_eq!(std::fs::read_link(&link).unwrap(), real);
+        assert_eq!(std::fs::read(&real).unwrap(), b"mine");
+        assert!(std::fs::symlink_metadata(&backup).is_err());
+    }
+
+    #[test]
+    fn a_kept_file_is_put_back_where_its_symlink_points() {
+        let dir = tempfile::tempdir().unwrap();
+        let [link, real, backup] = ["link", "real", "backup"].map(|n| dir.path().join(n));
+        std::fs::write(&real, "mine").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        keep_aside(&link, &backup).unwrap();
+        crate::whole_file::replace_synced(&link, b"the program's").unwrap();
+        assert!(put_back(&backup, &link).unwrap());
+        assert_eq!(std::fs::read(&real).unwrap(), b"mine");
+        assert!(std::fs::read_link(&link).is_ok());
+        assert!(!backup.exists());
     }
 }

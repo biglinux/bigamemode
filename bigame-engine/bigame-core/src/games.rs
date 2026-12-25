@@ -10,7 +10,7 @@
 //! ones falcond ships cover titles that may not be installed at all.
 //!
 //! Profiles are keyed on the process falcond sees, never on the title: falcond
-//! matches `/proc/<pid>/comm`, and Steam's `installdir` is often nothing like
+//! matches the file name in the process's `argv[0]`, and Steam's `installdir` is often nothing like
 //! it:
 //!
 //! ```text
@@ -28,7 +28,9 @@
 //! icon rather than to an empty box.
 
 use std::collections::{HashMap, HashSet};
+use std::iter::Peekable;
 use std::path::{Path, PathBuf};
+use std::str::{Chars, Lines};
 
 mod appinfo;
 mod sqlite;
@@ -177,9 +179,22 @@ impl DetectedGame {
         !self.executables.is_empty()
     }
 
+    /// The name of the script a menu game is started by. It is no profile key,
+    /// but the program it starts often has its name.
+    #[must_use]
+    pub fn menu_script(&self) -> Option<&str> {
+        if self.has_real_executable() || self.source != Source::Native {
+            return None;
+        }
+        self.launch_file.as_deref()?.file_name()?.to_str()
+    }
+
     /// What makes this game the same game as another: its Steam or Flatpak
     /// id, its install directory, the file that starts it — and, failing all
     /// of those, its title within one launcher.
+    ///
+    /// A menu entry's program is one game per command: `scummvm monkey1` and
+    /// `scummvm tentacle` are two.
     fn identities(&self) -> Vec<Identity> {
         let mut ids = Vec::new();
         match (self.source, &self.app_id) {
@@ -189,6 +204,9 @@ impl DetectedGame {
         }
         for path in self.install_path.iter().chain(&self.launch_file) {
             ids.push(Identity::Path(canonical(path)));
+        }
+        if let (Source::Native, Some(command)) = (self.source, &self.launch_command) {
+            ids.push(Identity::Command(command.clone()));
         }
         if ids.is_empty() {
             ids.push(Identity::Title(self.source, self.name.to_lowercase()));
@@ -203,6 +221,7 @@ enum Identity {
     Steam(String),
     Flatpak(String),
     Path(PathBuf),
+    Command(Vec<String>),
     Title(Source, String),
 }
 
@@ -492,7 +511,11 @@ fn dedup(games: Vec<DetectedGame>) -> Vec<DetectedGame> {
             tracing::debug!(game = %game.name, source = game.source.label(), "already listed by another launcher");
             continue;
         }
-        seen.extend(ids);
+        let by_command = ids.iter().any(|id| matches!(id, Identity::Command(_)));
+        seen.extend(
+            ids.into_iter()
+                .filter(|id| !by_command || !matches!(id, Identity::Path(_))),
+        );
         if let Some(root) = &game.install_path {
             roots.push(canonical(root));
         }
@@ -594,6 +617,10 @@ pub struct MenuGame {
     pub flatpak: Option<String>,
     /// Where the program is, once [`menu_games_in`] has found it. Absolute.
     pub program_path: Option<PathBuf>,
+    /// The entry's `Path`: the folder the game starts in.
+    pub working_dir: Option<PathBuf>,
+    /// The entry's `Terminal`: the game draws in a terminal.
+    pub in_terminal: bool,
 }
 
 impl From<MenuGame> for DetectedGame {
@@ -608,18 +635,51 @@ impl From<MenuGame> for DetectedGame {
             },
             app_id: game.flatpak,
             install_path: None,
-            // A Flatpak whose metadata names no command has no known process.
+            // A Flatpak whose metadata names no command has no known process,
+            // and neither has a script: its interpreter runs, then the game.
             executables: Some(game.program)
                 .filter(|p| !p.is_empty())
+                .filter(|_| !game.program_path.as_deref().is_some_and(is_script))
                 .into_iter()
                 .collect(),
             launch_file: game.program_path,
             cover: None,
             icon: game.icon,
-            launch_command: (!flatpak).then_some(game.argv),
+            launch_command: (!flatpak && !game.in_terminal)
+                .then(|| in_directory(game.working_dir.as_deref(), game.argv)),
             launcher: None,
         }
     }
+}
+
+/// The tags a translated key of a desktop entry may carry for the messages'
+/// locale, the best first, as the Desktop Entry Specification orders them.
+fn message_locales() -> Vec<String> {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    locale_tags(&locale)
+}
+
+/// [`message_locales`] for `lang_COUNTRY.ENCODING@MODIFIER`.
+fn locale_tags(locale: &str) -> Vec<String> {
+    let (rest, modifier) = locale.split_once('@').unwrap_or((locale, ""));
+    let place = rest.split_once('.').map_or(rest, |(place, _)| place);
+    let lang = place.split_once('_').map_or(place, |(lang, _)| lang);
+    let mut tags = Vec::new();
+    for tag in [
+        format!("{place}@{modifier}"),
+        place.to_owned(),
+        format!("{lang}@{modifier}"),
+        lang.to_owned(),
+    ] {
+        if !tag.is_empty() && !tag.ends_with('@') && !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    }
+    tags
 }
 
 /// A menu entry, when the entry is a game.
@@ -632,10 +692,13 @@ impl From<MenuGame> for DetectedGame {
 /// is the launcher, and Steam's are found by their tree. A `flatpak run`
 /// entry is a game whose process is the Flatpak's own command; whether the
 /// Flatpak is installed is for [`menu_games_in`] to check. `location` is
-/// where the entry is, which `%k` stands for.
-fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
+/// where the entry is, which `%k` stands for, and `locales` the names a
+/// translated `Name` may go by ([`message_locales`]).
+fn menu_game_at(content: &str, location: Option<&Path>, locales: &[String]) -> Option<MenuGame> {
     let mut in_entry = false;
     let (mut exec, mut name, mut categories, mut icon) = (None, None, None, None);
+    let mut translated: Option<(usize, String)> = None;
+    let (mut working_dir, mut in_terminal) = (None, false);
     let mut hidden = false;
     let mut application = false;
     for line in content.lines() {
@@ -650,10 +713,25 @@ fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        match key.trim() {
+        let key = key.trim();
+        let rank = key
+            .strip_prefix("Name[")
+            .and_then(|tag| tag.strip_suffix(']'))
+            .and_then(|tag| locales.iter().position(|locale| locale == tag));
+        if let Some(rank) = rank
+            && translated.as_ref().is_none_or(|(best, _)| rank < *best)
+        {
+            translated = Some((rank, unescape_value(value.trim())));
+        }
+        match key {
             "Exec" => exec = Some(unescape_value(value.trim())),
             "Name" => name = Some(unescape_value(value.trim())),
             "Icon" => icon = Some(unescape_value(value.trim())).filter(|v| !v.is_empty()),
+            "Path" => {
+                working_dir =
+                    Some(PathBuf::from(unescape_value(value.trim()))).filter(|p| p.is_absolute());
+            }
+            "Terminal" => in_terminal = value.trim() == "true",
             "Categories" => categories = Some(value.to_owned()),
             "Type" => application = value.trim() == "Application",
             "Hidden" | "NoDisplay" => hidden |= value.trim() == "true",
@@ -663,6 +741,7 @@ fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
     if !application || hidden {
         return None;
     }
+    let name = translated.map(|(_, name)| name).or(name);
     let categories = categories?;
     let categories: Vec<&str> = categories.split(';').map(str::trim).collect();
     if !categories.contains(&"Game") || categories.iter().any(|c| NOT_GAME_CATEGORIES.contains(c)) {
@@ -698,6 +777,8 @@ fn menu_game_at(content: &str, location: Option<&Path>) -> Option<MenuGame> {
         icon,
         flatpak,
         program_path: None,
+        working_dir,
+        in_terminal,
     })
 }
 
@@ -834,7 +915,8 @@ fn launched_program(argv: &[String]) -> Option<String> {
     let at = argv.iter().position(|a| a == launched)?;
     let mut rest = argv[at + 1..].iter();
     while let Some(arg) = rest.next() {
-        if arg == "-c" {
+        // `-c`, or a group ending in it: `bash -lc "…"`.
+        if arg.starts_with('-') && !arg.starts_with("--") && arg.ends_with('c') {
             return shell_command_program(rest.next()?);
         }
         if !arg.starts_with('-') {
@@ -976,8 +1058,9 @@ fn runs_natively(path: &Path) -> bool {
 
 /// Where a menu entry's program is: the path itself when absolute, otherwise
 /// the first executable of that name in `path_dirs`. A relative path with a
-/// directory in it is resolved against the current directory by the menu,
-/// which is nowhere in particular, so it is not resolved here.
+/// directory in it, from an entry without a `Path`, is resolved against the
+/// current directory by the menu, which is nowhere in particular, so it is
+/// not resolved here.
 fn resolve_program(program: &str, path_dirs: &[PathBuf]) -> Option<PathBuf> {
     let candidate = Path::new(program);
     if candidate.is_absolute() {
@@ -1022,6 +1105,7 @@ pub fn menu_games_in(
     path_dirs: &[PathBuf],
     installations: &[PathBuf],
 ) -> Vec<MenuGame> {
+    let locales = message_locales();
     let mut seen = HashSet::new();
     let mut games = Vec::new();
     for dir in applications {
@@ -1042,7 +1126,7 @@ pub fn menu_games_in(
             }
             let Some(mut game) = std::fs::read_to_string(&path)
                 .ok()
-                .and_then(|content| menu_game_at(&content, Some(&path)))
+                .and_then(|content| menu_game_at(&content, Some(&path), &locales))
             else {
                 continue;
             };
@@ -1062,10 +1146,16 @@ pub fn menu_games_in(
                 // A script a shell is given needs no executable bit.
                 let via_shell = program_of(&game.argv)
                     .is_some_and(|p| SHELLS.contains(&crate::running::falcond_name(p)));
-                let script = Path::new(&launched);
-                let found = if via_shell && script.is_absolute() && script.is_file() {
-                    Some(script.to_path_buf())
+                let in_folder = match &game.working_dir {
+                    Some(dir) if via_shell || launched.contains('/') => dir.join(&launched),
+                    _ => PathBuf::from(&launched),
+                };
+                let found = if via_shell && in_folder.is_absolute() && in_folder.is_file() {
+                    Some(in_folder)
+                } else if launched.contains('/') {
+                    resolve_program(&in_folder.to_string_lossy(), path_dirs)
                 } else {
+                    // The shell looks in `PATH` too.
                     resolve_program(&launched, path_dirs)
                 };
                 let Some(program_path) = found else {
@@ -1809,11 +1899,13 @@ fn rank(mut found: Vec<Found>, launch: Option<&Path>) -> Vec<String> {
 
 /// A file name without its `.exe`.
 fn stem_of(name: &str) -> &str {
-    let len = name.len();
-    if len > 4 && name[len - 4..].eq_ignore_ascii_case(".exe") {
-        &name[..len - 4]
-    } else {
-        name
+    match name
+        .len()
+        .checked_sub(4)
+        .and_then(|at| name.split_at_checked(at))
+    {
+        Some((stem, suffix)) if !stem.is_empty() && suffix.eq_ignore_ascii_case(".exe") => stem,
+        _ => name,
     }
 }
 
@@ -2154,7 +2246,8 @@ pub struct LutrisConfig {
 ///
 /// Top-level `name` and `runner`, and the `exe`, `main_file`, `working_dir`
 /// and `prefix` directly in the top-level `game` section. A line scan rather
-/// than a YAML parser: the files are flat. The same keys inside other
+/// than a YAML parser: the files are flat, and `yaml_scalar` reads the
+/// values as Lutris writes them. The same keys inside other
 /// sections — an installer's `script: game: exe:`, a `wine: prefix:` — are
 /// not the game's and are skipped.
 #[must_use]
@@ -2164,7 +2257,8 @@ pub fn parse_lutris_yml(content: &str) -> LutrisConfig {
     // A mapping nested in the current section (`game: { foo: { exe: … } }`),
     // by the indentation of its key: what is inside it is not the section's.
     let mut nested: Option<usize> = None;
-    for line in content.lines() {
+    let mut lines = content.lines().peekable();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
@@ -2183,18 +2277,7 @@ pub fn parse_lutris_yml(content: &str) -> LutrisConfig {
         if nested.is_some() {
             continue;
         }
-        // The arguments keep their own quotes: only YAML's around the whole
-        // value go.
-        if indent > 0 && section == "game" && key == "args" && cfg.args.is_none() {
-            let raw = value.trim();
-            let unquoted = ['"', '\'']
-                .iter()
-                .find_map(|q| raw.strip_prefix(*q)?.strip_suffix(*q))
-                .unwrap_or(raw);
-            cfg.args = Some(unquoted.to_owned()).filter(|a| !a.is_empty());
-            continue;
-        }
-        let value = value.trim().trim_matches(['"', '\'']);
+        let value = yaml_scalar(value, indent, &mut lines);
         if value.is_empty() {
             if indent > 0 {
                 nested = Some(indent);
@@ -2207,14 +2290,92 @@ pub fn parse_lutris_yml(content: &str) -> LutrisConfig {
             (1.., "game", "exe") => &mut cfg.exe,
             (1.., "game", "main_file") => &mut cfg.main_file,
             (1.., "game", "working_dir") => &mut cfg.working_dir,
+            (1.., "game", "args") => &mut cfg.args,
             (1.., "game", "prefix") => &mut cfg.prefix,
             _ => continue,
         };
-        if slot.is_none() {
-            *slot = Some(value.to_owned());
-        }
+        slot.get_or_insert(value);
     }
     cfg
+}
+
+/// The value after a YAML key indented by `indent`: a quoted one decoded, a
+/// plain one without its comment, and the lines either continues on joined,
+/// which `PyYAML` starts at a space past 80 columns.
+fn yaml_scalar(first: &str, indent: usize, lines: &mut Peekable<Lines>) -> String {
+    let first = first.trim();
+    if let Some(quote @ ('"' | '\'')) = first.chars().next() {
+        return yaml_quoted(&first[1..], quote, lines);
+    }
+    let plain = |line: &str| {
+        let line = line.trim();
+        let end = if line.starts_with('#') {
+            Some(0)
+        } else {
+            line.find(" #")
+        };
+        line[..end.unwrap_or(line.len())].trim_end().to_owned()
+    };
+    let mut value = plain(first);
+    if value.is_empty() {
+        return value;
+    }
+    let deeper = |line: &&str| {
+        let text = line.trim_start();
+        !text.is_empty() && line.len() - text.len() > indent
+    };
+    while let Some(line) = lines.next_if(deeper) {
+        value.push(' ');
+        value.push_str(&plain(line));
+    }
+    value
+}
+
+/// A YAML string from after its opening `quote` to the closing one.
+fn yaml_quoted(first: &str, quote: char, lines: &mut Peekable<Lines>) -> String {
+    let mut value = String::new();
+    let mut chars = first.chars();
+    loop {
+        match chars.next() {
+            None => {
+                let Some(line) = lines.next() else {
+                    return value;
+                };
+                value.push(' ');
+                chars = line.trim().chars();
+            }
+            Some('\'') if quote == '\'' && chars.as_str().starts_with('\'') => {
+                chars.next();
+                value.push('\'');
+            }
+            Some(c) if c == quote => return value,
+            Some('\\') if quote == '"' => match chars.next() {
+                // An escaped line break joins the lines with nothing between.
+                None => chars = lines.next().unwrap_or_default().trim().chars(),
+                Some(escape) => value.extend(yaml_escape(escape, &mut chars)),
+            },
+            Some(c) => value.push(c),
+        }
+    }
+}
+
+/// The character a double-quoted YAML string writes as `\` and `escape`,
+/// with the hexadecimal digits of its number taken from `chars`.
+fn yaml_escape(escape: char, chars: &mut Chars) -> Option<char> {
+    let digits = match escape {
+        'x' => 2,
+        'u' => 4,
+        'U' => 8,
+        'n' => return Some('\n'),
+        't' => return Some('\t'),
+        '_' => return Some('\u{a0}'),
+        other => return Some(other),
+    };
+    let (number, rest) = chars.as_str().split_at_checked(digits)?;
+    *chars = rest.chars();
+    u32::from_str_radix(number, 16)
+        .ok()
+        .and_then(char::from_u32)
 }
 
 /// Runners whose games are not started from a file of their own: Steam's
@@ -2322,7 +2483,13 @@ pub fn lutris_games(roots: &[LutrisRoot]) -> Vec<DetectedGame> {
             });
             games.push(DetectedGame {
                 cover: lutris_cover(root, slug),
-                executables: executables_for_file(&launch_file),
+                // `main_file` is what an emulator opens (a ROM): no process
+                // has its name.
+                executables: if cfg.exe.is_some() {
+                    executables_for_file(&launch_file)
+                } else {
+                    Vec::new()
+                },
                 name,
                 source: Source::Lutris,
                 app_id: None,
@@ -2808,6 +2975,10 @@ pub struct FaugusEntry {
     pub runner: Option<String>,
     /// `cover`: the artwork Faugus downloaded.
     pub cover: Option<PathBuf>,
+    /// `launch_arguments`: variables and wrappers in front of the file.
+    pub before: Vec<String>,
+    /// `game_arguments`: the game's own.
+    pub arguments: Vec<String>,
 }
 
 /// The games of a Faugus `games.json`, a list of records. A record whose
@@ -2848,6 +3019,8 @@ pub fn faugus_entries(json: &str, home: &Path) -> Vec<FaugusEntry> {
                 path: expand(&string("path")?)?,
                 runner,
                 cover: string("cover").and_then(|c| expand(&c)),
+                before: shell_words(&string("launch_arguments").unwrap_or_default()),
+                arguments: shell_words(&string("game_arguments").unwrap_or_default()),
             })
         })
         .collect()
@@ -2883,8 +3056,12 @@ fn faugus_games(files: &[PathBuf]) -> Vec<DetectedGame> {
                 app_id: None,
                 install_path: None,
                 executables: executables_for_file(&entry.path),
-                launch_command: (native && runs_natively(&entry.path))
-                    .then(|| vec![entry.path.to_string_lossy().into_owned()]),
+                launch_command: (native && runs_natively(&entry.path)).then(|| {
+                    let mut command = entry.before;
+                    command.push(entry.path.to_string_lossy().into_owned());
+                    command.extend(entry.arguments);
+                    in_directory(entry.path.parent(), command)
+                }),
                 launch_file: Some(entry.path),
                 cover: entry.cover.filter(|c| c.is_file()),
                 icon: None,
@@ -2903,7 +3080,7 @@ mod tests {
 
     /// [`menu_game_at`] for an entry read from nowhere in particular.
     fn menu_game(content: &str) -> Option<MenuGame> {
-        menu_game_at(content, None)
+        menu_game_at(content, None, &[])
     }
 
     const STK_DESKTOP: &str = "[Desktop Entry]\nName=SuperTuxKart\nName[pt_BR]=SuperTuxKart\nExec=supertuxkart\nIcon=supertuxkart\nType=Application\nCategories=Game;ArcadeGame;\nActions=SoftwareRender;\n\n[Desktop Action SoftwareRender]\nName=Software Render\nExec=SoftwareRender supertuxkart\n";
@@ -2945,6 +3122,52 @@ mod tests {
     }
 
     // ── Menu ─────────────────────────────────────────────────────────────
+
+    #[test]
+    fn a_menu_game_goes_by_its_translated_name() {
+        let entry = "[Desktop Entry]\nName[pt]=Minas PT\nName=Mines\nName[pt_BR]=Minas\nExec=gnome-mines\nType=Application\nCategories=Game;\n";
+        let named = |locale: &str| {
+            menu_game_at(entry, None, &locale_tags(locale))
+                .unwrap()
+                .name
+        };
+        assert_eq!(named("pt_BR.UTF-8"), "Minas");
+        assert_eq!(named("pt_PT.UTF-8"), "Minas PT");
+        assert_eq!(named("de_DE.UTF-8"), "Mines");
+        assert_eq!(named("C"), "Mines");
+        assert_eq!(named(""), "Mines");
+        assert_eq!(
+            locale_tags("sr_RS.UTF-8@latin"),
+            ["sr_RS@latin", "sr_RS", "sr@latin", "sr"]
+        );
+    }
+
+    #[test]
+    fn one_program_with_two_commands_is_two_games() {
+        let menu = |name: &str, argument: &str| DetectedGame {
+            launch_file: Some("/usr/bin/scummvm".into()),
+            launch_command: Some(vec!["scummvm".into(), argument.into()]),
+            ..game(Source::Native, name)
+        };
+        let lutris = DetectedGame {
+            launch_file: Some("/games/a/run".into()),
+            ..game(Source::Lutris, "A")
+        };
+        let same_as_lutris = DetectedGame {
+            launch_file: Some("/games/a/run".into()),
+            launch_command: Some(vec!["/games/a/run".into()]),
+            ..game(Source::Native, "A, from the menu")
+        };
+        let kept = dedup(vec![
+            lutris,
+            same_as_lutris,
+            menu("Monkey Island", "monkey1"),
+            menu("Tentacle", "tentacle"),
+            menu("Tentacle again", "tentacle"),
+        ]);
+        let names: Vec<&str> = kept.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["A", "Monkey Island", "Tentacle"]);
+    }
 
     #[test]
     fn a_menu_entry_in_the_game_category_is_a_game() {
@@ -3085,6 +3308,47 @@ mod tests {
             games[0].program_path.as_deref(),
             Some(bin.join("here-game").as_path())
         );
+        // A script: what runs is its interpreter, then the game.
+        assert!(!DetectedGame::from(games[0].clone()).has_real_executable());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_menu_entry_starts_in_its_own_folder() {
+        let root = tempdir("menu-path");
+        let apps = root.join("applications");
+        let folder = root.join("game");
+        write_executable(&folder.join("bin/run"), b"#!/bin/sh\n");
+        let entry = |terminal: bool| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Port\nPath={}\nExec=bin/run -x\nTerminal={terminal}\nCategories=Game;\n",
+                folder.display()
+            )
+        };
+        write(&apps.join("a.desktop"), entry(false).as_bytes());
+        write(&apps.join("b.desktop"), entry(true).as_bytes());
+
+        // A shell finds a bare name in PATH, wherever it starts.
+        let by_name = entry(false).replace("bin/run -x", "sh -c \"port\"");
+        write(&apps.join("c.desktop"), by_name.as_bytes());
+        write_executable(&root.join("path/port"), b"#!/bin/sh\n");
+
+        let games: Vec<DetectedGame> = menu_games_in(&[apps], &[root.join("path")], &[])
+            .into_iter()
+            .map(DetectedGame::from)
+            .collect();
+        let folder = folder.to_string_lossy();
+        assert_eq!(games[0].launch_file, Some(root.join("game/bin/run")));
+        assert_eq!(
+            games[0].launch_command.as_deref(),
+            Some(
+                ["env", "-C", &folder, "bin/run", "-x"]
+                    .map(str::to_owned)
+                    .as_slice()
+            )
+        );
+        assert_eq!(games[1].launch_command, None, "no terminal to draw in");
+        assert_eq!(games[2].launch_file, Some(root.join("path/port")));
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -3400,6 +3664,44 @@ mod tests {
             Some("$GAMEDIR/drive_c/Game/game.exe")
         );
         assert_eq!(quoted.prefix.as_deref(), Some("$GAMEDIR"));
+    }
+
+    /// The text is what `yaml.safe_dump` of `PyYAML` 6, which Lutris saves
+    /// with, writes for these values.
+    #[test]
+    fn lutris_values_are_read_as_pyyaml_writes_them() {
+        let cfg = parse_lutris_yml(
+            r#"game:
+  args: "-w \"a b\" 'x' --caminho \xE9"
+  exe: "/g/Pok\xE9mon/Jogos muito longos de verdade para passar das oitenta colunas/Pok\xE9\
+    mon Unbound/game.exe"
+  prefix: /home/u/Jogos muito longos de verdade para passar das oitenta colunas/O
+    Jogo/prefixo
+  working_dir: '/g/It''s a: ''game'' #1'
+name: "Pok\xE9mon"
+runner: wine
+"#,
+        );
+        assert_eq!(cfg.name.as_deref(), Some("Pokémon"));
+        assert_eq!(cfg.runner.as_deref(), Some("wine"));
+        assert_eq!(cfg.args.as_deref(), Some("-w \"a b\" 'x' --caminho é"));
+        assert_eq!(
+            cfg.exe.as_deref(),
+            Some(
+                "/g/Pokémon/Jogos muito longos de verdade para passar das oitenta colunas/Pokémon Unbound/game.exe"
+            )
+        );
+        assert_eq!(
+            cfg.prefix.as_deref(),
+            Some(
+                "/home/u/Jogos muito longos de verdade para passar das oitenta colunas/O Jogo/prefixo"
+            )
+        );
+        assert_eq!(cfg.working_dir.as_deref(), Some("/g/It's a: 'game' #1"));
+        // Written by hand, and cut short.
+        let cfg = parse_lutris_yml("game:\n  exe: /g/a#b # the game\n  prefix: \"/p\\u00");
+        assert_eq!(cfg.exe.as_deref(), Some("/g/a#b"));
+        assert_eq!(cfg.prefix.as_deref(), Some("/p00"));
     }
 
     #[test]
@@ -3844,6 +4146,11 @@ mod tests {
             &vec![0; BIG],
         );
         write(&dir.join("Phoenix-Win64-Test.exe"), &vec![0; 4 * BIG]);
+        // A name whose last four bytes begin inside a letter.
+        write(
+            &dir.join("игра1"),
+            &[b"\x7fELF".as_slice(), &vec![0; BIG]].concat(),
+        );
         write(&dir.join("Observer.exe"), &vec![0; BIG / 2 + BIG]);
         assert_eq!(
             find_executables(&dir),
@@ -4272,7 +4579,7 @@ mod tests {
         let json = format!(
             r#"[
                 {{"gameid": "g1", "title": "My Game", "path": "{game}", "prefix": "{root}/Faugus/game", "runner": "GE-Proton", "cover": "{cover}", "hidden": false}},
-                {{"gameid": "g2", "title": "Native", "path": "{native}", "runner": "Linux-Native"}},
+                {{"gameid": "g2", "title": "Native", "path": "{native}", "runner": "Linux-Native", "launch_arguments": "LANG=C gamemoderun", "game_arguments": "-w 'a b'"}},
                 {{"gameid": "g3", "title": "On Steam", "path": "1091500", "runner": "Steam"}},
                 {{"gameid": "ea-app", "title": "EA App", "path": "{ea}", "runner": "GE-Proton"}},
                 {{"gameid": "g4", "title": "Gone", "path": "{root}/nowhere.exe", "runner": "GE-Proton"}},
@@ -4297,7 +4604,25 @@ mod tests {
         assert_eq!(games[0].cover.as_deref(), Some(cover.as_path()));
         assert_eq!(games[0].launch_command, None, "a Windows game needs UMU");
         assert_eq!(games[1].profile_key(), "native-game");
-        assert!(games[1].launch_command.is_some());
+        let folder = native.parent().unwrap().to_string_lossy();
+        let native = native.to_string_lossy();
+        assert_eq!(
+            games[1].launch_command.as_deref(),
+            Some(
+                [
+                    "env",
+                    "-C",
+                    &folder,
+                    "LANG=C",
+                    "gamemoderun",
+                    &native,
+                    "-w",
+                    "a b"
+                ]
+                .map(str::to_owned)
+                .as_slice()
+            )
+        );
         let home = faugus_entries(
             r#"[{"title": "T", "path": "~/g/x.exe"}]"#,
             Path::new("/home/u"),
@@ -4422,8 +4747,12 @@ mod tests {
             kmines.argv,
             ["kmines", "-qwindowtitle", "KMines", "--icon", "kmines"]
         );
-        let at =
-            menu_game_at(&entry("game --desktop=%k"), Some(Path::new("/a/k.desktop"))).unwrap();
+        let at = menu_game_at(
+            &entry("game --desktop=%k"),
+            Some(Path::new("/a/k.desktop")),
+            &[],
+        )
+        .unwrap();
         assert_eq!(at.argv, ["game", "--desktop=/a/k.desktop"]);
         // `\s` is a space in any string value, before Exec's own quoting.
         let spaced = menu_game(&entry("\"/opt/My\\sGame/run\" --x")).unwrap();

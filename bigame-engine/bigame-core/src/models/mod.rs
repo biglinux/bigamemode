@@ -28,6 +28,10 @@ pub struct UpscalingSettings {
     pub vkbasalt_enabled: bool,
     /// Optional custom vkBasalt config path.
     pub vkbasalt_config_path: Option<String>,
+    /// The person's own file while a look of Big Game Mode's takes its
+    /// place, to go back to with "My own file".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vkbasalt_own_config_path: Option<String>,
 }
 
 impl UpscalingSettings {
@@ -158,6 +162,7 @@ mod tests {
             wine_fsr_mode: WineFsrMode::Ultra,
             vkbasalt_enabled: true,
             vkbasalt_config_path: Some("/etc/vkBasalt.conf".into()),
+            vkbasalt_own_config_path: Some("/home/me/look.conf".into()),
         };
 
         let fg = FrameGenSettings {

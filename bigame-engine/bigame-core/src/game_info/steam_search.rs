@@ -62,9 +62,13 @@ const EDITIONS: &[&str] = &[
     "goty",
 ];
 
-/// The search's address for `title`.
+/// No game's name is longer, and Steam refuses a longer address.
+const MAX_TITLE: usize = 200;
+
+/// The search's address for `title`, at most `MAX_TITLE` characters of it.
 #[must_use]
 pub fn search_url(title: &str) -> String {
+    let title: String = title.chars().take(MAX_TITLE).collect();
     let term: String = title
         .bytes()
         .map(|b| match b {
@@ -75,12 +79,6 @@ pub fn search_url(title: &str) -> String {
         })
         .collect();
     format!("https://store.steampowered.com/api/storesearch/?term={term}&l=english&cc=US")
-}
-
-/// The game's page on Steam, for people.
-#[must_use]
-pub fn store_url(app_id: u32) -> String {
-    format!("https://store.steampowered.com/app/{app_id}/")
 }
 
 /// Ask Steam's store for the game called `title`.
@@ -253,8 +251,8 @@ mod tests {
             "https://store.steampowered.com/api/storesearch/?term=LEGO%C2%AE&l=english&cc=US"
         );
         assert_eq!(
-            store_url(870_780),
-            "https://store.steampowered.com/app/870780/"
+            search_url(&"é".repeat(9000)),
+            search_url(&"é".repeat(MAX_TITLE))
         );
     }
 }

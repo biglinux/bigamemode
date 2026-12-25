@@ -200,9 +200,6 @@ pub struct Cached {
     pub url: String,
     /// Unix time of the download.
     pub downloaded_at: u64,
-    /// License of `OptiScaler` itself; bundled components carry their own
-    /// licenses in the release's `Licenses/` folder.
-    pub license: String,
     /// SHA-256 of every unpacked file, by its path in the release: checked
     /// each time the copy is used, so a file deleted or damaged since is
     /// unpacked again instead of being placed in a game, or missed for good.
@@ -278,20 +275,38 @@ fn hash_tree(dir: &Path) -> Result<std::collections::BTreeMap<String, String>> {
 /// dropped: two fetches of a release at once (two pages, a page and a
 /// profile) would share its download and its unpacked folder.
 fn lock(dir: &Path) -> Result<std::fs::File> {
-    use std::os::fd::AsRawFd;
-    let f = std::fs::OpenOptions::new()
+    let f = lock_file(dir).with_context(|| format!("lock {}", dir.display()))?;
+    manifest::flock(&f, libc::LOCK_EX).with_context(|| format!("lock {}", dir.display()))?;
+    Ok(f)
+}
+
+fn lock_file(dir: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join(".lock"))
-        .with_context(|| format!("lock {}", dir.display()))?;
-    // SAFETY: flock on a descriptor this function owns, kept open by the
-    // file returned.
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("lock {}", dir.display()));
-    }
+}
+
+/// Keep every release in `cache` until the file returned is dropped: a change
+/// takes one from it and records it in the game's manifest only at the end.
+///
+/// # Errors
+/// Returns an error if the cache folder cannot be made or locked.
+pub fn hold(cache: &Path) -> Result<std::fs::File> {
+    std::fs::create_dir_all(cache).with_context(|| format!("create {}", cache.display()))?;
+    let f = std::fs::File::open(cache).with_context(|| format!("open {}", cache.display()))?;
+    manifest::flock(&f, libc::LOCK_SH).with_context(|| format!("lock {}", cache.display()))?;
     Ok(f)
+}
+
+/// The cache for [`prune_cache`] alone, until the file returned is dropped;
+/// `None` while a change holds it ([`hold`]).
+#[must_use]
+pub fn hold_alone(cache: &Path) -> Option<std::fs::File> {
+    let f = std::fs::File::open(cache).ok()?;
+    manifest::flock(&f, libc::LOCK_EX | libc::LOCK_NB).ok()?;
+    Some(f)
 }
 
 /// The cached copy of version `version`, whatever release it came from —
@@ -338,7 +353,8 @@ pub fn check_listing(verbose: &str, names: &str) -> Result<Vec<PathBuf>> {
 }
 
 /// The total size `bsdtar -tvf` lists (its fifth column, as `ls -l`), or
-/// `None` when a line does not read as one.
+/// `None` when a line does not read as one or the sizes add up to more than
+/// a `u64` holds.
 fn listed_size(verbose: &str) -> Option<u64> {
     verbose
         .lines()
@@ -370,15 +386,26 @@ pub(super) fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String> {
 /// Returns an error — and removes anything partly written — if the listing
 /// or the result is not acceptable or `bsdtar` fails.
 pub fn extract_safely(archive: &Path, dest: &Path) -> Result<()> {
+    extract_up_to(archive, dest, MAX_UNPACKED, listed_size)
+}
+
+/// [`extract_safely`] with its size limit, and what reads the size an archive
+/// says it unpacks to: an archive can say less than it holds.
+#[expect(clippy::disallowed_methods, reason = "kept: an unpacked folder")]
+fn extract_up_to(
+    archive: &Path,
+    dest: &Path,
+    max: u64,
+    listed: fn(&str) -> Option<u64>,
+) -> Result<()> {
     ensure!(!dest.exists(), "{} already exists", dest.display());
     let verbose = run("bsdtar", &["-tvf".as_ref(), archive.as_os_str()])?;
     let names = run("bsdtar", &["-tf".as_ref(), archive.as_os_str()])?;
     check_listing(&verbose, &names)?;
     // The sizes it lists, checked before anything is written; what was
     // written is checked again after.
-    if let Some(listed) = listed_size(&verbose) {
-        ensure!(listed <= MAX_UNPACKED, "archive lists {listed} bytes");
-    }
+    let listed = listed(&verbose).context("the archive does not list its sizes")?;
+    ensure!(listed <= max, "archive lists {listed} bytes");
     let tmp = dest.with_extension("unpacking");
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
@@ -409,7 +436,7 @@ pub fn extract_safely(archive: &Path, dest: &Path) -> Result<()> {
                 }
             }
         }
-        ensure!(total <= MAX_UNPACKED, "archive unpacks to {total} bytes");
+        ensure!(total <= max, "archive unpacks to {total} bytes");
         std::fs::rename(&tmp, dest)?;
         Ok(())
     })();
@@ -430,6 +457,17 @@ pub fn extract_safely(archive: &Path, dest: &Path) -> Result<()> {
 /// # Errors
 /// Returns an error if the download fails or does not match the release.
 pub fn fetch(cache: &Path, release: &Release) -> Result<Cached> {
+    fetch_with(cache, release, &|part, url| {
+        run("curl", &download_args(&release.size.to_string(), part, url)).map(drop)
+    })
+}
+
+/// [`fetch`], with `get` to download a URL to a file.
+fn fetch_with(
+    cache: &Path,
+    release: &Release,
+    get: &dyn Fn(&Path, &str) -> Result<()>,
+) -> Result<Cached> {
     if let Some(c) = cached(cache, release) {
         return Ok(c);
     }
@@ -455,12 +493,11 @@ pub fn fetch(cache: &Path, release: &Release) -> Result<Cached> {
     let archive = dir.join(&release.asset);
     // The archive is kept beside what it unpacked to: a damaged copy is
     // unpacked again from it, once it still hashes as published.
-    let kept = archive.is_file() && sha256_file(&archive)? == release.sha256;
-    if kept {
+    if archive.is_file() && check_hash(release, &archive).is_ok() {
         tracing::info!(target: "graphics", version = %release.version,
             "unpacking the kept OptiScaler archive again");
     } else {
-        download(release, &url, &dir, &archive)?;
+        download(release, &url, &dir, &archive, get)?;
     }
     let unpacked = dir.join("files");
     match std::fs::remove_dir_all(&unpacked) {
@@ -477,19 +514,25 @@ pub fn fetch(cache: &Path, release: &Release) -> Result<Cached> {
         downloaded_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
-        license: "GPL-3.0".into(),
     };
-    let record = record_path(cache, release);
-    let tmp = record.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&c)?)?;
-    std::fs::rename(&tmp, &record)?;
+    crate::whole_file::save(
+        &record_path(cache, release),
+        serde_json::to_string_pretty(&c)?,
+    )?;
     tracing::info!(target: "graphics", version = %release.version, "OptiScaler downloaded and verified");
     Ok(c)
 }
 
 /// Download `release` from `url` to `archive`, checked by its hash before
 /// it is given that name.
-fn download(release: &Release, url: &str, dir: &Path, archive: &Path) -> Result<()> {
+#[expect(clippy::disallowed_methods, reason = "kept: a download, checked first")]
+fn download(
+    release: &Release,
+    url: &str,
+    dir: &Path,
+    archive: &Path,
+    get: &dyn Fn(&Path, &str) -> Result<()>,
+) -> Result<()> {
     let part = dir.join("download.part");
     match std::fs::remove_file(&part) {
         Ok(()) => {}
@@ -497,42 +540,54 @@ fn download(release: &Release, url: &str, dir: &Path, archive: &Path) -> Result<
         Err(e) => return Err(e).with_context(|| format!("remove {}", part.display())),
     }
     tracing::info!(target: "graphics", %url, "downloading OptiScaler");
-    run(
-        "curl",
-        &[
-            // First, or it is ignored: no ~/.curlrc may change what this does.
-            "--disable".as_ref(),
-            "--fail".as_ref(),
-            "--silent".as_ref(),
-            "--show-error".as_ref(),
-            "--location".as_ref(),
-            "--proto".as_ref(),
-            "=https".as_ref(),
-            "--proto-redir".as_ref(),
-            "=https".as_ref(),
-            "--max-filesize".as_ref(),
-            release.size.to_string().as_ref(),
-            // A stalled server fails the download instead of hanging it.
-            "--connect-timeout".as_ref(),
-            "20".as_ref(),
-            "--speed-limit".as_ref(),
-            "1024".as_ref(),
-            "--speed-time".as_ref(),
-            "60".as_ref(),
-            "--output".as_ref(),
-            part.as_os_str(),
-            url.as_ref(),
-        ],
-    )?;
-    let got = sha256_file(&part)?;
-    if got != release.sha256 {
+    get(&part, url)?;
+    if let Err(e) = check_hash(release, &part) {
         let _ = std::fs::remove_file(&part);
-        bail!(UserError::with(
-            N_("download does not match %s: SHA-256 %s"),
-            [release.tag.clone(), got]
-        ));
+        return Err(e);
     }
     std::fs::rename(&part, archive)?;
+    Ok(())
+}
+
+/// What `curl` is run with to download `url` to `part`, refusing more than
+/// `size` bytes.
+fn download_args<'a>(size: &'a str, part: &'a Path, url: &'a str) -> [&'a std::ffi::OsStr; 20] {
+    [
+        // First, or it is ignored: no ~/.curlrc may change what this does.
+        "--disable".as_ref(),
+        "--fail".as_ref(),
+        "--silent".as_ref(),
+        "--show-error".as_ref(),
+        "--location".as_ref(),
+        "--proto".as_ref(),
+        "=https".as_ref(),
+        "--proto-redir".as_ref(),
+        "=https".as_ref(),
+        "--max-filesize".as_ref(),
+        size.as_ref(),
+        // A stalled server fails the download instead of hanging it.
+        "--connect-timeout".as_ref(),
+        "20".as_ref(),
+        "--speed-limit".as_ref(),
+        "1024".as_ref(),
+        "--speed-time".as_ref(),
+        "60".as_ref(),
+        "--output".as_ref(),
+        part.as_os_str(),
+        url.as_ref(),
+    ]
+}
+
+/// Refuse a file that is not the asset `release` publishes.
+fn check_hash(release: &Release, file: &Path) -> Result<()> {
+    let got = sha256_file(file)?;
+    ensure!(
+        got == release.sha256,
+        UserError::with(
+            N_("download does not match %s: SHA-256 %s"),
+            [release.tag.clone(), got]
+        )
+    );
     Ok(())
 }
 
@@ -580,16 +635,9 @@ pub fn prune_cache(cache: &Path, keep: &[String], recent: std::time::Duration) -
 
 /// [`lock`] without waiting: `None` while a fetch holds the folder.
 fn try_lock(dir: &Path) -> Option<std::fs::File> {
-    use std::os::fd::AsRawFd;
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(".lock"))
-        .ok()?;
-    // SAFETY: flock on a descriptor this function owns, kept open by the
-    // file returned.
-    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(f)
+    let f = lock_file(dir).ok()?;
+    manifest::flock(&f, libc::LOCK_EX | libc::LOCK_NB).ok()?;
+    Some(f)
 }
 
 fn tree_size(dir: &Path) -> u64 {
@@ -631,7 +679,7 @@ pub fn get_ini(text: &str, section: &str, key: &str) -> Option<String> {
 }
 
 /// Set `key` in `[section]` of an ini text, keeping everything else —
-/// comments, order, the user's other settings — as it was.
+/// comments, order, line endings, the user's other settings — as it was.
 ///
 /// The key is replaced where it is (the first uncommented occurrence in that
 /// section), added at the end of the section if absent, and the section is
@@ -639,7 +687,9 @@ pub fn get_ini(text: &str, section: &str, key: &str) -> Option<String> {
 /// `OptiScaler`'s ini reader does.
 #[must_use]
 pub fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    // Each line keeps its carriage return, and a new one gets the file's.
+    let mut lines: Vec<String> = text.split_terminator('\n').map(str::to_owned).collect();
+    let cr = if text.contains("\r\n") { "\r" } else { "" };
     let header = |l: &str| {
         let t = l.trim();
         (t.starts_with('[') && t.ends_with(']')).then(|| t[1..t.len() - 1].trim().to_owned())
@@ -647,13 +697,13 @@ pub fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
     let start = lines
         .iter()
         .position(|l| header(l).is_some_and(|h| h.eq_ignore_ascii_case(section)));
-    let new_line = format!("{key}={value}");
+    let new_line = format!("{key}={value}{cr}");
     match start {
         None => {
             if lines.last().is_some_and(|l| !l.trim().is_empty()) {
-                lines.push(String::new());
+                lines.push(cr.to_owned());
             }
-            lines.push(format!("[{section}]"));
+            lines.push(format!("[{section}]{cr}"));
             lines.push(new_line);
         }
         Some(s) => {
@@ -748,10 +798,6 @@ pub enum FrameGen {
 }
 
 /// How `OptiScaler` is set up for one game.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts about the GPU and the game, each read on its own"
-)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Options {
     /// DLL slot it loads through (`dxgi.dll`).
@@ -773,9 +819,6 @@ pub struct Options {
     /// `OptiScaler` takes the path it takes on AMD and Intel.
     #[serde(default)]
     pub dlss: bool,
-    /// Show `OptiScaler`'s FSR 4 watermark, which says whether FSR 4 really
-    /// runs or fell back to FSR 3 — for validation.
-    pub watermark: bool,
     /// The game ships its own `libxess.dll` beside the executable. It is
     /// never replaced: `OptiScaler` runs `XeSS` with the game's copy.
     #[serde(default)]
@@ -824,9 +867,6 @@ pub fn ini_settings(o: &Options) -> Vec<(&'static str, &'static str, String)> {
     s.push(("Spoofing", "Dxgi", spoof.to_string()));
     if o.nvidia && !o.dlss {
         s.push(("DLSS", "Enabled", "false".to_owned()));
-    }
-    if o.watermark && o.output == Output::Fsr {
-        s.push(("FSR", "Fsr4EnableWatermark", "true".to_owned()));
     }
     // OptiFG is a DirectX 12 frame generator: its runtime is placed only for
     // a DX12 game, and it is switched on only there.
@@ -993,10 +1033,6 @@ pub fn payload(
 pub struct LogFindings {
     /// `OptiScaler v… loaded`.
     pub version: Option<String>,
-    /// The slot it said it loaded as (`dxgi.dll`).
-    pub working_as: Option<String>,
-    /// `Running on Wine …`.
-    pub wine: bool,
     /// Upscaler backends it created (`fsr31`, `xess`, …), in order.
     pub upscalers: Vec<String>,
     /// The FSR 4 line: `RDNA4: true, RDNA3: false, Fsr4Update: true`.
@@ -1062,15 +1098,6 @@ pub fn read_log(text: &str) -> LogFindings {
         {
             f.version = rest.split_whitespace().next().map(str::to_owned);
         }
-        if line.contains("Running on Wine") {
-            f.wine = true;
-        }
-        if let Some(rest) = line.split("OptiScaler working as ").nth(1) {
-            f.working_as = rest
-                .split(|c: char| c == ',' || c.is_whitespace())
-                .next()
-                .map(str::to_owned);
-        }
         if let Some(rest) = line.split("Creating new ").nth(1)
             && let Some(name) = rest
                 .strip_suffix(" upscaler")
@@ -1078,8 +1105,10 @@ pub fn read_log(text: &str) -> LogFindings {
         {
             f.upscalers.push(name.trim().to_owned());
         }
-        if line.contains("Fsr4Update:") {
-            f.fsr4 = line.find("RDNA4:").map(|i| line[i..].trim().to_owned());
+        if line.contains("Fsr4Update:")
+            && let Some(at) = line.find("RDNA4:")
+        {
+            f.fsr4 = Some(line[at..].trim().to_owned());
         }
         if line.contains("amdxcffx64 loaded") {
             f.amdxcffx64 = Some(true);
@@ -1153,7 +1182,6 @@ mod tests {
             frame_gen: FrameGen::Off,
             nvidia: false,
             dlss: false,
-            watermark: false,
             game_xess: false,
         }
     }
@@ -1177,6 +1205,12 @@ mod tests {
         // The same key in another section is not touched.
         let two = set_ini("[A]\nx=1\n[B]\nx=1\n", "B", "x", "2");
         assert_eq!(two, "[A]\nx=1\n[B]\nx=2\n");
+        let windows = set_ini("[A]\r\nx=1\r\ny=1\r\n", "A", "x", "2");
+        assert_eq!(windows, "[A]\r\nx=2\r\ny=1\r\n");
+        assert_eq!(
+            set_ini(&windows, "B", "z", "3"),
+            "[A]\r\nx=2\r\ny=1\r\n\r\n[B]\r\nz=3\r\n"
+        );
     }
 
     #[test]
@@ -1275,7 +1309,6 @@ mod tests {
             dir: files,
             url: String::new(),
             downloaded_at: 0,
-            license: String::new(),
             files: std::collections::BTreeMap::new(),
         };
         let o = opts(Input::Xess, Output::Fsr, Api::Dx12);
@@ -1353,6 +1386,172 @@ mod tests {
                 .join("OptiScaler.ini")
                 .is_file()
         );
+    }
+
+    /// A release archive in `dir`, and the release that names it.
+    fn packed(dir: &Path) -> (PathBuf, Release) {
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("OptiScaler.dll"), b"MZ optiscaler").unwrap();
+        let archive = dir.join("packed.zip");
+        run(
+            "bsdtar",
+            &[
+                "--format".as_ref(),
+                "zip".as_ref(),
+                "-cf".as_ref(),
+                archive.as_os_str(),
+                "-C".as_ref(),
+                src.as_os_str(),
+                "OptiScaler.dll".as_ref(),
+            ],
+        )
+        .unwrap();
+        let release = Release {
+            tag: "v9.9.9".into(),
+            version: "9.9.9".into(),
+            asset: "Optiscaler_9.9.9.7z".into(),
+            sha256: sha256_file(&archive).unwrap(),
+            size: std::fs::metadata(&archive).unwrap().len(),
+            published: String::new(),
+        };
+        (archive, release)
+    }
+
+    #[test]
+    fn a_download_that_is_not_the_release_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, release) = packed(dir.path());
+        let cache = dir.path().join("cache");
+        let kept = cache.join("9.9.9").join(&release.asset);
+        let wrong = |part: &Path, _: &str| Ok(std::fs::write(part, b"something else")?);
+        assert!(fetch_with(&cache, &release, &wrong).is_err());
+        let left: Vec<_> = std::fs::read_dir(cache.join("9.9.9"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, [".lock"], "nothing of it is kept");
+        // A kept archive that was changed is not unpacked, but fetched again.
+        std::fs::write(&kept, b"changed").unwrap();
+        assert!(fetch_with(&cache, &release, &|_, _| bail!("offline")).is_err());
+        let right = |part: &Path, url: &str| {
+            assert_eq!(url, release.url());
+            std::fs::copy(&archive, part)?;
+            Ok(())
+        };
+        fetch_with(&cache, &release, &right).unwrap();
+        assert_eq!(sha256_file(&kept).unwrap(), release.sha256);
+        // Larger than any release: refused before it is asked for.
+        let huge = Release {
+            version: "9.9.8".into(),
+            size: MAX_ARCHIVE + 1,
+            ..release.clone()
+        };
+        assert!(fetch_with(&cache, &huge, &right).is_err());
+    }
+
+    #[test]
+    fn two_fetches_at_once_download_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, release) = packed(dir.path());
+        let cache = dir.path().join("cache");
+        let downloads = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    fetch_with(&cache, &release, &|part, _| {
+                        downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        std::fs::copy(&archive, part)?;
+                        Ok(())
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(downloads.into_inner(), 1);
+    }
+
+    #[test]
+    fn a_cached_copy_of_something_else_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, release) = packed(dir.path());
+        let cache = dir.path().join("cache");
+        let c = fetch_with(&cache, &release, &|part, _| {
+            std::fs::copy(&archive, part)?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(cached(&cache, &release).is_some());
+        // The same version, published again with other contents.
+        let again = Release {
+            sha256: "ab".repeat(32),
+            ..release.clone()
+        };
+        assert!(cached(&cache, &again).is_none());
+        // A link to the same bytes is not the file that was unpacked.
+        let dll = c.dir.join("OptiScaler.dll");
+        std::fs::remove_file(&dll).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("src/OptiScaler.dll"), &dll).unwrap();
+        assert!(cached(&cache, &release).is_none());
+        // A version is a name in the cache, never a path out of it.
+        let evil = Cached {
+            release: Release {
+                version: "../evil".into(),
+                ..release
+            },
+            ..c
+        };
+        std::fs::create_dir(dir.path().join("evil")).unwrap();
+        std::fs::write(
+            dir.path().join("evil/release.json"),
+            serde_json::to_string(&evil).unwrap(),
+        )
+        .unwrap();
+        assert!(cached_version(&cache, "../evil").is_none());
+    }
+
+    #[test]
+    fn curl_takes_https_alone_and_no_more_than_the_release() {
+        let args = download_args(
+            "55",
+            Path::new("/c/download.part"),
+            "https://x.invalid/a.7z",
+        );
+        assert_eq!(
+            args[0], "--disable",
+            "only as the first is ~/.curlrc left out"
+        );
+        for (name, value) in [
+            ("--proto", "=https"),
+            ("--proto-redir", "=https"),
+            ("--max-filesize", "55"),
+            ("--output", "/c/download.part"),
+        ] {
+            assert!(
+                args.windows(2).any(|w| w[0] == name && w[1] == value),
+                "{name} {value}"
+            );
+        }
+        assert!(args.contains(&"--fail".as_ref()));
+        assert_eq!(args.last().unwrap(), &"https://x.invalid/a.7z");
+    }
+
+    #[test]
+    fn an_archive_larger_than_the_limit_is_not_unpacked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, _) = packed(dir.path());
+        let out = dir.path().join("out");
+        let gone = || !out.exists() && !out.with_extension("unpacking").exists();
+        // By what it lists, by listing no size, and by what it holds.
+        assert!(extract_up_to(&archive, &out, 1 << 20, |_| Some(1 << 21)).is_err());
+        assert!(gone());
+        assert!(extract_up_to(&archive, &out, 1 << 20, |_| None).is_err());
+        assert!(gone());
+        assert!(extract_up_to(&archive, &out, 5, |_| Some(1)).is_err());
+        assert!(gone());
+        extract_up_to(&archive, &out, 1 << 20, listed_size).unwrap();
+        assert!(out.join("OptiScaler.dll").is_file());
     }
 
     #[test]
@@ -1433,13 +1632,12 @@ mod tests {
 [10:00:00.000002] [I] CheckWingMode Running on Wine 10.0!
 [10:00:00.000003] [I] CheckWorkingMode OptiScaler working as dxgi.dll, system dll loaded
 [10:00:00.000004] [I] FSR4Upgrade RDNA4: true, RDNA3: false, Fsr4Update: true
+[10:00:00.000005] [I] FSR4Upgrade Fsr4Update: true
 [10:00:01.000000] [I] NVSDK_NGX_D3D12_CreateFeature Creating new fsr31 upscaler
 [10:00:02.000000] [E] FSR31FeatureDx12 can't load amd_fidelityfx_dx12.dll methods!
 ";
         let f = read_log(log);
         assert_eq!(f.version.as_deref(), Some("0.9.4-final"));
-        assert!(f.wine);
-        assert_eq!(f.working_as.as_deref(), Some("dxgi.dll"));
         assert_eq!(f.current_upscaler(), Some("fsr31"));
         assert_eq!(
             f.fsr4.as_deref(),
@@ -1478,7 +1676,6 @@ mod tests {
                 dir: dir.join("files"),
                 url: String::new(),
                 downloaded_at: now - age,
-                license: "GPL-3.0".into(),
                 files: std::collections::BTreeMap::new(),
             };
             std::fs::write(dir.join("release.json"), serde_json::to_string(&c).unwrap()).unwrap();
@@ -1671,6 +1868,9 @@ mod tests {
         );
         assert!(one(&json.replace(r#""prerelease":false"#, r#""prerelease":true"#)).is_none());
         assert!(one(&json.replace("sha256:ABCDEF", "md5:ABCDEF")).is_none());
+        assert!(one(&json.replace("sha256:ABCDEF", "sha256:ABCDE")).is_none());
+        assert!(one(&json.replace("sha256:ABCDEF", "sha256:XBCDEF")).is_none());
+        assert!(one(&json.replace("-final.7z", "-$(id).7z")).is_none());
         assert!(one(&json.replace(".7z", ".7z/../../x")).is_none());
         let two = json.replace("}]}", r#"},{"name":"b.7z","size":1,"digest":null}]}"#);
         assert!(one(&two).is_none());

@@ -57,6 +57,11 @@ enum Event {
 /// it to open it there (`true`).
 pub type ShowReport = Rc<dyn Fn(&Report, bool)>;
 
+/// Turn Turbo off, or put back what an earlier Turbo off left; told how
+/// Turbo stands at the end.
+pub type TurnOff = Rc<dyn Fn(Ended)>;
+type Ended = Box<dyn FnOnce(&State)>;
+
 /// How often the live readings refresh with no game running.
 const TILE_REFRESH: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -86,7 +91,7 @@ pub fn build(
     app: &adw::Application,
     show_report: ShowReport,
     launcher_notice: Rc<LauncherNotice>,
-) -> gtk4::Widget {
+) -> (gtk4::Widget, TurnOff) {
     let button = BoosterButton::new();
     let last_report: Rc<RefCell<Option<Report>>> = Rc::new(RefCell::new(Report::load_last()));
 
@@ -194,11 +199,26 @@ pub fn build(
         Rc::new(move || {
             let state = button.state();
             turbo_action.set_state(&state.is_on().to_variant());
-            turbo_action.set_enabled(state.is_interactive() && !switching.get());
+            turbo_action.set_enabled(
+                state.is_interactive() && !switching.get() && !crate::standing::held(),
+            );
             preset_action.set_state(&presets.shown().id().to_variant());
             preset_action.set_enabled(presets.is_open());
         })
     };
+    // Nothing here switches Turbo while a measurement does.
+    {
+        let (button, presets, publish) =
+            (Rc::clone(&button), Rc::clone(&presets), Rc::clone(&publish));
+        crate::standing::connect_held(move |held| {
+            let state = button.state();
+            button
+                .widget()
+                .set_sensitive(!held && state.is_interactive());
+            presets.set_mode(if held { Mode::Locked } else { mode_in(&state) });
+            publish();
+        });
+    }
 
     // With Turbo off a pick is for when it is switched on; with Turbo on it
     // changes the preset in force. Nothing is picked while either switches.
@@ -209,15 +229,15 @@ pub fn build(
             Rc::clone(&publish),
         );
         button.connect_state_changed(move |state| {
-            let mode = if !state.is_interactive() || switching.get() {
+            let mode = if switching.get() {
                 Mode::Locked
-            } else if state.is_on() {
+            } else {
+                mode_in(state)
+            };
+            if mode == Mode::Live {
                 // The one in force is the one shown.
                 presets.show(turbo_preset::active());
-                Mode::Live
-            } else {
-                Mode::Next
-            };
+            }
             presets.set_mode(mode);
             publish();
         });
@@ -285,13 +305,7 @@ pub fn build(
                 }
                 // What is in force, read back.
                 presets.show(turbo_preset::active());
-                presets.set_mode(if !state.is_interactive() {
-                    Mode::Locked
-                } else if state.is_on() {
-                    Mode::Live
-                } else {
-                    Mode::Next
-                });
+                presets.set_mode(mode_in(&state));
                 card.show_again();
                 card.refresh_preset();
                 publish();
@@ -320,12 +334,10 @@ pub fn build(
     // The button is deliberately NOT focused on start-up: a focused button is
     // the target of any activation the toolkit delivers, and this one changes
     // system state. It is one Tab away.
-    button.set_state(&State::Working {
-        step: i18n("Reading Turbo's state"),
-    });
+    button.set_state(&State::Reading);
 
     // ── Activation: the button, or `app.turbo` from the tray ────────────
-    let start: Rc<dyn Fn(bool)> = {
+    let start: Rc<dyn Fn(bool, Ended)> = {
         let button = Rc::clone(&button);
         let last = Rc::clone(&last_report);
         let show = Rc::clone(&show_report);
@@ -334,8 +346,9 @@ pub fn build(
         let card = card.clone();
         let notice = Rc::clone(&launcher_notice);
         let switching = Rc::clone(&switching_preset);
-        Rc::new(move |turning_off| {
-            if !button.state().is_interactive() || switching.get() {
+        Rc::new(move |turning_off, ended| {
+            if !button.state().is_interactive() || switching.get() || crate::standing::held() {
+                ended(&button.state());
                 return;
             }
             let working = if turning_off {
@@ -353,6 +366,7 @@ pub fn build(
             // Quit waits for the transition: half of Turbo on (or off) is a
             // state no surface describes. Released when the result is in.
             let busy = std::cell::RefCell::new(Some(crate::app::Busy::hold()));
+            let ended = Cell::new(Some(ended));
 
             let button = Rc::clone(&button);
             let last = Rc::clone(&last);
@@ -362,6 +376,11 @@ pub fn build(
             let card = card.clone();
             let notice = Rc::clone(&notice);
             glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
+                let end = || {
+                    if let Some(ended) = ended.take() {
+                        ended(&button.state());
+                    }
+                };
                 loop {
                     let event = match rx.try_recv() {
                         Ok(event) => event,
@@ -375,6 +394,7 @@ pub fn build(
                                     "The change stopped without an answer. Open Logs to see why.",
                                 ),
                             });
+                            end();
                             return glib::ControlFlow::Break;
                         }
                     };
@@ -407,11 +427,13 @@ pub fn build(
                             if let Some(r) = last.borrow().as_ref() {
                                 show(r, false);
                             }
+                            end();
                             return glib::ControlFlow::Break;
                         }
                         Event::Failed(detail) => {
                             busy.borrow_mut().take();
                             button.set_state(&State::Error { detail });
+                            end();
                             return glib::ControlFlow::Break;
                         }
                     }
@@ -427,13 +449,17 @@ pub fn build(
     let toggle: Rc<dyn Fn()> = {
         let button = Rc::clone(&button);
         let switching = Rc::clone(&switching_preset);
+        let start = Rc::clone(&start);
         Rc::new(move || {
             let state = button.state();
             if !state.is_interactive() || switching.get() {
                 return;
             }
             if !matches!(state, State::Error { .. }) {
-                start(state.is_on() || matches!(state, State::NotRestored { .. }));
+                start(
+                    state.is_on() || matches!(state, State::NotRestored { .. }),
+                    Box::new(|_| {}),
+                );
                 return;
             }
             let start = Rc::clone(&start);
@@ -441,7 +467,24 @@ pub fn build(
                 let left = gio::spawn_blocking(turbo::something_left_blocking)
                     .await
                     .unwrap_or(true);
-                start(left);
+                start(left, Box::new(|_| {}));
+            });
+        })
+    };
+    let turn_off: TurnOff = {
+        let button = Rc::clone(&button);
+        Rc::new(move |ended| {
+            let (state, start) = (button.state(), Rc::clone(&start));
+            glib::spawn_future_local(async move {
+                let left = state.is_on()
+                    || gio::spawn_blocking(turbo::something_left_blocking)
+                        .await
+                        .unwrap_or(true);
+                if left {
+                    start(true, ended);
+                } else {
+                    ended(&State::Off);
+                }
             });
         })
     };
@@ -475,7 +518,7 @@ pub fn build(
         let switching = Rc::clone(&switching_preset);
         let root = home_root.clone();
         let show = Rc::clone(&show_report);
-        let known = Cell::new(false);
+        let (known, resynced) = (Cell::new(false), Cell::new(false));
         crate::standing::subscribe(move |standing| {
             // A switch from here answers for itself when it ends.
             if switching.get() || (known.get() && !button.state().is_interactive()) {
@@ -484,7 +527,8 @@ pub fn build(
             let headline = standing.headline();
             // Between two states, or unreadable: what is shown stays, since
             // neither is Turbo going off.
-            if known.get() && matches!(headline, Headline::Changing | Headline::TurboUnreadable) {
+            let settled = !matches!(headline, Headline::Changing | Headline::TurboUnreadable);
+            if known.get() && !settled {
                 return;
             }
             let first = !known.replace(true);
@@ -507,7 +551,7 @@ pub fn build(
                 }
                 notice.check(false);
             }
-            if first && headline != Headline::TurboUnreadable {
+            if settled && !resynced.replace(true) {
                 resync_preset(on, &card, &notice);
             }
             let state = shown(standing, attempt.borrow().as_ref());
@@ -600,15 +644,14 @@ pub fn build(
                     let net = net_tile.clone();
                     glib::spawn_future_local(async move {
                         let target = crate::settings::load().ping_target;
-                        let ms = gio::spawn_blocking(move || {
+                        let ping = gio::spawn_blocking(move || {
                             crate::views::telemetry::read_ping_ms(&target)
                         })
-                        .await
-                        .ok()
-                        .flatten();
-                        match ms.and_then(|m| m.parse::<f64>().ok()) {
-                            Some(ms) => net.set(&format!("{ms:.1} ms"), ms),
-                            None => net.set(&net_fallback(), 0.0),
+                        .await;
+                        if let Ok(Ok(Some(ms))) = ping {
+                            net.set(&format!("{ms:.1} ms"), ms);
+                        } else {
+                            net.set(&net_fallback(), 0.0);
                         }
                     });
                 }
@@ -637,7 +680,18 @@ pub fn build(
         });
     }
 
-    home_root.upcast()
+    (home_root.upcast(), turn_off)
+}
+
+/// What picking a preset does while the button shows `state`.
+fn mode_in(state: &State) -> Mode {
+    if !state.is_interactive() {
+        Mode::Locked
+    } else if state.is_on() {
+        Mode::Live
+    } else {
+        Mode::Next
+    }
 }
 
 /// One thing outside Big Game Mode that makes games smoother, in a line
@@ -762,7 +816,6 @@ fn resync_preset(on: bool, card: &InfoCard, notice: &Rc<LauncherNotice>) {
 fn step_text(step: &Step) -> String {
     match step {
         Step::Detecting => i18n("Reading hardware and tools"),
-        Step::ConfiguringProfiles => i18n("Choosing falcond's profile set"),
         Step::SwitchingBackend => i18n("Starting per-game optimization"),
         Step::Booster(_) => i18n("Checking global settings"),
         Step::Restoring => i18n("Putting global settings back"),
@@ -773,7 +826,6 @@ fn step_text(step: &Step) -> String {
 fn step_progress(step: &Step) -> f64 {
     match step {
         Step::Detecting => 0.1,
-        Step::ConfiguringProfiles => 0.3,
         Step::SwitchingBackend => 0.5,
         Step::Booster(_) => 0.75,
         Step::Restoring => 0.0,
@@ -805,6 +857,9 @@ fn shown(standing: &Standing, attempt: Option<&Report>) -> State {
             detail: crate::standing::still_to_restore(&not_restored(r)),
         },
         _ if !standing.on => State::Off,
+        (_, Some(r)) if !r.turned_on && failed > 0 => State::Partial {
+            detail: still_on(r),
+        },
         (Headline::Partial(_), _) => State::Partial { detail },
         (_, Some(r)) if r.turned_on && failed > 0 => State::Partial {
             detail: ni18n(
@@ -814,6 +869,19 @@ fn shown(standing: &Standing, attempt: Option<&Report>) -> State {
             ),
         },
         _ => State::On { detail },
+    }
+}
+
+/// Why Turbo is on after a Turbo off.
+fn still_on(report: &Report) -> String {
+    let why = report
+        .items
+        .iter()
+        .find(|i| i.section == Section::Failed && i.kind == turbo::Kind::GameBackend)
+        .map(|i| i.text.as_ref().map_or_else(|| i.detail.clone(), tr));
+    match why {
+        Some(why) => i18n("Turbo could not be turned off: %s").replace("%s", &why),
+        None => i18n("Turbo could not be turned off"),
     }
 }
 
@@ -851,18 +919,18 @@ fn spawn_worker(tx: mpsc::Sender<Event>, turning_off: bool) {
             let on_step = move |s| {
                 let _ = steps.send(Event::Step(s));
             };
-            let result = runtime.block_on(async {
+            let report = runtime.block_on(async {
                 if turning_off {
                     turbo::turn_off(on_step).await
                 } else {
                     turbo::turn_on(on_step).await
                 }
             });
-            let _ = tx.send(match result {
-                // Read back, not what the transition meant to reach.
-                Ok(report) => Event::Done(Box::new(report), Box::new(Standing::read(game))),
-                Err(e) => Event::Failed(error_text(&e)),
-            });
+            // Read back, not what the transition meant to reach.
+            let _ = tx.send(Event::Done(
+                Box::new(report),
+                Box::new(Standing::read(game)),
+            ));
         });
     if let Err(e) = spawned {
         tracing::error!("could not start the Turbo worker thread: {e}");
@@ -918,6 +986,8 @@ struct InfoCard {
     flags: adw::WrapBox,
     details: gtk4::Button,
     create: gtk4::Button,
+    /// Opens the game's own profile, which falcond is not applying.
+    edit: gtk4::Button,
     /// Opens where the state is explained.
     explain: gtk4::Button,
     open_games: gtk4::Button,
@@ -1025,6 +1095,16 @@ impl InfoCard {
         // none, but without a target of the right type GTK rejects the
         // button on every update ("parameter type mismatch").
         create.set_action_target_value(Some(&glib::variant::ToVariant::to_variant("")));
+        let edit = gtk4::Button::builder()
+            .label(i18n("Edit profile"))
+            .css_classes(["pill"])
+            .visible(false)
+            .build();
+        edit.connect_clicked(|_| {
+            if let Some(missed) = crate::standing::current().and_then(|s| s.profile_not_applied) {
+                glib::spawn_future_local(super::profiles::open_for(missed.name));
+            }
+        });
         let open_games = gtk4::Button::builder()
             .label(i18n("Open Games"))
             .css_classes(["pill"])
@@ -1055,6 +1135,7 @@ impl InfoCard {
         actions.set_align(0.5);
         actions.set_margin_top(6);
         actions.append(&create);
+        actions.append(&edit);
         actions.append(&explain);
         actions.append(&open_games);
         actions.append(&details);
@@ -1095,6 +1176,7 @@ impl InfoCard {
             flags,
             details,
             create,
+            edit,
             explain,
             open_games,
             game: Rc::new(RefCell::new(None)),
@@ -1123,6 +1205,11 @@ impl InfoCard {
 
     fn widget(&self) -> &gtk4::Box {
         &self.root
+    }
+
+    fn offer(&self, offer: ProfileOffer) {
+        self.create.set_visible(offer == ProfileOffer::Create);
+        self.edit.set_visible(offer == ProfileOffer::Edit);
     }
 
     fn set_flags(&self, flags: &[Flag]) {
@@ -1175,7 +1262,7 @@ impl InfoCard {
             self.cover_frame.set_visible(false);
             self.cover.set_paintable(None::<&gtk4::gdk::Paintable>);
             self.icon.set_visible(true);
-            self.create.set_visible(false);
+            self.offer(ProfileOffer::Nothing);
             self.open_games.set_visible(true);
             self.running.set_visible(false);
             self.tags.set_visible(false);
@@ -1219,6 +1306,7 @@ impl InfoCard {
             return;
         }
         // Another game: nothing of the one before stays on the card.
+        self.offer(ProfileOffer::Nothing);
         self.launcher.set(None);
         *self.badges.borrow_mut() = None;
         while let Some(child) = self.tags.first_child() {
@@ -1396,12 +1484,11 @@ impl InfoCard {
             fsr4_cache.set(Some((pid, applies)));
             let flags = game_flags(&snap, native_fsr4, turbo_on);
             me.set_flags(&flags);
-            let offer = turbo_on
-                && matches!(
-                    snap.standing.profile,
-                    AppliedProfile::None | AppliedProfile::GenericProton
-                );
-            me.create.set_visible(offer);
+            me.offer(if turbo_on {
+                profile_offer(&snap.standing)
+            } else {
+                ProfileOffer::Nothing
+            });
         });
     }
 }
@@ -1422,18 +1509,60 @@ fn runtime_facts(g: &GameIdentity, launcher: Option<&str>) -> String {
     facts.join(" · ")
 }
 
+/// What the card's button does for the running game's profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProfileOffer {
+    Nothing,
+    Create,
+    Edit,
+}
+
+/// With Turbo on: a profile is created only where falcond has none for the
+/// game and the helper would take one under its process name.
+fn profile_offer(standing: &Standing) -> ProfileOffer {
+    if standing.profile_not_applied.is_some() {
+        return match standing.headline() {
+            Headline::ProfileNotApplied => ProfileOffer::Edit,
+            _ => ProfileOffer::Nothing,
+        };
+    }
+    let nameable = standing
+        .game
+        .as_ref()
+        .is_some_and(|g| bigame_core::profiles::valid_name(&g.process_name));
+    match standing.profile {
+        AppliedProfile::None | AppliedProfile::GenericProton if nameable => ProfileOffer::Create,
+        _ => ProfileOffer::Nothing,
+    }
+}
+
+/// The flag of the running game's profile, with Turbo on.
+fn profile_flag(standing: &Standing) -> Flag {
+    if let Some(missed) = &standing.profile_not_applied {
+        return if standing.headline() == Headline::ProfileNotApplied {
+            Flag::new(
+                Fact::NotDetected,
+                i18n("%s: not applied").replace("%s", &missed.name),
+            )
+        } else {
+            Flag::new(Fact::Waiting, missed.name.clone())
+        };
+    }
+    match &standing.profile {
+        AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
+            Flag::new(Fact::Active, name.clone())
+        }
+        AppliedProfile::GenericProton => Flag::new(Fact::Active, i18n("Proton (general)")),
+        AppliedProfile::None => Flag::new(Fact::NotDetected, i18n("No profile")),
+    }
+}
+
 /// One flag per feature for the running game, from what Details reads.
 fn game_flags(snap: &Snapshot, native_fsr4: Option<bool>, turbo: bool) -> Vec<Flag> {
     use crate::views::details::overview::{frame_generation_summary, upscaling_summary};
     let mut flags = Vec::new();
     if turbo {
-        flags.push(match &snap.standing.profile {
-            AppliedProfile::Own { name, .. } | AppliedProfile::Other(name) => {
-                Flag::new(Fact::Active, name.clone())
-            }
-            AppliedProfile::GenericProton => Flag::new(Fact::Active, i18n("Proton (general)")),
-            AppliedProfile::None => Flag::new(Fact::NotDetected, i18n("No profile")),
-        });
+        flags.push(profile_flag(&snap.standing));
         let sched = snap.scheduler.loaded.clone().or_else(|| {
             (!snap.scheduler.requested.is_empty() && snap.scheduler.requested != "none")
                 .then(|| snap.scheduler.requested.clone())
@@ -1629,6 +1758,62 @@ mod tests {
         assert_eq!(short_cpu(&cpu), "AMD processor");
         cpu.vendor = bigame_core::hardware::CpuVendor::Other;
         assert_eq!(short_cpu(&cpu), "Unknown CPU");
+    }
+
+    /// A game running with Turbo on, its process named `process`.
+    fn playing(process: &str) -> Standing {
+        Standing {
+            on: true,
+            service: Service::Running,
+            falcond: Some(bigame_core::status::FalcondStatus::default()),
+            game: Some(GameIdentity {
+                pid: 1,
+                process_name: process.into(),
+                display_name: process.into(),
+                steam_app_id: None,
+                install_path: None,
+                compatdata_path: None,
+                executable: process.into(),
+                runtime: bigame_core::running::Runtime::Native,
+                graphics: bigame_core::running::Graphics::Unknown,
+                render_card: None,
+                tree: Vec::new(),
+            }),
+            ..Standing::default()
+        }
+    }
+
+    #[test]
+    fn a_profile_not_applied_is_opened() {
+        let mut s = playing("Game.exe");
+        s.profile_not_applied = Some(bigame_core::standing::ProfileNotApplied {
+            name: "Game.exe".into(),
+            renamed_to: None,
+            falcond_misses_renamed: false,
+        });
+        for applied in [AppliedProfile::None, AppliedProfile::GenericProton] {
+            s.profile = applied;
+            assert_eq!(profile_offer(&s), ProfileOffer::Edit);
+            let flag = profile_flag(&s);
+            assert_eq!(flag.state, Fact::NotDetected);
+            assert!(flag.text.contains("Game.exe"), "{}", flag.text);
+        }
+        s.profile = AppliedProfile::None;
+        s.settling = true;
+        assert_eq!(profile_offer(&s), ProfileOffer::Nothing);
+    }
+
+    #[test]
+    fn create_needs_a_usable_name() {
+        for (process, offer) in [
+            ("Game.exe", ProfileOffer::Create),
+            ("R&D Game.exe", ProfileOffer::Nothing),
+        ] {
+            assert_eq!(profile_offer(&playing(process)), offer, "{process}");
+        }
+        let mut applied = playing("Game.exe");
+        applied.profile = AppliedProfile::Other("Game.exe".into());
+        assert_eq!(profile_offer(&applied), ProfileOffer::Nothing);
     }
 
     fn report(sections: &[Section]) -> Report {

@@ -137,7 +137,7 @@ impl Overview {
         clippy::too_many_lines,
         reason = "one pass over the chips, top to bottom; splitting it would scatter the one place that maps the snapshot to the page"
     )]
-    pub fn show(&self, snap: &Snapshot) {
+    pub fn show(&self, snap: &Snapshot, attention: usize) {
         let game_name = snap.standing.game.as_ref().map(|g| g.display_name.clone());
         let (icon, title, mut subtitle) = match snap.standing.headline() {
             Headline::TurboOff => (
@@ -254,7 +254,6 @@ impl Overview {
                 ),
             },
         };
-        let attention = snap.attention_count();
         if attention > 0 {
             subtitle.push_str(" · ");
             subtitle.push_str(&ni18n(

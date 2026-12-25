@@ -21,6 +21,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 
 use crate::error::UserError;
 use crate::text::N_;
@@ -167,7 +168,7 @@ pub fn restart_in_session() -> anyhow::Result<()> {
     // `while_closed` opens it again itself when it was open; asking a second
     // time, before the new client is up, started a second unit.
     if is_running() {
-        while_closed(|| ())
+        while_closed(|| ())?.1
     } else {
         start_in_session(installed_flatpak_only())
     }
@@ -224,13 +225,13 @@ fn start_in_session(flatpak: bool) -> anyhow::Result<()> {
 /// a unit of the user's systemd manager, which is how the desktop's menu
 /// starts it (KDE Plasma: `app-…@.service`), so it inherits the manager's
 /// environment rather than Big Game Mode's own. The Steam that was open is
-/// the one opened again.
+/// the one opened again. Returns what `f` did, and whether Steam could be
+/// opened again.
 ///
 /// # Errors
-/// Returns an error when a Steam game is running, when Steam does not close
-/// within a minute or cannot be started again; `f` has not run in the first
-/// two cases.
-pub fn while_closed<T>(f: impl FnOnce() -> T) -> anyhow::Result<T> {
+/// Returns an error, and `f` has not run, when a Steam game is running or when
+/// Steam does not close within a minute.
+pub fn while_closed<T>(f: impl FnOnce() -> T) -> anyhow::Result<(T, anyhow::Result<()>)> {
     use anyhow::Context;
     let was_open = is_running();
     let flatpak = was_open && running_flatpak();
@@ -255,10 +256,12 @@ pub fn while_closed<T>(f: impl FnOnce() -> T) -> anyhow::Result<T> {
         }
     }
     let result = f();
-    if was_open {
-        start_in_session(flatpak)?;
-    }
-    Ok(result)
+    let reopened = if was_open {
+        start_in_session(flatpak)
+    } else {
+        Ok(())
+    };
+    Ok((result, reopened))
 }
 
 // ── VDF navigation ───────────────────────────────────────────────────────────
@@ -283,6 +286,12 @@ fn pair_key(line: &str) -> Option<&str> {
     let key = &rest[..end];
     // A pair has a second quoted token after the key.
     rest[end + 1..].trim_start().starts_with('"').then_some(key)
+}
+
+/// Whether `line` gives an app's launch options, in whatever case: Steam reads
+/// its keys in any.
+fn is_launch_options(line: &str) -> bool {
+    pair_key(line).is_some_and(|key| key.eq_ignore_ascii_case("LaunchOptions"))
 }
 
 /// The value of a `"key"  "value"` pair line.
@@ -311,7 +320,7 @@ fn find_block(lines: &[&str], path: &[&str]) -> Option<(usize, usize)> {
     for segment in path {
         let mut found = None;
         for i in search_from..search_to {
-            if block_key(lines[i]) != Some(*segment) {
+            if !block_key(lines[i]).is_some_and(|key| key.eq_ignore_ascii_case(segment)) {
                 continue;
             }
             if expect_depth.is_some_and(|d| depth(lines[i]) != d) {
@@ -359,7 +368,7 @@ pub fn launch_options(config: &Path, app_id: &str) -> Option<String> {
     let (from, to) = find_block(&lines, &path)?;
     let app_depth = depth(lines[from]);
     lines[from..to].iter().find_map(|line| {
-        (pair_key(line) == Some("LaunchOptions") && depth(line) == app_depth)
+        (is_launch_options(line) && depth(line) == app_depth)
             .then(|| unescape(pair_value(line).unwrap_or_default()))
     })
 }
@@ -432,7 +441,7 @@ static EDIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// tested against a fixture regardless of what is running on the machine. The
 /// public entry point keeps the guard: a caller that skipped it would have its
 /// edit silently discarded when Steam next exits, which is worse than an error.
-fn write_launch_options(config: &Path, app_id: &str, value: &str) -> Result<()> {
+pub(crate) fn write_launch_options(config: &Path, app_id: &str, value: &str) -> Result<()> {
     // The id becomes a key of the file: anything but digits (from a crafted
     // appmanifest in a shared library) could write a block for another game.
     anyhow::ensure!(
@@ -484,9 +493,8 @@ fn write_launch_options(config: &Path, app_id: &str, value: &str) -> Result<()> 
         // An empty block's first line is its own closing brace, one level
         // out from the keys that belong inside.
         let app_depth = depth(borrowed[from]) + usize::from(from == to);
-        let existing = (from..to).find(|i| {
-            pair_key(borrowed[*i]) == Some("LaunchOptions") && depth(borrowed[*i]) == app_depth
-        });
+        let existing = (from..to)
+            .find(|i| is_launch_options(borrowed[*i]) && depth(borrowed[*i]) == app_depth);
         let indent = "\t".repeat(app_depth);
         let line = format!("{indent}\"LaunchOptions\"\t\t\"{stored}\"");
         if let Some(i) = existing {
@@ -511,17 +519,13 @@ fn finish_write(
 ) -> Result<()> {
     // Keep a copy of the user's Steam configuration before Big Game Mode first
     // touches it; a later write must not replace it with its own.
-    let backup = config.with_extension("vdf.bigame-backup");
-    if !backup.exists() {
-        std::fs::copy(config, &backup)
-            .with_context(|| format!("back up to {}", backup.display()))?;
-    }
+    crate::whole_file::back_up(config, &config.with_extension("vdf.bigame-backup"))?;
 
     let mut out = lines.join("\n");
     if content.ends_with('\n') {
         out.push('\n');
     }
-    crate::mangohud::replace_file(config, out.as_bytes()).context("replace localconfig.vdf")?;
+    crate::whole_file::replace_synced(config, out.as_bytes()).context("replace localconfig.vdf")?;
 
     // Read back rather than trusting the write.
     let readback = launch_options(config, app_id);
@@ -547,7 +551,7 @@ pub(crate) type Inserted =
 
 /// One account's new launch options for one game, worked out before any
 /// account is written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Change {
     /// The account's `localconfig.vdf`.
     pub config: PathBuf,
@@ -557,35 +561,6 @@ pub(crate) struct Change {
     pub before: String,
     /// The options to write.
     pub after: String,
-}
-
-/// Write every change, or none: an account that cannot be written puts
-/// back the ones written before it, so a failure half-way does not leave
-/// words in some accounts with no record of them.
-///
-/// # Errors
-/// Returns the first account's error (Steam running included).
-pub(crate) fn set_all(changes: &[Change]) -> Result<()> {
-    write_all(changes, &|config, app, value| {
-        set_launch_options(config, app, value)
-    })
-}
-
-fn write_all(changes: &[Change], write: &dyn Fn(&Path, &str, &str) -> Result<()>) -> Result<()> {
-    let mut written: Vec<&Change> = Vec::new();
-    for change in changes {
-        if let Err(e) = write(&change.config, &change.app, &change.after) {
-            for done in written.iter().rev() {
-                if let Err(undo) = write(&done.config, &done.app, &done.before) {
-                    tracing::warn!(target: "launch", app = %done.app, error = %format!("{undo:#}"),
-                        "a Steam account's launch options could not be put back");
-                }
-            }
-            return Err(e);
-        }
-        written.push(change);
-    }
-    Ok(())
 }
 
 // ── Launch options as words ──────────────────────────────────────────────────
@@ -670,12 +645,37 @@ pub struct BrokenLaunchOption {
 }
 
 impl BrokenLaunchOption {
-    /// The options as they should be, when that is clear: the wrapper in
-    /// front of `%command%`. A missing program is the user's to install or
-    /// remove, so there is none for it.
+    /// The options as they should be, when that is clear: `%command%` right
+    /// after the wrappers, and the game's own options after it. A missing
+    /// program is the user's to install or remove, and words after a wrapper
+    /// that takes its own may belong to either, so there is none for them.
     #[must_use]
     pub fn fixed(&self) -> Option<String> {
-        (self.why == Broken::NoCommand).then(|| format!("{} {COMMAND}", self.options.trim()))
+        if self.why != Broken::NoCommand {
+            return None;
+        }
+        let mut words = option_words(&self.options);
+        let is_wrapper = |word: &&str| WRAPPERS.iter().any(|w| mentions_wrapper(word, w));
+        let first = words.iter().position(is_wrapper)?;
+        if !words[..first]
+            .iter()
+            .all(|word| *word == "env" || (word.contains('=') && !word.starts_with('-')))
+        {
+            return None;
+        }
+        let mut after = first + 1;
+        while words.get(after).is_some_and(|w| {
+            is_wrapper(w) || (*w == "--dlsym" && mentions_wrapper(words[after - 1], "mangohud"))
+        }) {
+            after += 1;
+        }
+        let own_options =
+            |w: &str| mentions_wrapper(w, "gamescope") || mentions_wrapper(w, "strangle");
+        if words.len() > after && own_options(words[after - 1]) {
+            return None;
+        }
+        words.insert(after, COMMAND);
+        Some(words.join(" "))
     }
 }
 
@@ -688,15 +688,33 @@ const WRAPPERS: &[&str] = &[
     "strangle",
 ];
 
-/// Find launch options that invoke a program this system does not have, or
-/// a wrapper without `%command%`.
+/// Find `user`'s launch options that invoke a program its games do not have,
+/// or a wrapper without `%command%`.
 ///
 /// A common case is `gamemoderun %command%` without Feral `GameMode`
 /// installed: Steam runs the string through a shell, the wrapper is not found,
 /// and the game does not start. Nothing in Steam's UI says why. Another is
 /// `mangohud` alone, which Steam hands to the game as an argument.
 #[must_use]
-pub fn broken_launch_options(config: &Path) -> Vec<BrokenLaunchOption> {
+pub fn broken_launch_options(user: &SteamUser) -> Vec<BrokenLaunchOption> {
+    if user.flatpak() {
+        let (mangohud, gamescope) = (flatpak_mangohud_missing(), flatpak_gamescope_missing());
+        broken_with(&user.config, |wrapper| match wrapper {
+            "mangohud" => mangohud.is_none(),
+            "gamescope" => gamescope.is_none(),
+            // What else the sandbox has cannot be told from outside it.
+            _ => true,
+        })
+    } else {
+        broken_with(&user.config, |wrapper| {
+            crate::capabilities::which(wrapper).is_some()
+        })
+    }
+}
+
+/// The broken launch options in `config`, with `installed` saying whether its
+/// games find a program.
+fn broken_with(config: &Path, installed: impl Fn(&str) -> bool) -> Vec<BrokenLaunchOption> {
     let Ok(content) = std::fs::read_to_string(config) else {
         return Vec::new();
     };
@@ -715,7 +733,7 @@ pub fn broken_launch_options(config: &Path) -> Vec<BrokenLaunchOption> {
         {
             current_app = Some(key.to_owned());
         }
-        if depth(line) != app_depth + 1 || pair_key(line) != Some("LaunchOptions") {
+        if depth(line) != app_depth + 1 || !is_launch_options(line) {
             continue;
         }
         let Some(options) = pair_value(line).map(unescape) else {
@@ -725,7 +743,7 @@ pub fn broken_launch_options(config: &Path) -> Vec<BrokenLaunchOption> {
             continue;
         }
         out.extend(
-            broken_in(&options, |w| crate::capabilities::which(w).is_some())
+            broken_in(&options, &installed)
                 .into_iter()
                 .map(|(program, why)| BrokenLaunchOption {
                     app_id: current_app.clone().unwrap_or_default(),
@@ -955,33 +973,6 @@ mod tests {
     }
 
     #[test]
-    fn an_account_that_cannot_be_written_puts_back_the_ones_before_it() {
-        let store = std::cell::RefCell::new(std::collections::HashMap::from([
-            ("a".to_owned(), "-x".to_owned()),
-            ("b".to_owned(), "-y".to_owned()),
-        ]));
-        let change = |c: &str, before: &str| Change {
-            config: PathBuf::from(c),
-            app: "10".into(),
-            before: before.into(),
-            after: format!("MANGOHUD=1 %command% {before}"),
-        };
-        let changes = [change("a", "-x"), change("b", "-y")];
-        let write = |c: &Path, _: &str, v: &str| {
-            anyhow::ensure!(c != Path::new("b"), "read-only");
-            store
-                .borrow_mut()
-                .insert(c.to_string_lossy().into_owned(), v.to_owned());
-            Ok(())
-        };
-        assert!(write_all(&changes, &write).is_err());
-        assert_eq!(store.borrow()["a"], "-x", "put back");
-        assert_eq!(store.borrow()["b"], "-y");
-        assert!(write_all(&changes[..1], &write).is_ok());
-        assert_eq!(store.borrow()["a"], "MANGOHUD=1 %command% -x");
-    }
-
-    #[test]
     fn writing_keeps_the_files_permissions() {
         use std::os::unix::fs::PermissionsExt as _;
         let path = write_temp("mode", VDF);
@@ -1156,18 +1147,37 @@ mod tests {
     }
 
     #[test]
+    fn keys_are_found_in_any_case() {
+        let text = VDF.replace("\"apps\"", "\"Apps\"").replace(
+            "\"LaunchOptions\"\t\t\"mangohud",
+            "\"launchoptions\"\t\t\"mangohud",
+        );
+        assert!(text.contains("\"Apps\"") && text.contains("\"launchoptions\""));
+        let path = write_temp("case", &text);
+        assert_eq!(
+            launch_options(&path, "381210").as_deref(),
+            Some("mangohud %command%")
+        );
+        write_launch_options(&path, "381210", "%command% -novid").unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(!after.contains("mangohud %command%"), "{after}");
+        assert_eq!(
+            launch_options(&path, "381210").as_deref(),
+            Some("%command% -novid")
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn detects_wrappers_that_are_not_installed() {
         let path = write_temp("broken", VDF);
-        let broken = broken_launch_options(&path);
-        // The gamemoderun entry is inside `cloud`, so only the app-level key
-        // is considered, and the result depends on what is installed: whatever
-        // is reported must really be missing.
-        for b in &broken {
-            assert_eq!(b.app_id, "381210");
-            if b.why == Broken::NotInstalled {
-                assert!(crate::capabilities::which(&b.program).is_none());
-            }
-        }
+        // The gamemoderun entry is inside `cloud`: only the app's own counts.
+        let broken = broken_with(&path, |_| false);
+        assert_eq!(broken.len(), 1, "{broken:?}");
+        assert_eq!(broken[0].app_id, "381210");
+        assert_eq!(broken[0].program, "mangohud");
+        assert_eq!(broken[0].why, Broken::NotInstalled);
+        assert!(broken_with(&path, |_| true).is_empty());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -1187,6 +1197,29 @@ mod tests {
             why: Broken::NoCommand,
         };
         assert_eq!(found.fixed().as_deref(), Some("mangohud %command%"));
+        for (options, fixed) in [
+            ("mangohud -novid", Some("mangohud %command% -novid")),
+            (
+                "A=1 gamemoderun /usr/bin/mangohud -x \"a b\"",
+                Some("A=1 gamemoderun /usr/bin/mangohud %command% -x \"a b\""),
+            ),
+            (
+                "mangohud --dlsym gamemoderun -novid",
+                Some("mangohud --dlsym gamemoderun %command% -novid"),
+            ),
+            ("mangohud -x --dlsym", Some("mangohud %command% -x --dlsym")),
+            ("gamescope", Some("gamescope %command%")),
+            // Whose words these are is not known.
+            ("gamescope -f", None),
+            ("strangle 60", None),
+            ("-novid mangohud", None),
+        ] {
+            let broken = BrokenLaunchOption {
+                options: options.into(),
+                ..found.clone()
+            };
+            assert_eq!(broken.fixed().as_deref(), fixed, "{options}");
+        }
         // With its command, nothing is wrong; a missing program is, and is
         // the user's to install or remove.
         assert!(broken_in("mangohud %command%", installed).is_empty());

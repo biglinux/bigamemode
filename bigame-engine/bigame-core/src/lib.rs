@@ -3,6 +3,7 @@
 //! Separates all system-level logic (D-Bus, sysfs, process management)
 //! from the UI layer, enabling independent testing and headless operation.
 
+pub mod assignments;
 pub mod benchmark;
 pub mod booster;
 pub mod bus;
@@ -29,6 +30,7 @@ pub mod heroic_launch;
 pub mod inventory;
 pub mod isa;
 pub mod launcher;
+pub mod launcher_change;
 pub mod launchers;
 pub mod library;
 pub mod logs;
@@ -39,6 +41,7 @@ pub mod network;
 pub mod optimization;
 pub mod overview;
 pub mod paths;
+mod proc_stat;
 pub mod processes;
 pub mod profiles;
 pub mod recommend;
@@ -52,6 +55,7 @@ pub mod steam_gamescope;
 pub mod system_telemetry;
 pub mod systemd;
 pub mod text;
+pub mod tuning_defaults;
 pub mod turbo;
 pub mod turbo_preset;
 pub mod vcache;
@@ -59,6 +63,7 @@ pub mod video_config;
 pub mod vkbasalt;
 pub mod vkbasalt_layer;
 pub mod watch;
+pub mod whole_file;
 
 /// Seconds since the Unix epoch, as recorded in journals, manifests and
 /// reports (0 if the clock is before 1970).

@@ -78,17 +78,19 @@ impl FileWatch {
         for target in &mut watch.targets {
             target.arm(&watch.inotify);
         }
-        watch
-            .targets
+        watch.is_armed().then_some(watch)
+    }
+
+    fn is_armed(&self) -> bool {
+        self.targets
             .iter()
             .any(|t| t.file_wd.or(t.dir_wd).is_some())
-            .then_some(watch)
     }
 
     /// Block until one of the files may have changed.
     ///
-    /// Returns `false` when the descriptor fails, which tells the caller to
-    /// stop watching rather than spin.
+    /// Returns `false` when the descriptor fails or nothing is left to watch,
+    /// which tells the caller to stop watching rather than spin or hang.
     ///
     /// Events on the directories' other files are passed over: in `/tmp`,
     /// every program's temporary file would otherwise wake the caller for a
@@ -97,7 +99,7 @@ impl FileWatch {
     pub fn wait(&mut self) -> bool {
         // Large enough for many queued records; a short read is fine.
         let mut buf = [0u8; 4096];
-        loop {
+        while self.is_armed() {
             match self.inotify.read(&mut buf) {
                 Ok(n) if n > 0 => {
                     if self.concerned_by(&buf[..n]) {
@@ -108,6 +110,7 @@ impl FileWatch {
                 Ok(_) | Err(_) => return false,
             }
         }
+        false
     }
 
     /// Whether the inotify records in `events` concern a watched file, or may:
@@ -130,12 +133,17 @@ impl FileWatch {
                     } else if event.name == target.name {
                         concerned = true;
                     }
-                } else if target.dir_wd == Some(event.watch)
-                    && target.dir.file_name().map(OsStrExt::as_bytes) == Some(event.name)
-                {
-                    target.arm(&self.inotify);
-                    // The file may have been written before the watch began.
-                    concerned = true;
+                } else if target.dir_wd == Some(event.watch) {
+                    let is_gone = event.mask & libc::IN_IGNORED != 0;
+                    if is_gone {
+                        target.dir_wd = None;
+                    }
+                    if is_gone || target.dir.file_name().map(OsStrExt::as_bytes) == Some(event.name)
+                    {
+                        target.arm(&self.inotify);
+                        // The file may have been written before the watch began.
+                        concerned = true;
+                    }
                 }
             }
         }
@@ -192,6 +200,7 @@ fn records(mut rest: &[u8]) -> impl Iterator<Item = Event<'_>> {
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "moves what the tests move")]
 mod tests {
     use super::*;
     use std::sync::mpsc;
@@ -237,6 +246,17 @@ mod tests {
         assert!(woken(&rx), "renamed into place");
         std::fs::remove_file(&file).unwrap();
         assert!(woken(&rx), "removed");
+    }
+
+    #[test]
+    fn a_watch_with_nothing_left_ends() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = root.path().join("lib");
+        std::fs::create_dir(&parent).unwrap();
+        let mut watch = FileWatch::new(&[&parent.join("falcond/status")]).unwrap();
+        std::fs::remove_dir(&parent).unwrap();
+        assert!(watch.wait(), "the folder went");
+        assert!(!watch.wait());
     }
 
     #[test]

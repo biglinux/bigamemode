@@ -689,11 +689,14 @@ fn section_falcond(out: &mut String) {
 fn section_booster(out: &mut String) {
     let _ = writeln!(out, "── Booster ──");
     match crate::booster::BoosterEngine::active_summary() {
-        Some(n) => {
+        Ok(Some(n)) => {
             let _ = writeln!(out, "  active       yes, {n} change(s) in force");
         }
-        None => {
+        Ok(None) => {
             let _ = writeln!(out, "  active       no");
+        }
+        Err(e) => {
+            let _ = writeln!(out, "  active       unknown: {e:#}");
         }
     }
     let engine = crate::booster::BoosterEngine::detect();
@@ -837,7 +840,7 @@ fn section_conflicts(out: &mut String, caps: &Capabilities) {
     // game from starting, with nothing in Steam's UI to explain it.
     if let Ok(home) = std::env::var("HOME") {
         for user in crate::steam::users(std::path::Path::new(&home)) {
-            for broken in crate::steam::broken_launch_options(&user.config) {
+            for broken in crate::steam::broken_launch_options(&user) {
                 found += 1;
                 let _ = match broken.why {
                     crate::steam::Broken::NotInstalled => writeln!(

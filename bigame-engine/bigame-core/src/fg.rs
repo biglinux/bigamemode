@@ -188,19 +188,39 @@ pub fn per_game_hdr_and_present_modes() -> bool {
     installed() != Install::Reads(Format::V2)
 }
 
-/// The format to read the file in: the installed one, or 1.x's when none is
-/// known (lookups then search both layouts).
+/// The format to read the file in: the installed one, or the one the file is
+/// in when none is known (lookups then search both layouts).
 fn read_format() -> Format {
-    match installed() {
-        Install::Reads(f) => f,
-        Install::Missing | Install::Unknown => Format::V1,
-    }
+    format_for(installed(), &config_path())
+        .ok()
+        .flatten()
+        .unwrap_or(Format::V1)
+}
+
+/// The format to change the file at `config` in: what `installed` reads, or
+/// else the one the file says it is in, so that a file waiting for its lsfg-vk
+/// is not turned into another version's. `None` for a file of a version Big
+/// Game Mode does not write.
+fn format_for(installed: Install, config: &Path) -> Result<Option<Format>> {
+    let own = match read_table(config)?.get("version") {
+        // Older Big Game Modes wrote no version, for lsfg-vk 1.x.
+        None => Some(Format::V1),
+        Some(version) => [Format::V1, Format::V2]
+            .into_iter()
+            .find(|f| version.as_integer() == Some(f.number())),
+    };
+    Ok(match installed {
+        Install::Reads(format) => own.map(|_| format),
+        Install::Missing | Install::Unknown => own,
+    })
 }
 
 /// The format to write, or why nothing can be written.
 fn writable_format() -> Result<Format> {
     match installed() {
-        Install::Reads(f) => Ok(f),
+        installed @ Install::Reads(_) => {
+            format_for(installed, &config_path())?.ok_or_else(unknown_version)
+        }
         Install::Missing => Err(UserError::plain(N_("lsfg-vk is not installed")).into()),
         Install::Unknown => Err(UserError::plain(N_(
             "the installed lsfg-vk uses a configuration format Big Game Mode does not write \
@@ -208,6 +228,13 @@ fn writable_format() -> Result<Format> {
         ))
         .into()),
     }
+}
+
+fn unknown_version() -> anyhow::Error {
+    UserError::plain(N_(
+        "lsfg-vk's settings file is of a version Big Game Mode does not write; change it in lsfg-vk-ui instead",
+    ))
+    .into()
 }
 
 // ── The two files ───────────────────────────────────────────────────────────
@@ -222,41 +249,17 @@ fn read_table(path: &Path) -> Result<Table> {
     }
 }
 
+/// Write one of Big Game Mode's own files.
 fn write_table(path: &Path, table: &Table) -> Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-    static SEQUENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    // A dotfile manager's symlink stays a symlink: the file it points to is
-    // the one replaced.
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
-    }
+    crate::whole_file::save(path, toml::to_string_pretty(table).context("serialize")?)
+}
+
+/// Write lsfg-vk's file at `path`, which holds the person's own entries too.
+fn write_lsfg_file(path: &Path, table: &Table) -> Result<()> {
+    let folder = path.parent().context("path has no parent folder")?;
+    std::fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
     let text = toml::to_string_pretty(table).context("serialize")?;
-    // Written whole and renamed, so lsfg-vk's reload never sees half a file;
-    // a name of its own per write, so two writers never share a temporary.
-    let tmp = path.with_extension(format!(
-        "toml.{}-{}.tmp",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .mode(0o644)
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(text.as_bytes()));
-    if let Err(e) = written {
-        // Nothing to undo when the temporary was never created.
-        if let Err(cleanup) = std::fs::remove_file(&tmp)
-            && cleanup.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(target: "fg", path = %tmp.display(), error = %cleanup, "could not remove a temporary file");
-        }
-        return Err(e).with_context(|| format!("write {}", tmp.display()));
-    }
-    std::fs::rename(&tmp, &path).with_context(|| format!("replace {}", path.display()))
+    crate::whole_file::replace_synced(path, text.as_bytes())
 }
 
 /// lsfg-vk's file in `format`, with anything in another layout converted.
@@ -279,7 +282,7 @@ fn write_config(format: Format, t: &Table) -> Result<()> {
 }
 
 fn write_config_at(path: &Path, format: Format, t: &Table) -> Result<()> {
-    write_table(path, &finished(format, t.clone()))
+    write_lsfg_file(path, &finished(format, t.clone()))
 }
 
 /// `t` as the file lsfg-vk reads: its version, and for 2.x the `[global]`
@@ -323,13 +326,14 @@ fn is_placeholder(entry: &Table) -> bool {
 /// # Errors
 /// Returns an error if the file cannot be read, backed up or written.
 pub fn convert_legacy_file() -> Result<bool> {
-    let Install::Reads(format) = installed() else {
-        return Ok(false);
-    };
+    let installed = installed();
     let path = config_path();
-    if !path.exists() {
+    if !matches!(installed, Install::Reads(_)) || !path.exists() {
         return Ok(false);
     }
+    let Some(format) = format_for(installed, &path)? else {
+        return Ok(false);
+    };
     let original = read_table(&path)?;
     let mut t = original.clone();
     migrate(format, &mut t);
@@ -346,11 +350,8 @@ pub fn convert_legacy_file() -> Result<bool> {
         Format::V1 => "toml.bigame-legacy",
         Format::V2 => "toml.bigame-v1",
     });
-    if !backup.exists() {
-        std::fs::copy(&path, &backup)
-            .with_context(|| format!("back up to {}", backup.display()))?;
-    }
-    write_table(&path, &converted)?;
+    crate::whole_file::back_up(&path, &backup)?;
+    write_lsfg_file(&path, &converted)?;
     Ok(true)
 }
 
@@ -527,7 +528,7 @@ fn read_state() -> State {
 }
 
 fn read_state_at(path: &Path) -> State {
-    let t = read_table(path).unwrap_or_default();
+    let t = crate::whole_file::read(path, str::parse::<Table>).unwrap_or_default();
     State {
         managed: t
             .get("managed")
@@ -717,21 +718,22 @@ fn upsert(format: Format, t: &mut Table, exe: &str, v: Values) -> Result<()> {
         unreachable!("find returns tables only");
     };
     if names(old) != [exe] {
-        let profile = old
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        return Err(UserError::with(
-            N_("lsfg-vk's profile “%s” also covers other games; change this game's frame generation in lsfg-vk-ui"),
-            [profile],
-        )
-        .into());
+        return Err(shared_profile(old));
     }
     old.remove("experimental_present_mode");
     old.remove("override_present_mode");
     old.extend(new);
     Ok(())
+}
+
+/// Why `profile`, which also names other games, is not changed for one.
+fn shared_profile(profile: &Table) -> anyhow::Error {
+    let name = profile.get("name").and_then(Value::as_str);
+    UserError::with(
+        N_("lsfg-vk's profile “%s” also covers other games; change this game's frame generation in lsfg-vk-ui"),
+        [name.unwrap_or_default()],
+    )
+    .into()
 }
 
 // ── Public API ──────────────────────────────────────────────────────────────
@@ -826,24 +828,18 @@ pub fn save_for_game(
     present_mode: u32,
     general_on: bool,
 ) -> Result<()> {
-    if general_on || multiplier <= 1 {
-        write_profile(
+    if multiplier <= 1 {
+        return forget_at(installed(), &config_path(), &state_path(), name);
+    }
+    if general_on {
+        return write_profile(
             name,
             multiplier,
             flow_scale_pct,
             perf_mode,
             hdr,
             present_mode,
-        )?;
-        if multiplier <= 1 {
-            let mut s = read_state();
-            let before = s.paused.len();
-            s.paused.retain(|g| paused_exe(g) != Some(name));
-            if s.paused.len() != before {
-                write_state(&s)?;
-            }
-        }
-        return Ok(());
+        );
     }
     anyhow::ensure!(
         is_lossless_dll_ready(),
@@ -853,14 +849,16 @@ pub fn save_for_game(
         (25..=100).contains(&flow_scale_pct),
         UserError::plain(N_("flow_scale_pct must be 25–100"))
     );
-    // Not in lsfg-vk's file while the switch is off — when it is Big Game
+    // Not in lsfg-vk's file while the switch is off, when it is Big Game
     // Mode's entry. One the user made in lsfg-vk-ui is theirs: the general
     // switch does not set it aside, and saving a profile does not take it.
     let mut s = read_state();
     if !s.managed.iter().any(|m| m == name) && read_profile(name).0 > 1 {
-        return Ok(());
+        return Err(UserError::plain(N_(
+            "This game's entry in lsfg-vk was not made here and stays as it is; change it in lsfg-vk-ui",
+        ))
+        .into());
     }
-    disable_for_game(name)?;
     s.paused.retain(|g| paused_exe(g) != Some(name));
     s.paused.push(Value::Table(entry_table(
         Format::V1,
@@ -876,22 +874,44 @@ pub fn save_for_game(
     if !s.managed.iter().any(|m| m == name) {
         s.managed.push(name.to_owned());
     }
-    write_state(&s)
+    // Kept before the entry leaves lsfg-vk's file, as in `disable_all_at`.
+    write_state(&s)?;
+    disable_for_game(name)
 }
 
 /// Remove the frame generation entry for a game (its profile was deleted).
 ///
 /// # Errors
-/// Returns error if the file cannot be read or written.
+/// Returns error if the file cannot be read or written, or has the entry in
+/// a profile other games share.
 pub fn delete_profile(name: &str) -> Result<()> {
-    let mut s = read_state();
+    let s = read_state();
     // An entry the user made in lsfg-vk-ui outlives a deleted profile.
     if s.managed.iter().any(|m| m == name) {
-        disable_for_game(name)?;
+        return forget_at(installed(), &config_path(), &state_path(), name);
     }
-    s.managed.retain(|m| m != name);
+    drop_from_state(s, &state_path(), name)
+}
+
+/// Take `name` out of lsfg-vk's file at `config` and out of the state at
+/// `state`: an entry made for it later is the person's. A profile it shares
+/// with other games is theirs already, so it leaves the state before that
+/// is reported.
+fn forget_at(installed: Install, config: &Path, state: &Path, name: &str) -> Result<()> {
+    let shared = take_out(installed, config, name)?;
+    drop_from_state(read_state_at(state), state, name)?;
+    shared.map_or(Ok(()), |profile| Err(shared_profile(&profile)))
+}
+
+/// Write `s` without `name` to `path`, when it names it.
+fn drop_from_state(mut s: State, path: &Path, name: &str) -> Result<()> {
+    let before = s.paused.len() + s.managed.len();
     s.paused.retain(|g| paused_exe(g) != Some(name));
-    write_state(&s)
+    s.managed.retain(|m| m != name);
+    if s.paused.len() + s.managed.len() == before {
+        return Ok(());
+    }
+    write_state_at(path, &s)
 }
 
 /// Frame generation for `name`: `(multiplier, flow_scale_pct, perf_mode, hdr,
@@ -1231,7 +1251,16 @@ pub fn is_active_for_game(name: &str) -> bool {
 /// # Errors
 /// Returns error if the files cannot be read or written.
 pub fn disable_all_profiles() -> Result<bool> {
-    disable_all_at(read_format(), &config_path(), &state_path())
+    let (config, state) = (config_path(), state_path());
+    if let Some(format) = format_for(installed(), &config)? {
+        return disable_all_at(format, &config, &state);
+    }
+    let there = read_table(&config)?;
+    let managed = read_state_at(&state).managed;
+    if managed.iter().any(|name| entry(&there, name).is_some()) {
+        return Err(unknown_version());
+    }
+    Ok(false)
 }
 
 /// [`disable_all_profiles`] on lsfg-vk's file at `config` and the state at
@@ -1301,14 +1330,30 @@ fn resume_all_profiles() -> Result<bool> {
 /// Turn frame generation off for one game: its entry is removed.
 ///
 /// # Errors
-/// Returns error if the file cannot be read or written.
+/// Returns error if the file cannot be read or written, has the entry in a
+/// version Big Game Mode does not write, or in a profile other games share.
 pub fn disable_for_game(name: &str) -> Result<()> {
-    let format = read_format();
-    let mut t = read_config_as(format)?;
+    take_out(installed(), &config_path(), name)?
+        .map_or(Ok(()), |profile| Err(shared_profile(&profile)))
+}
+
+/// Remove `name`'s own entry from lsfg-vk's file at `config`. The profile it
+/// shares with other games is left as it is and returned.
+fn take_out(installed: Install, config: &Path, name: &str) -> Result<Option<Table>> {
+    let Some(format) = format_for(installed, config)? else {
+        return match entry(&read_table(config)?, name) {
+            Some(_) => Err(unknown_version()),
+            None => Ok(None),
+        };
+    };
+    let mut t = read_config_at(config, format)?;
     if take(format, &mut t, name).is_some() {
-        write_config(format, &t)?;
+        write_config_at(config, format, &t)?;
+        return Ok(None);
     }
-    Ok(())
+    Ok(find(format, &t, name)
+        .and_then(|i| t[format.list()][i].as_table())
+        .cloned())
 }
 
 #[cfg(test)]
@@ -1734,6 +1779,41 @@ multiplier = 4
         let s = read_state_at(&state);
         assert_eq!(s.paused.len(), 1);
         assert_eq!(paused_exe(&s.paused[0]), Some("SOTTR.exe"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_without_its_lsfg_vk_keeps_its_layout() {
+        let (dir, config, state) = fg_files("no-library");
+        let shared = "version = 2\n[global]\n[[profile]]\nname = \"both\"\nactive_in = [\"a.exe\", \"b.exe\"]\nmultiplier = 2\npacing_mode = \"fifo\"\n";
+        let own = "[[profile]]\nname = \"c\"\nactive_in = \"c.exe\"\nmultiplier = 3\n";
+        std::fs::write(&config, format!("{shared}{own}")).unwrap();
+        for missing in [Install::Missing, Install::Unknown] {
+            assert_eq!(format_for(missing, &config).unwrap(), Some(Format::V2));
+        }
+        let managed = ["a.exe", "c.exe", "d.exe"].map(str::to_owned).to_vec();
+        let paused = Vec::new();
+        write_state_at(&state, &State { managed, paused }).unwrap();
+        forget_at(Install::Missing, &config, &state, "c.exe").unwrap();
+        // Still generating for a.exe: not an "off" that was done, but no
+        // entry of Big Game Mode's either.
+        forget_at(Install::Missing, &config, &state, "a.exe").unwrap_err();
+        assert_eq!(read_state_at(&state).managed, ["d.exe"]);
+        let left = read_table(&config).unwrap();
+        assert_eq!(left, shared.parse::<Table>().unwrap());
+
+        // One that is there converts the file.
+        let v1 = Install::Reads(Format::V1);
+        assert_eq!(format_for(v1, &config).unwrap(), Some(Format::V1));
+
+        // A later version's file is left alone.
+        let later = "version = 3\n[[profile]]\nactive_in = \"c.exe\"\nmultiplier = 3\n";
+        std::fs::write(&config, later).unwrap();
+        for installed in [Install::Unknown, Install::Reads(Format::V2)] {
+            take_out(installed, &config, "c.exe").unwrap_err();
+            assert!(take_out(installed, &config, "a.exe").unwrap().is_none());
+        }
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), later);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

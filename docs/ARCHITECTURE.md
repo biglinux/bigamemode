@@ -38,10 +38,11 @@ and applies per-game profiles. **Turbo's state is falcond's unit state as
 systemd reports it**, never a flag of Big Game Mode's own, so it cannot say
 "off" while falcond runs.
 
-- **On:** conflicts are noted → falcond's profile set is corrected when clearly
-  wrong (`handheld` on a desktop or laptop) → falcond is enabled and started
-  through systemd's D-Bus API and verified → the Booster applies its
-  evidence-gated global plan → a report is written.
+- **On:** conflicts are noted → falcond is enabled and started through
+  systemd's D-Bus API and verified → the Booster applies its evidence-gated
+  global plan → a report is written. falcond's configuration is not changed:
+  a `handheld` profile set on a machine that is not one is a warning of
+  Health, and the set is chosen in Tuning.
 - **Off**, in reverse on purpose: falcond is stopped (its shutdown restores the
   profile of a running game) and disabled → the Booster journal is restored →
   report. falcond's snapshot of a running game was taken after the Booster's
@@ -367,6 +368,12 @@ apply → verify → report → restore**.
   (`env DISABLE_VKBASALT=1 gamescope … -- env -u DISABLE_VKBASALT
   ENABLE_VKBASALT=1 %command%`) and in Heroic (a recorded `wrapperOptions`
   entry), as in Big Game Mode's own launches.
+- **A change to Steam or Heroic is whole or not made** (`launcher_change.rs`):
+  what is about to be written is noted first
+  (`~/.local/state/bigame-mode/{steam,heroic}/unfinished.toml`), then Big Game
+  Mode's record and settings, then the launcher's files. A note left by a
+  program that ended half-way is taken back at the next start or before the
+  next change, once that launcher is closed.
 - **Steam's launch options** are split as the shell splits them (quotes kept;
   any word containing `%command%` is the command), read and written in
   Steam's escapes, and never get a second Gamescope inside one the user
@@ -388,8 +395,11 @@ of it needs root.
 - **Flow:** scan → report → plan → Apply (fetch the OptiScaler release the
   game's version choice names, verify it, build the payload, apply it as a
   transaction) / Update (to a newer release, keeping the previous one to Go
-  back to) / Repair (put back missing files of the installed release) /
-  Restore (remove what Big Game Mode placed and put every original back). Runtime status comes from the game's mapped libraries and an
+  back to) / Repair (put back missing and changed files of the installed
+  release) / Restore (remove what Big Game Mode placed and put every original back). A
+  file a game update or another program changed is replaced only when the user
+  agrees. It then becomes the original Restore puts back, and the older one is
+  kept as a copy. Runtime status comes from the game's mapped libraries and an
   `OptiScaler.log` written since the process started. The page tells
   *selected* (not applied), *configured* (applied, game not running),
   *loaded*, *active* and *failed* apart (`graphics::choice_state`); its
@@ -467,8 +477,10 @@ of it needs root.
   - Anti-cheat blocks injection in every mode, with no override; the game's
     own upscaler is still suggested as an in-game setting. Anti-cheat is
     looked for by name with no entry limit (from the root down, and around
-    every folder on the way to the executable), and a folder too large for
-    the full scan gets nothing injected. Repair, Update and Apply changes
+    every folder on the way to the executable), a link is judged by its name
+    and its target's, and a folder too large for the full scan, or with a part
+    that cannot be read, gets nothing injected. Such a game is not pointed to
+    a layer such as lsfg-vk either. Repair, Update and Apply changes
     check again before placing anything.
   - DLSS through OptiScaler needs the game's own `nvngx_dlss.dll` (Big Game
     Mode never places one). XeSS from the game's own XeSS is not installed —
@@ -539,12 +551,17 @@ of it needs root.
     application next starts.
   - A record follows a game moved with Steam's "Move install folder" (the old
     folder is gone); while the old folder still exists, nothing is changed in
-    either. A record that cannot be read blocks Apply but still protects
-    launches. A file already there in another letter case is the one backed
-    up and replaced; a symlink where a file was placed is left alone.
+    either. A game with no Steam id is recorded under a hash of its folder, so
+    a moved one is found by its process and title, and only when the new
+    folder holds a file that was placed (`graphics::record_key`). A record
+    that cannot be read blocks Apply but still protects launches. A file
+    already there in another letter case is the one backed up and replaced; a
+    symlink where a file was placed is left alone.
   - Restore puts the files back even when the game's own registry setting
     cannot be put back yet (the prefix was deleted: nothing to restore); the
-    setting stays recorded and the next Restore tries again. Edited
+    setting stays recorded and the next Restore tries again. An original whose
+    folder a game update deleted is kept, and the rest is restored. Restoring
+    every game reports each record it could not act on. Edited
     configurations and orphaned backups are listed (`state/kept.json`) and
     shown in the support report.
   - Update and Apply changes carry the settings the user changed in
@@ -572,7 +589,15 @@ of it needs root.
   for a direct command, Restore only with files installed).
 - **Tuning** is the *general configuration*: falcond's settings (through
   the helper) and the launch settings (`video.toml`, the session
-  environment). A game's profile and the profile wizard show the same
+  environment). A change sends the helper only the settings that changed. It
+  sets them in the file as it is at that moment, and puts right what would
+  keep falcond from starting (a quoted name, a word for a number); every other
+  line and comment of `config.conf` stays. The page reads both files again
+  each time it is shown, and one that cannot be read shows its error in place
+  of the controls. Restore Defaults and Back to normal (`tuning_defaults`)
+  reset what the page shows, after copying the files that change to
+  `$XDG_STATE_HOME/bigame-mode/before-restore/`.
+  A game's profile and the profile wizard show the same
   sections with the same rows (`widgets::optimization`, over
   `bigame_core::optimization`), for one game; the wizard builds exactly the
   `GameOptimization` the editor edits and saves it with the same call.

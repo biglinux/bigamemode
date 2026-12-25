@@ -54,6 +54,8 @@ use serde_json::{Map, Value, json};
 
 use crate::error::UserError;
 use crate::game_launch::Size;
+use crate::game_settings::GameSettings;
+use crate::launcher_change::{self, Begun, For, HeroicFile, LauncherChange, OwnFile, Turn};
 use crate::launchers::Launcher;
 use crate::text::N_;
 
@@ -269,17 +271,22 @@ pub struct Defaults {
 }
 
 impl Defaults {
-    /// Read them from Heroic's configuration folder.
-    #[must_use]
-    pub fn read(config_dir: &Path) -> Self {
-        let Some(root) = std::fs::read_to_string(config_dir.join("config.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        else {
-            return Self::default();
+    /// Read them from Heroic's configuration folder; empty when Heroic has
+    /// not written its settings yet.
+    ///
+    /// # Errors
+    /// Returns an error when the file is there and cannot be read or parsed.
+    pub fn read(config_dir: &Path) -> Result<Self> {
+        let path = config_dir.join("config.json");
+        let root: Value = match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
         };
         let d = &root["defaultSettings"];
-        Self {
+        Ok(Self {
             gamescope: d.get(GAMESCOPE).filter(|g| g.is_object()).cloned(),
             env: d
                 .get(ENV)
@@ -292,7 +299,7 @@ impl Defaults {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default(),
-        }
+        })
     }
 }
 
@@ -545,7 +552,8 @@ pub fn transform(
     wanted: &Wanted,
     defaults: &Defaults,
 ) -> Result<(String, Written)> {
-    if previous.is_empty() && wanted.is_empty() {
+    // With no text the game was removed in Heroic, and what was written with it.
+    if wanted.is_empty() && (previous.is_empty() || current.trim().is_empty()) {
         return Ok((current.to_owned(), Written::default()));
     }
     let mut root: Value = if current.trim().is_empty() {
@@ -637,7 +645,17 @@ pub fn calls_wrapper(config_dir: &Path, app_name: &str, wrapper: &str) -> bool {
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|root| root.get(app_name)?.get(WRAPPERS)?.as_array().cloned());
-    own.unwrap_or_else(|| Defaults::read(config_dir).wrappers)
+    let wrappers = match own {
+        Some(own) => own,
+        None => match Defaults::read(config_dir) {
+            Ok(defaults) => defaults.wrappers,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "Heroic's defaults cannot be read");
+                return false;
+            }
+        },
+    };
+    wrappers
         .iter()
         .filter_map(|w| w.get("exe")?.as_str())
         .any(|exe| crate::steam::mentions_wrapper(exe, wrapper))
@@ -646,11 +664,40 @@ pub fn calls_wrapper(config_dir: &Path, app_name: &str, wrapper: &str) -> bool {
 /// The Heroic games whose process is `process`.
 #[must_use]
 pub fn targets(process: &str) -> Vec<Target> {
+    targets_where(|game, _| game.profile_key() == process)
+}
+
+/// The Heroic games in `recorded` that no other profile has written to since:
+/// where what was written for a game is when its program was renamed.
+fn recorded_targets(recorded: &[Written]) -> Vec<Target> {
+    targets_where(|game, target| {
+        let file = target.file();
+        recorded
+            .iter()
+            .any(|written| Path::new(&written.file) == file)
+            && crate::game_settings::load(game.profile_key()).is_ok_and(|s| s.heroic.is_empty())
+    })
+}
+
+/// Whether `recorded` was written for another Heroic game than the one whose
+/// process is `process`.
+pub(crate) fn is_of_another_game(recorded: &[Written], process: &str) -> bool {
+    if recorded.is_empty() {
+        return false;
+    }
+    let targets = targets(process);
+    !targets.is_empty()
+        && !targets.iter().any(|target| {
+            let file = target.file();
+            recorded
+                .iter()
+                .any(|written| Path::new(&written.file) == file)
+        })
+}
+
+fn targets_where(is_wanted: impl Fn(&crate::games::DetectedGame, &Target) -> bool) -> Vec<Target> {
     let mut out: Vec<Target> = Vec::new();
     for g in crate::games::detect_all() {
-        if g.profile_key() != process {
-            continue;
-        }
         let Some(
             reference @ crate::games::LauncherRef::Heroic {
                 app_name,
@@ -668,7 +715,7 @@ pub fn targets(process: &str) -> Vec<Target> {
                 flatpak: reference.flatpak_id().is_some(),
             },
         };
-        if !out.iter().any(|o| o.file() == t.file()) {
+        if is_wanted(&g, &t) && !out.contains(&t) {
             out.push(t);
         }
     }
@@ -709,29 +756,39 @@ pub enum Applied {
     Written,
 }
 
-/// One settings file's change, worked out before anything is written.
-struct Plan<'a> {
-    target: &'a Target,
-    file: PathBuf,
-    current: String,
-    next: String,
-    written: Written,
-}
-
 /// Write what `wanted` gives each Heroic game whose process is `process`
-/// into its settings, taking out what Big Game Mode wrote there before.
+/// into its settings, taking out what Big Game Mode wrote there before, and
+/// make `choice` in the game's saved settings with it: both or neither.
 ///
 /// # Errors
 /// Returns an error, and writes nothing, when a settings file cannot be
 /// read or is not JSON; also when one cannot be written or the game's
 /// settings cannot be saved.
-pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applied> {
-    let targets = targets(process);
+pub fn apply(
+    process: &str,
+    wanted: impl Fn(&Target) -> Wanted,
+    choice: impl FnOnce(&mut GameSettings),
+) -> Result<Applied> {
+    let mut targets = targets(process);
+    if targets.is_empty() {
+        targets = recorded_targets(&crate::game_settings::load(process)?.heroic);
+        targets.retain(|target| wanted(target) == Wanted::default());
+    }
     if targets.is_empty() {
         return Ok(Applied::NotHeroic);
     }
-    let mut settings = crate::game_settings::load(process)?;
-    let mut plans = Vec::new();
+    let running = |launcher| Applied::HeroicRunning {
+        launcher,
+        game_running: crate::launchers::ensure_launcher_idle(launcher).is_err(),
+    };
+    let begun = Turn::begin(For::Heroic)?;
+    let turn = match begun {
+        Begun::Ready(turn) => turn,
+        Begun::Open(launcher) => return Ok(running(launcher)),
+    };
+    let settings = crate::game_settings::load(process)?;
+    let mut heroic = Vec::new();
+    let mut records = settings.heroic.clone();
     for target in &targets {
         let file = target.file();
         let key = file.to_string_lossy().into_owned();
@@ -741,57 +798,49 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
             .find(|w| w.file == key)
             .cloned()
             .unwrap_or_default();
-        let current = match std::fs::read_to_string(&file) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
-        };
+        let before = launcher_change::read(&file)?;
+        let current = before.as_deref().unwrap_or_default();
         let (next, mut written) = transform(
-            &current,
+            current,
             &target.app_name,
             &previous,
             &wanted(target),
-            &Defaults::read(&target.config_dir),
+            &Defaults::read(&target.config_dir)?,
         )?;
         written.file = key;
-        plans.push(Plan {
-            target,
-            file,
-            current,
-            next,
-            written,
-        });
-    }
-    let changed = plans.iter().any(|p| p.next != p.current);
-    for p in plans.iter().filter(|p| p.next != p.current) {
-        let launcher = p.target.launcher;
-        if crate::launchers::is_open(launcher) {
-            return Ok(Applied::HeroicRunning {
-                launcher,
-                game_running: crate::launchers::ensure_launcher_idle(launcher).is_err(),
+        records.retain(|w| w.file != written.file);
+        if !written.is_empty() {
+            records.push(written.clone());
+        }
+        if next != current {
+            heroic.push(HeroicFile {
+                launcher: target.launcher,
+                file,
+                before,
+                after: next,
+                app: target.app_name.clone(),
+                written,
             });
         }
     }
-    for p in plans.iter().filter(|p| p.next != p.current) {
-        crate::mangohud::write_keeping_backup(&p.file, &p.next)?;
-    }
-    let files: Vec<String> = plans.iter().map(|p| p.written.file.clone()).collect();
-    let mut records: Vec<Written> = settings
-        .heroic
+    if let Some(open) = heroic
         .iter()
-        .filter(|w| !files.contains(&w.file))
-        .cloned()
-        .collect();
-    records.extend(
-        plans
-            .into_iter()
-            .map(|p| p.written)
-            .filter(|w| !w.is_empty()),
-    );
-    if records != settings.heroic {
-        settings.heroic = records;
-        crate::game_settings::save(process, &settings)?;
+        .find(|h| crate::launchers::is_open(h.launcher))
+    {
+        return Ok(running(open.launcher));
     }
+    let changed = !heroic.is_empty();
+    turn.make(LauncherChange {
+        own: vec![OwnFile::changed(
+            crate::game_settings::path(process)?,
+            |settings: &mut GameSettings| {
+                settings.heroic = records;
+                choice(settings);
+            },
+        )?],
+        heroic,
+        ..LauncherChange::default()
+    })?;
     Ok(if changed {
         Applied::Written
     } else {
@@ -802,6 +851,33 @@ pub fn apply(process: &str, wanted: impl Fn(&Target) -> Wanted) -> Result<Applie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_heroic_removed_is_not_written_again() {
+        let wanted = Wanted {
+            gamescope: Some(gamescope()),
+            ..Wanted::default()
+        };
+        let (_, written) = transform(
+            "",
+            "cb3bf",
+            &Written::default(),
+            &wanted,
+            &Defaults::default(),
+        )
+        .unwrap();
+        assert!(!written.is_empty());
+        let (text, left) = transform(
+            "",
+            "cb3bf",
+            &written,
+            &Wanted::default(),
+            &Defaults::default(),
+        )
+        .unwrap();
+        assert_eq!(text, "");
+        assert!(left.is_empty());
+    }
 
     /// The Outer Worlds' file as Heroic 2.22 writes it after a setting
     /// changed on the game's page: the user's own variable, and keys

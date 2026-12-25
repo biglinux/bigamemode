@@ -11,12 +11,12 @@ use adw::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::net::IpAddr;
 use std::rc::Rc;
 
 use bigame_core::dns_config::{
-    self, Availability, Connection, DnsSettings, Outcome, SystemResolver,
+    self, Availability, Backup, Connection, DnsSettings, Kept, Latest, Outcome, SystemResolver,
 };
 use bigame_core::network::Resolver;
 use bigame_core::text::Text;
@@ -31,6 +31,40 @@ struct Known {
     connection: Option<Connection>,
     /// Its DNS settings then.
     settings: Option<DnsSettings>,
+    /// The one whose previous settings can be put back: the same, or another
+    /// changed before.
+    restorable: Option<Connection>,
+}
+
+/// What one look at the network says.
+struct Reading {
+    availability: Availability,
+    /// Of the connection whose DNS can be changed.
+    in_use: Option<(anyhow::Result<DnsSettings>, anyhow::Result<Option<Backup>>)>,
+    /// The newest backup, when that connection has none.
+    elsewhere: Option<Latest>,
+}
+
+impl Reading {
+    /// Runs `nmcli`: call it off the main thread.
+    fn take() -> Self {
+        let availability = dns_config::availability();
+        let in_use = match &availability {
+            Availability::Ready(c) => {
+                Some((dns_config::current(c), dns_config::load_backup(&c.uuid)))
+            }
+            Availability::Unavailable(_) => None,
+        };
+        let elsewhere = match &in_use {
+            None | Some((_, Ok(None))) => Some(dns_config::latest_backup()),
+            Some(_) => None,
+        };
+        Self {
+            availability,
+            in_use,
+            elsewhere,
+        }
+    }
 }
 
 /// The row that shows the computer's DNS, and the buttons that change it.
@@ -42,12 +76,16 @@ pub struct ComputerDns {
     buttons: RefCell<Vec<(gtk4::Button, IpAddr)>>,
     /// What the last change was verified to do, shown under the row.
     note: RefCell<Option<String>>,
+    /// While a change or a restore runs, no other may start.
+    busy: Cell<bool>,
 }
 
 impl ComputerDns {
     /// The row, read in the background once it exists.
     pub fn new() -> Rc<Self> {
         let row = adw::ActionRow::builder()
+            // It names the connection, which is whatever its owner called it.
+            .use_markup(false)
             .title(i18n("This computer's DNS"))
             .subtitle(i18n("Checking…"))
             .build();
@@ -69,16 +107,25 @@ impl ComputerDns {
             known: RefCell::new(Known::default()),
             buttons: RefCell::new(Vec::new()),
             note: RefCell::new(None),
+            busy: Cell::new(false),
         });
         {
             let weak = Rc::downgrade(&this);
             this.restore.connect_clicked(move |_| {
                 if let Some(this) = weak.upgrade() {
-                    this.restore();
+                    this.ask_restore();
                 }
             });
         }
-        this.refresh();
+        {
+            let weak = Rc::downgrade(&this);
+            glib::spawn_future_local(async move {
+                let read = gio::spawn_blocking(Reading::take).await;
+                if let Some(this) = weak.upgrade() {
+                    this.show(read.ok());
+                }
+            });
+        }
         this
     }
 
@@ -123,80 +170,91 @@ impl ComputerDns {
     }
 
     /// Read the connection and its settings again, off the main thread.
-    fn refresh(self: &Rc<Self>) {
-        let weak = Rc::downgrade(self);
-        glib::spawn_future_local(async move {
-            let read = gio::spawn_blocking(|| {
-                let availability = dns_config::availability();
-                let details = match &availability {
-                    Availability::Ready(c) => {
-                        Some((dns_config::current(c), dns_config::load_backup(&c.uuid)))
-                    }
-                    Availability::Unavailable(_) => None,
-                };
-                (availability, details)
-            })
-            .await;
-            let Some(this) = weak.upgrade() else { return };
-            let Ok((availability, details)) = read else {
-                this.row
-                    .set_subtitle(&i18n("Could not read the network settings"));
-                return;
-            };
-            this.show(availability, details);
-        });
+    async fn refresh(&self) {
+        self.show(gio::spawn_blocking(Reading::take).await.ok());
     }
 
-    fn show(
-        &self,
-        availability: Availability,
-        details: Option<(
-            anyhow::Result<DnsSettings>,
-            anyhow::Result<Option<dns_config::Backup>>,
-        )>,
-    ) {
+    fn set_busy(&self, busy: bool) {
+        self.busy.set(busy);
+        self.restore.set_sensitive(!busy);
+        self.show_buttons();
+    }
+
+    fn show(&self, read: Option<Reading>) {
         let mut known = Known::default();
-        self.restore.set_visible(false);
-        self.restore.set_sensitive(true);
-        match (availability, details) {
-            (Availability::Unavailable(why), _) => {
-                self.row.set_subtitle(&tr(&why));
-            }
-            (Availability::Ready(connection), Some((settings, backup))) => {
-                let mut lines = vec![format!(
-                    "{} ({}): {}",
-                    connection.name,
-                    connection.device,
-                    settings.as_ref().map_or_else(error_text, servers_text)
-                )];
-                match backup {
-                    Ok(Some(b)) => {
-                        lines.push(
-                            i18n("Big Game Mode set %s; the previous settings are kept")
-                                .replace("%s", &b.applied),
-                        );
-                        if let Some(note) = self.note.borrow().as_ref() {
-                            lines.push(note.clone());
-                        }
-                        self.restore.set_visible(true);
-                    }
-                    Ok(None) => {
-                        self.note.borrow_mut().take();
-                    }
-                    Err(e) => lines.push(format!(
-                        "{}: {}",
-                        i18n("The backup of the previous settings cannot be read"),
-                        error_text(&e)
-                    )),
+        let mut lines = Vec::new();
+        match read {
+            None => lines.push(i18n("Could not read the network settings")),
+            Some(read) => {
+                match read.availability {
+                    Availability::Unavailable(why) => lines.push(tr(&why)),
+                    Availability::Ready(connection) => known.connection = Some(connection),
                 }
-                self.row.set_subtitle(&lines.join("\n"));
-                known.settings = settings.ok();
-                known.connection = Some(connection);
+                if let (Some(connection), Some((settings, backup))) =
+                    (&known.connection, read.in_use)
+                {
+                    lines.push(format!(
+                        "{} ({}): {}",
+                        connection.name,
+                        connection.device,
+                        settings.as_ref().map_or_else(error_text, servers_text)
+                    ));
+                    if self.backup_lines(&mut lines, &backup, settings.as_ref().ok()) {
+                        known.restorable = Some(connection.clone());
+                    }
+                    known.settings = settings.ok();
+                }
+                if let Some(latest) = read.elsewhere {
+                    if let Some(backup) = latest.backup {
+                        lines.push(Text::fill(
+                            &i18n(
+                                "Big Game Mode set %s on the connection “%s”; its previous settings are kept",
+                            ),
+                            &[backup.applied.clone(), backup.name.clone()],
+                        ));
+                        known.restorable = Some(backup.connection());
+                    }
+                    lines.extend(latest.unreadable.as_ref().map(unreadable));
+                }
             }
-            (Availability::Ready(_), None) => {}
         }
+        self.row.set_subtitle(&lines.join("\n"));
+        self.restore.set_visible(known.restorable.is_some());
         *self.known.borrow_mut() = known;
         self.show_buttons();
+    }
+
+    /// What the connection's own backup adds to the row. Returns whether there
+    /// is one to restore.
+    fn backup_lines(
+        &self,
+        lines: &mut Vec<String>,
+        backup: &anyhow::Result<Option<Backup>>,
+        settings: Option<&DnsSettings>,
+    ) -> bool {
+        match backup {
+            Ok(Some(b)) => {
+                let changed = settings.is_some_and(|s| b.changed_since(s));
+                lines.push(
+                    if changed {
+                        i18n("Big Game Mode set %s, and the DNS was changed again since; the settings from before are kept")
+                    } else {
+                        i18n("Big Game Mode set %s; the previous settings are kept")
+                    }
+                    .replace("%s", &b.applied),
+                );
+                if changed {
+                    self.note.borrow_mut().take();
+                }
+                lines.extend(self.note.borrow().clone());
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                lines.push(unreadable(e));
+                false
+            }
+        }
     }
 
     /// Offer "Use" only where it can work, and not for the server already
@@ -209,7 +267,7 @@ impl ComputerDns {
                 .settings
                 .as_ref()
                 .is_some_and(|s| is_primary(s, *address));
-            button.set_sensitive(!in_use);
+            button.set_sensitive(!in_use && !self.busy.get());
             button.set_label(&if in_use { i18n("In use") } else { i18n("Use") });
         }
     }
@@ -246,7 +304,8 @@ impl ComputerDns {
     }
 
     fn apply(self: &Rc<Self>, feedback: &gtk4::Button, connection: Connection, server: IpAddr) {
-        feedback.set_sensitive(false);
+        self.set_busy(true);
+        self.note.borrow_mut().take();
         let this = Rc::clone(self);
         let feedback = feedback.clone();
         glib::spawn_future_local(async move {
@@ -264,32 +323,127 @@ impl ComputerDns {
                 Err(_) => i18n("Could not change the DNS"),
             };
             toast::show(&feedback, &text);
-            this.refresh();
+            this.refresh().await;
+            this.set_busy(false);
         });
     }
 
-    fn restore(self: &Rc<Self>) {
-        let Some(connection) = self.known.borrow().connection.clone() else {
+    /// Restore, after a question when there is more than one way back or it
+    /// undoes what was set elsewhere since.
+    fn ask_restore(self: &Rc<Self>) {
+        let Some(connection) = self.known.borrow().restorable.clone() else {
             return;
         };
-        self.restore.set_sensitive(false);
+        self.set_busy(true);
         let this = Rc::clone(self);
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(move || dns_config::restore(&connection)).await;
-            let text = match result {
-                Ok(Ok(Some(_))) => i18n("The previous DNS settings are back"),
-                Ok(Ok(None)) => i18n("There was nothing to restore"),
-                Ok(Err(e)) => format!(
-                    "{}: {}",
-                    i18n("Could not restore the previous DNS settings"),
-                    error_text(&e)
-                ),
-                Err(_) => i18n("Could not restore the previous DNS settings"),
+            let asked = connection.clone();
+            let question = gio::spawn_blocking(move || {
+                let Some(backup) = dns_config::load_backup(&asked.uuid)? else {
+                    return Ok(None);
+                };
+                Ok(question(&backup, &dns_config::current(&asked)?))
+            })
+            .await;
+            let kept = match question {
+                Ok(Ok(None)) => Some(Kept::Original),
+                Ok(Ok(Some(question))) => this.answer(&connection.name, &question).await,
+                Ok(Err(e)) => {
+                    toast::show(&this.row, &not_restored(Some(&e)));
+                    None
+                }
+                Err(_) => {
+                    toast::show(&this.row, &not_restored(None));
+                    None
+                }
             };
-            toast::show(&this.row, &text);
-            this.refresh();
+            if let Some(kept) = kept {
+                this.restore(connection, kept).await;
+            }
+            this.refresh().await;
+            this.set_busy(false);
         });
     }
+
+    /// Which settings to put back, or `None` to leave everything as it is.
+    async fn answer(&self, connection: &str, question: &Question) -> Option<Kept> {
+        let original = servers_text(&question.original);
+        let (heading, body) = match &question.by_hand {
+            Some(by_hand) => (
+                i18n("Which DNS settings should come back?"),
+                Text::fill(
+                    &i18n(
+                        "Before Big Game Mode, the DNS of the connection “%s” was: %s. Set by hand later: %s. Either one replaces what is set now.",
+                    ),
+                    &[connection.to_owned(), original, servers_text(by_hand)],
+                ),
+            ),
+            None => (
+                i18n("Undo the DNS change made since?"),
+                Text::fill(
+                    &i18n(
+                        "The DNS of the connection “%s” was changed after Big Game Mode set it. Restoring replaces that change with the settings from before Big Game Mode: %s.",
+                    ),
+                    &[connection.to_owned(), original],
+                ),
+            ),
+        };
+        let dialog = adw::AlertDialog::builder()
+            .heading(heading)
+            .body(body)
+            .build();
+        dialog.add_response("cancel", &i18n("Cancel"));
+        if question.by_hand.is_some() {
+            dialog.add_response("by-hand", &i18n("Set by hand"));
+            dialog.add_response("original", &i18n("Before Big Game Mode"));
+        } else {
+            dialog.add_response("original", &i18n("Restore previous"));
+        }
+        dialog.set_response_appearance("original", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        match dialog.choose_future(&self.restore).await.as_str() {
+            "original" => Some(Kept::Original),
+            "by-hand" => Some(Kept::ByHand),
+            _ => None,
+        }
+    }
+
+    async fn restore(&self, connection: Connection, kept: Kept) {
+        self.note.borrow_mut().take();
+        let result = gio::spawn_blocking(move || dns_config::restore(&connection, kept)).await;
+        let text = match result {
+            Ok(Ok(Some(_))) => match kept {
+                Kept::Original => i18n("The previous DNS settings are back"),
+                Kept::ByHand => i18n("The DNS settings set by hand are back"),
+            },
+            Ok(Ok(None)) => i18n("There was nothing to restore"),
+            Ok(Err(e)) => not_restored(Some(&e)),
+            Err(_) => not_restored(None),
+        };
+        toast::show(&self.row, &text);
+    }
+}
+
+/// What to ask before a restore: the settings each answer leaves.
+struct Question {
+    original: DnsSettings,
+    by_hand: Option<DnsSettings>,
+}
+
+/// `None` when the original settings can come back unasked: what is set now is
+/// Big Game Mode's, and nothing set by hand is kept.
+fn question(backup: &Backup, current: &DnsSettings) -> Option<Question> {
+    let by_hand = backup
+        .restored(Kept::ByHand, current)
+        .filter(|by_hand| by_hand != current);
+    if by_hand.is_none() && !backup.changed_since(current) {
+        return None;
+    }
+    Some(Question {
+        original: backup.restored(Kept::Original, current)?,
+        by_hand,
+    })
 }
 
 /// What an apply left in place: a short line for the toast and the one kept
@@ -320,6 +474,21 @@ fn verification(outcome: &Outcome, server: &str) -> (String, String) {
             .replace("%s", server);
             (text.clone(), text)
         }
+    }
+}
+
+fn unreadable(e: &anyhow::Error) -> String {
+    crate::i18n::labelled(
+        &i18n("The backup of the previous settings cannot be read"),
+        &error_text(e),
+    )
+}
+
+fn not_restored(why: Option<&anyhow::Error>) -> String {
+    let failed = i18n("Could not restore the previous DNS settings");
+    match why {
+        Some(e) => crate::i18n::labelled(&failed, &error_text(e)),
+        None => failed,
     }
 }
 
@@ -360,6 +529,35 @@ fn servers_text(settings: &DnsSettings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restore_asks_when_there_is_something_to_lose() {
+        let set = |dns: &[&str]| DnsSettings {
+            ipv4_dns: dns.iter().map(|s| (*s).to_owned()).collect(),
+            ..DnsSettings::default()
+        };
+        let (original, ours, by_hand) = (set(&["1.1.1.1"]), set(&["8.8.8.8"]), set(&["4.4.4.4"]));
+        let mut backup = Backup {
+            uuid: String::new(),
+            name: String::new(),
+            taken_at: 0,
+            applied: "8.8.8.8".into(),
+            previous: original.clone(),
+            by_hand: None,
+            written: vec![ours.clone()],
+        };
+        assert!(question(&backup, &ours).is_none());
+        let asked = question(&backup, &by_hand).unwrap();
+        assert_eq!((asked.original, asked.by_hand), (original, None));
+
+        backup.by_hand = Some(by_hand.clone());
+        assert_eq!(
+            question(&backup, &ours).unwrap().by_hand,
+            Some(by_hand.clone())
+        );
+        // It is what is set: only the original is another way.
+        assert_eq!(question(&backup, &by_hand).unwrap().by_hand, None);
+    }
 
     #[test]
     fn a_server_is_primary_only_when_first_with_automatic_ones_ignored() {

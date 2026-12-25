@@ -68,7 +68,6 @@ fn section_icon(section: Section) -> &'static str {
 fn kind_title(kind: &Kind) -> String {
     match kind {
         Kind::GameBackend => i18n("Per-game optimization (falcond)"),
-        Kind::ProfileSet => i18n("falcond profile set"),
         Kind::GameMode => i18n("Feral GameMode"),
         Kind::Scheduler => i18n("sched-ext scheduler"),
         // Only reports saved before titles were translatable get here: the
@@ -87,9 +86,6 @@ fn kind_explanation(kind: &Kind) -> String {
     match kind {
         Kind::GameBackend => i18n(
             "falcond applies a profile to each game while it runs and restores everything when it exits. Turbo turns it on and off: with Turbo off it does not run at all.",
-        ),
-        Kind::ProfileSet => i18n(
-            "falcond ships separate profile sets for desktops, handhelds and home-theatre PCs. The handheld set runs games in power-saving mode, which is the wrong set for a desktop.",
         ),
         Kind::GameMode => i18n(
             "Feral GameMode does the same job as falcond. Running both would make two controllers save and restore the same settings, and the one that restores last writes the other's changes back as if they were the original. Only falcond is used.",
@@ -130,7 +126,12 @@ fn item_row(item: &Item) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(&title)
         .subtitle(item_detail(item))
-        .subtitle_lines(3)
+        // Why something failed is said whole.
+        .subtitle_lines(if item.section == Section::Failed {
+            0
+        } else {
+            3
+        })
         .use_markup(false)
         .build();
     let icon = gtk4::Image::from_icon_name(section_icon(item.section));
@@ -158,7 +159,12 @@ fn item_row(item: &Item) -> adw::ActionRow {
 fn live_group() -> Option<adw::PreferencesGroup> {
     let game = crate::game_watch::current()?;
     let group = adw::PreferencesGroup::new();
-    group.set_title(&format!("{} · {}", i18n("Right now"), game.display_name));
+    // A group's title is always markup.
+    group.set_title(&gtk4::glib::markup_escape_text(&format!(
+        "{} · {}",
+        i18n("Right now"),
+        game.display_name
+    )));
     let add = |title: String, value: &str| {
         let row = adw::ActionRow::builder()
             .title(title)
@@ -190,7 +196,7 @@ fn live_group() -> Option<adw::PreferencesGroup> {
         let Ok((falcond, power_profile)) = read else {
             return;
         };
-        let unknown = || i18n("unknown");
+        let unknown = || i18n("Unknown");
         power.set_subtitle(&power_profile.unwrap_or_else(unknown));
         match falcond {
             // Running, or not asked: nothing is known of what it holds.
@@ -223,10 +229,20 @@ fn live_group() -> Option<adw::PreferencesGroup> {
     Some(group)
 }
 
-/// A page presenting `report`, the last one Turbo wrote; without one, a
-/// line saying where one comes from.
+/// Show in `slot` what is in force now; nothing while no game runs.
+pub fn show_live(slot: &adw::Bin) {
+    let live = live_group();
+    if let Some(live) = &live {
+        crate::widgets::layout::icon(live, "input-gaming-symbolic");
+    }
+    slot.set_visible(live.is_some());
+    slot.set_child(live.as_ref());
+}
+
+/// A page presenting `report`, the last one Turbo wrote, with `live` for
+/// [`show_live`]; without one, a line saying where one comes from.
 #[must_use]
-pub fn page(report: Option<&Report>) -> crate::widgets::layout::Page {
+pub fn page(report: Option<&Report>, live: &adw::Bin) -> crate::widgets::layout::Page {
     let page = crate::widgets::layout::Page::new();
 
     let head = adw::PreferencesGroup::new();
@@ -259,10 +275,7 @@ pub fn page(report: Option<&Report>) -> crate::widgets::layout::Page {
     }));
     page.add(&head);
 
-    if let Some(live) = live_group() {
-        crate::widgets::layout::icon(&live, "input-gaming-symbolic");
-        page.add(&live);
-    }
+    page.add(live);
 
     let (left, right) = page.columns();
     let mut columns = [left, right].into_iter().cycle();
@@ -307,7 +320,6 @@ mod tests {
     fn every_kind_explains_itself() {
         for kind in [
             Kind::GameBackend,
-            Kind::ProfileSet,
             Kind::GameMode,
             Kind::Scheduler,
             Kind::Knob("Power profile".into()),

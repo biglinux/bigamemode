@@ -347,7 +347,7 @@ fn desc_field<'a>(desc: &'a str, key: &str) -> Vec<&'a str> {
 
 pub(crate) const PACMAN_DB: &str = "/var/lib/pacman/local";
 
-/// `NTSync`: the kernel's Windows synchronisation driver, which Wine and
+/// `NTSync`: the kernel's Windows synchronization driver, which Wine and
 /// Proton use instead of fsync/esync when `/dev/ntsync` can be opened.
 ///
 /// Read from the device node, `/sys/module` and the running kernel's module
@@ -593,7 +593,11 @@ pub fn falcond_dirs_check(dirs: &[&Path]) -> Option<Check> {
         })
         .map(|d| d.display().to_string())
         .collect();
-    let first = open.first()?;
+    if open.is_empty() {
+        return None;
+    }
+    let quoted: Vec<String> = open.iter().map(|d| format!("'{d}'")).collect();
+    let quoted = quoted.join(" ");
     Some(check(
         N_("falcond's files"),
         Status::Warning,
@@ -604,7 +608,7 @@ pub fn falcond_dirs_check(dirs: &[&Path]) -> Option<Check> {
             [open.join(", ")],
         ),
         cmd(format!(
-            "sudo chown root:root '{first}' && sudo chmod 755 '{first}'"
+            "sudo chown root:root {quoted} && sudo chmod 755 {quoted}"
         )),
     ))
 }
@@ -950,6 +954,22 @@ pub fn collect() -> Vec<Check> {
     {
         out.push(c);
     }
+    if let Some(why) = crate::config::cannot_start().filter(|_| caps.falcond_installed) {
+        out.push(check(N_("falcond settings file"), Status::Error, why, None));
+    }
+    if let Some(why) = crate::profiles::none_loads().filter(|_| caps.falcond_installed) {
+        out.push(check(N_("Your profiles"), Status::Error, why, None));
+    }
+    let set_aside = Path::new(crate::turbo::BEFORE_RECORD).with_extension("unusable.json");
+    if set_aside.exists() {
+        let file = set_aside.display().to_string();
+        out.push(check(
+            N_("What ran before Turbo"),
+            Status::Warning,
+            N_("its record was damaged, so the power profile and the scheduler may not be the ones from before Turbo; choose the ones you want, then remove the damaged record"),
+            cmd(format!("sudo rm {file}")),
+        ));
+    }
     if status.as_ref().is_some_and(|s| s.dmem_cgroup.is_none()) && caps.falcond_installed {
         let kernel_can = Path::new("/sys/fs/cgroup/dmem.capacity").exists();
         out.push(check(
@@ -971,7 +991,7 @@ pub fn collect() -> Vec<Check> {
                 N_("falcond profile set"),
                 Status::Warning,
                 N_("handheld profiles on a machine that is not a handheld: games run in power-saving mode"),
-                advice(N_("Turn Turbo on — or off and on again if it is already on — to switch falcond to its desktop profiles")),
+                advice(N_("In Optimization, open Tuning (shown in advanced mode) and choose Desktop as the profile set")),
             ));
     }
 
@@ -1352,11 +1372,13 @@ mod tests {
     fn a_falcond_directory_writable_without_root_is_named() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = std::env::temp_dir().join(format!("bgm-fdirs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let inner = dir.join("user");
+        std::fs::create_dir_all(&inner).unwrap();
         // Owned by this (non-root) user: writable without the password.
-        let c = falcond_dirs_check(&[&dir]).unwrap();
+        let c = falcond_dirs_check(&[&dir, &inner]).unwrap();
         assert_eq!(c.status, Status::Warning);
-        assert!(c.fix.unwrap().english().contains("chmod 755"));
+        let both = format!("chmod 755 '{}' '{}'", dir.display(), inner.display());
+        assert!(c.fix.unwrap().english().contains(&both));
         // A root-owned 0755 directory is fine; a missing one is not checked.
         assert!(falcond_dirs_check(&[Path::new("/usr"), &dir.join("absent")]).is_none());
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();

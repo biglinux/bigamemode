@@ -10,7 +10,7 @@ use bigame_core::health::Fix;
 use bigame_core::overview::{RequestedBy, Snapshot, State};
 use bigame_core::standing::{AppliedProfile, Service};
 
-use crate::i18n::{i18n, ni18n, tr};
+use crate::i18n::{i18n, tr};
 use crate::widgets::status::{Body, StatusRow};
 
 /// The performance group.
@@ -262,7 +262,9 @@ impl Performance {
             power_state,
             Some(&current),
             &match power_state {
-                State::Active => i18n("performance while the game runs, as falcond asked"),
+                State::Active if snap.standing.game.is_some() => {
+                    i18n("performance while the game runs, as falcond asked")
+                }
                 State::NotDetected => {
                     i18n("A game runs under Turbo, but the profile is %s").replace("%s", &current)
                 }
@@ -313,7 +315,7 @@ impl Performance {
         self.scheduler
             .set_state(sched_state, chip.as_deref(), &line);
         let mut body = Body::new().note(&i18n(
-            "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favour the interactive task — the game — over background work.",
+            "sched-ext replaces the kernel's CPU scheduler with one loaded at run time. Game-oriented ones (lavd, bpfland) favor the interactive task — the game — over background work.",
         ));
         body = body.fact_opt(
             &i18n("Asked for"),
@@ -402,7 +404,5 @@ impl Performance {
         };
         self.vcache.set_state(vc_state, None, &line);
         self.vcache.set_body(body.build());
-
-        let _ = ni18n; // the plural helper is used by other groups of the page
     }
 }

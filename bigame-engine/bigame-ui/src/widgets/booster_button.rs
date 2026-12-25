@@ -23,6 +23,8 @@ use crate::i18n::i18n;
 /// can be on with nothing global to change, because the work happens per game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
+    /// Turbo has not been read yet.
+    Reading,
     /// Turbo is off.
     Off,
     /// A transition is running.
@@ -59,6 +61,7 @@ impl State {
     #[must_use]
     pub fn subtitle(&self) -> String {
         match self {
+            Self::Reading => i18n("Reading Turbo's state"),
             Self::Off => i18n("Turn Turbo on to use your games' profiles."),
             Self::Working { step } => step.clone(),
             Self::On { detail }
@@ -74,6 +77,7 @@ impl State {
     #[must_use]
     pub fn action(&self) -> String {
         match self {
+            Self::Reading => i18n("Checking your system…"),
             Self::Off => i18n("Turn Turbo on"),
             Self::On { .. } | Self::Partial { .. } => i18n("Turn Turbo off"),
             Self::NotRestored { .. } | Self::Error { .. } => i18n("Try again"),
@@ -88,7 +92,7 @@ impl State {
     #[must_use]
     pub fn level(&self) -> f64 {
         match self {
-            Self::Off | Self::NotRestored { .. } | Self::Error { .. } => 0.0,
+            Self::Reading | Self::Off | Self::NotRestored { .. } | Self::Error { .. } => 0.0,
             Self::Working { .. } => 0.12,
             Self::Restoring => 0.2,
             Self::On { .. } | Self::Partial { .. } => 1.0,
@@ -108,7 +112,7 @@ impl State {
     pub fn css_class(&self) -> &'static str {
         match self {
             Self::Off => "booster-ready",
-            Self::Working { .. } | Self::Restoring => "booster-working",
+            Self::Reading | Self::Working { .. } | Self::Restoring => "booster-working",
             Self::On { .. } => "booster-active",
             Self::Partial { .. } | Self::NotRestored { .. } => "booster-partial",
             Self::Error { .. } => "booster-error",
@@ -122,7 +126,7 @@ impl State {
     /// no snapshot describes.
     #[must_use]
     pub fn is_interactive(&self) -> bool {
-        !matches!(self, Self::Working { .. } | Self::Restoring)
+        !matches!(self, Self::Reading | Self::Working { .. } | Self::Restoring)
     }
 
     /// Whether Turbo is on, and therefore whether a click turns it off.
@@ -478,6 +482,7 @@ mod tests {
     fn all() -> Vec<State> {
         vec![
             State::Off,
+            State::Reading,
             State::Working { step: "x".into() },
             State::On {
                 detail: "Watching for games".into(),

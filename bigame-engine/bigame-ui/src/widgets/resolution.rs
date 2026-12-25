@@ -25,7 +25,8 @@ struct Item {
     label: String,
 }
 
-/// The row and its items.
+/// The row and its items. Who shows the row keeps the picker: the row's own
+/// handlers hold it weakly.
 pub struct SizePicker {
     /// The row.
     pub row: adw::ComboRow,
@@ -225,8 +226,6 @@ impl SizePicker {
     }
 
     /// Call `f` with the new size whenever the user chooses one.
-    ///
-    /// The row's handlers hold the picker: it lives as long as its row.
     pub fn connect_changed(self: &Rc<Self>, f: impl Fn((u32, u32)) + 'static) {
         self.connect_choice(move |c| f(c.unwrap_or((0, 0))));
     }
@@ -234,9 +233,11 @@ impl SizePicker {
     /// Call `f` with the new choice (`None`: the general configuration)
     /// whenever the user makes one.
     pub fn connect_choice(self: &Rc<Self>, f: impl Fn(Option<(u32, u32)>) + 'static) {
-        let me = Rc::clone(self);
+        let me = Rc::downgrade(self);
         self.row.connect_selected_notify(move |_| {
-            if !me.quiet.get() {
+            if let Some(me) = me.upgrade()
+                && !me.quiet.get()
+            {
                 f(me.choice());
             }
         });
@@ -257,8 +258,9 @@ impl SizePicker {
         ))]);
         if button {
             self.row.add_suffix(&detect);
-            let me = Rc::clone(self);
+            let me = Rc::downgrade(self);
             detect.connect_clicked(move |b| {
+                let Some(me) = me.upgrade() else { return };
                 if let Some(main) = me.main.get() {
                     me.set(main);
                 } else {

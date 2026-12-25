@@ -5,9 +5,10 @@
 //! The theme keys carry a history. Before there was a choice, `theme` and
 //! `color_scheme` did not exist, and their absence in a file *is* a choice:
 //! the Default design and the desktop's colour scheme. A new installation
-//! opens in Gamer + Dark, so that is what a *missing file* means — never a
+//! opens in Gamer + Dark, so that is what a *missing file* means, never a
 //! missing key. [`load`] tells the two apart, and the first save writes the
-//! values out, so the file's meaning stays fixed from then on.
+//! values out, so the file's meaning stays fixed from then on. A file that
+//! does not parse is read as a missing one, and a copy of it is kept beside it.
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
     clippy::struct_excessive_bools,
     reason = "independent switches, as in the preferences file"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub window_width: i32,
@@ -26,8 +27,7 @@ pub struct Settings {
     pub maximized: bool,
     pub last_tab: String,
     /// The colour scheme the user chose from the menu (`"dark"` or
-    /// `"light"`); absent, the desktop's is followed. (An older `dark_mode`
-    /// key is ignored: it was never read or written.)
+    /// `"light"`); absent, the desktop's is followed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_scheme: Option<String>,
     /// The interface design (`"gamer"`); absent, the default design
@@ -57,6 +57,9 @@ pub struct Settings {
     pub show_anticheat: bool,
     /// Show Steam's player counts on the game cards, and ask for them.
     pub show_players: bool,
+    /// Keys this version does not know, kept for the one that wrote them.
+    #[serde(flatten)]
+    pub other_keys: toml::Table,
 }
 
 impl Default for Settings {
@@ -82,6 +85,7 @@ impl Default for Settings {
             show_linux_rating: true,
             show_anticheat: true,
             show_players: true,
+            other_keys: toml::Table::new(),
         }
     }
 }
@@ -98,15 +102,11 @@ impl Settings {
         }
     }
 
-    /// The settings a file's text means: a file that does not parse is
-    /// treated as absent rather than as a file with every key missing, so a
-    /// damaged file cannot turn an existing user's Default into Gamer.
-    #[must_use]
-    pub fn from_file(text: Option<&str>) -> Self {
-        match text {
-            Some(t) => toml::from_str(t).unwrap_or_else(|_| Self::first_run()),
-            None => Self::first_run(),
-        }
+    /// The settings in the file at `path`: with none, or one that does not
+    /// parse, those of a first run.
+    fn load_from(path: &Path) -> Self {
+        bigame_core::whole_file::read(path, |text| toml::from_str(text))
+            .unwrap_or_else(Self::first_run)
     }
 }
 
@@ -145,7 +145,7 @@ pub fn follow_game_info(f: impl Fn(&Settings) + 'static) {
 /// # Errors
 /// Returns an error when the settings cannot be written; nothing is told
 /// then.
-pub fn set_game_info(edit: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
+pub fn set_game_info(edit: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
     let mut s = load();
     edit(&mut s);
     try_save(&s)?;
@@ -162,7 +162,7 @@ pub fn set_game_info(edit: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
 /// # Errors
 /// Returns an error when the settings cannot be written; nothing is told
 /// then.
-pub fn set_advanced(on: bool) -> std::io::Result<()> {
+pub fn set_advanced(on: bool) -> anyhow::Result<()> {
     let mut s = load();
     s.advanced_mode = on;
     try_save(&s)?;
@@ -181,19 +181,18 @@ fn settings_path() -> PathBuf {
         .join("settings.toml")
 }
 
-/// Load settings from disk. With no file — a first run — the first-run
+/// Load settings from disk. With no file (a first run) the first-run
 /// defaults; with a file, its keys, the missing ones at their old meaning.
 #[must_use]
 pub fn load() -> Settings {
-    let path = settings_path();
-    Settings::from_file(std::fs::read_to_string(&path).ok().as_deref())
+    Settings::load_from(&settings_path())
 }
 
 /// Save settings to disk, logging a failure. For what the user switched
 /// and must hear about when it is not kept, [`try_save`].
 pub fn save(settings: &Settings) {
     if let Err(e) = try_save(settings) {
-        tracing::warn!(error = %e, "could not save the settings");
+        tracing::warn!(error = %format!("{e:#}"), "could not save the settings");
     }
 }
 
@@ -202,48 +201,35 @@ pub fn save(settings: &Settings) {
 /// # Errors
 /// Returns an error when the file cannot be written; the previous file is
 /// then left as it was.
-pub fn try_save(settings: &Settings) -> std::io::Result<()> {
-    let content = toml::to_string_pretty(settings).map_err(std::io::Error::other)?;
-    write_atomic(&settings_path(), content.as_bytes())
-}
-
-/// Write `path` whole or not at all: into a file beside it, then renamed
-/// over it. A write cut short (a full disk) leaves the old file, never an
-/// empty one, which would read as a file with every key missing and bring
-/// back choices the user had turned off.
-pub(crate) fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    let written = std::fs::write(&tmp, content);
-    match written.and_then(|()| std::fs::rename(&tmp, path)) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(e)
-        }
-    }
+pub fn try_save(settings: &Settings) -> anyhow::Result<()> {
+    let content = toml::to_string_pretty(settings)?;
+    bigame_core::whole_file::save(&settings_path(), content.as_bytes())
 }
 
 /// The XDG autostart entry that starts Big Game Mode hidden at login.
-fn autostart_path() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(
-        config
-            .join("autostart")
-            .join("com.biglinux.BiGameMode.desktop"),
-    )
+fn autostart_path() -> PathBuf {
+    bigame_core::paths::config_home()
+        .join("autostart")
+        .join("com.biglinux.BiGameMode.desktop")
 }
 
 /// Whether Big Game Mode starts in the background at login.
 #[must_use]
 pub fn starts_at_login() -> bool {
-    autostart_path().is_some_and(|p| p.exists())
+    std::fs::read_to_string(autostart_path()).is_ok_and(|entry| entry_starts(&entry))
+}
+
+/// Whether the desktop starts this autostart entry. Its own settings switch
+/// one off with either key instead of deleting it.
+fn entry_starts(entry: &str) -> bool {
+    !entry.lines().any(|line| {
+        line.split_once('=')
+            .is_some_and(|(key, value)| match (key.trim(), value.trim()) {
+                ("Hidden", "true") => true,
+                ("X-GNOME-Autostart-enabled", value) => value.eq_ignore_ascii_case("false"),
+                _ => false,
+            })
+    })
 }
 
 /// Start, or stop starting, in the background at login.
@@ -253,17 +239,15 @@ pub fn starts_at_login() -> bool {
 ///
 /// # Errors
 /// Returns an error if the entry could not be written or removed.
-pub fn set_starts_at_login(enabled: bool) -> std::io::Result<()> {
-    let Some(path) = autostart_path() else {
-        return Ok(());
-    };
+pub fn set_starts_at_login(enabled: bool) -> anyhow::Result<()> {
+    let path = autostart_path();
     if !enabled {
         return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         };
     }
-    write_atomic(&path, AUTOSTART_ENTRY.as_bytes())
+    bigame_core::whole_file::save(&path, AUTOSTART_ENTRY.as_bytes())
 }
 
 /// The autostart entry. `TryExec`: once the package is removed, the desktop
@@ -273,21 +257,28 @@ const AUTOSTART_ENTRY: &str = "[Desktop Entry]\nType=Application\nName=Big Game 
     TryExec=bigame-ui\nExec=bigame-ui --background\nIcon=com.biglinux.BiGameMode\n\
     NoDisplay=true\nX-GNOME-Autostart-enabled=true\n";
 
+/// What earlier versions wrote.
+const OLDER_ENTRIES: &[&str] = &[
+    "[Desktop Entry]\nType=Application\nName=BiGame-mode\nExec=bigame-ui --background\n\
+     Icon=com.biglinux.BiGameMode\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+    "[Desktop Entry]\nType=Application\nName=Big Game Mode\nExec=bigame-ui --background\n\
+     Icon=com.biglinux.BiGameMode\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+];
+
 /// Bring an autostart entry an older version wrote up to [`AUTOSTART_ENTRY`];
-/// no entry stays no entry.
+/// no entry stays no entry, and one changed since stays as it is.
 pub fn refresh_autostart_entry() {
-    let Some(path) = autostart_path() else {
-        return;
-    };
-    if let Err(e) = refresh_entry(&path) {
-        tracing::warn!(error = %e, "could not update the autostart entry");
+    if let Err(e) = refresh_entry(&autostart_path()) {
+        tracing::warn!(error = %format!("{e:#}"), "could not update the autostart entry");
     }
 }
 
-fn refresh_entry(path: &Path) -> std::io::Result<()> {
+fn refresh_entry(path: &Path) -> anyhow::Result<()> {
     match std::fs::read_to_string(path) {
-        Ok(text) if text != AUTOSTART_ENTRY => write_atomic(path, AUTOSTART_ENTRY.as_bytes()),
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        Ok(text) if OLDER_ENTRIES.contains(&text.as_str()) => {
+            bigame_core::whole_file::save(path, AUTOSTART_ENTRY.as_bytes())
+        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }
 }
@@ -306,7 +297,7 @@ mod tests {
 
     #[test]
     fn a_new_installation_opens_in_gamer_dark() {
-        let s = Settings::from_file(None);
+        let s = Settings::load_from(&temp_dir("none").join("settings.toml"));
         assert_eq!(theme_of(&s), (Design::Gamer, Scheme::Dark));
         assert_eq!(s.last_tab, "home");
     }
@@ -317,7 +308,7 @@ mod tests {
         let legacy = "window_width = 1024\nwindow_height = 700\nmaximized = false\n\
                       last_tab = \"dashboard\"\nnotifications_enabled = true\n\
                       ping_target = \"1.1.1.1\"\n";
-        let s = Settings::from_file(Some(legacy));
+        let s = toml::from_str::<Settings>(legacy).unwrap();
         assert_eq!(theme_of(&s), (Design::Default, Scheme::System));
         assert_eq!((s.window_width, s.last_tab.as_str()), (1024, "dashboard"));
     }
@@ -329,21 +320,18 @@ mod tests {
         s.theme = Design::Default.to_setting();
         let text = toml::to_string_pretty(&s).unwrap();
         assert!(!text.contains("theme"), "{text}");
-        assert_eq!(
-            theme_of(&Settings::from_file(Some(&text))).0,
-            Design::Default
-        );
+        assert_eq!(theme_of(&toml::from_str(&text).unwrap()).0, Design::Default);
 
         // Light: written explicitly.
         s.color_scheme = Scheme::Light.to_setting();
         let text = toml::to_string_pretty(&s).unwrap();
-        assert_eq!(theme_of(&Settings::from_file(Some(&text))).1, Scheme::Light);
+        assert_eq!(theme_of(&toml::from_str(&text).unwrap()).1, Scheme::Light);
 
         // Gamer + Dark from a first run, saved once, read back the same.
         let text = toml::to_string_pretty(&Settings::first_run()).unwrap();
         assert!(text.contains("theme = \"gamer\"") && text.contains("color_scheme = \"dark\""));
         assert_eq!(
-            theme_of(&Settings::from_file(Some(&text))),
+            theme_of(&toml::from_str(&text).unwrap()),
             (Design::Gamer, Scheme::Dark)
         );
     }
@@ -356,55 +344,52 @@ mod tests {
     }
 
     #[test]
-    fn a_save_replaces_the_file_whole_and_leaves_nothing_beside_it() {
-        let dir = temp_dir("atomic");
-        let path = dir.join("bigame-mode").join("settings.toml");
-        write_atomic(&path, b"theme = \"gamer\"\n").unwrap();
-        write_atomic(&path, b"maximized = true\n").unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "maximized = true\n"
-        );
-        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        assert_eq!(names, ["settings.toml"]);
-        // A write that cannot happen leaves the old file and reports it.
-        let blocked = dir.join("bigame-mode").join("settings.toml.tmp");
-        std::fs::create_dir(&blocked).unwrap();
-        assert!(write_atomic(&path, b"theme = \"default\"\n").is_err());
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "maximized = true\n"
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn an_older_autostart_entry_gets_try_exec_and_none_is_not_created() {
         let dir = temp_dir("autostart");
         let path = dir.join("com.biglinux.BiGameMode.desktop");
         refresh_entry(&path).unwrap();
         assert!(!path.exists());
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(&path, "[Desktop Entry]\nExec=bigame-ui --background\n").unwrap();
+        for older in OLDER_ENTRIES {
+            std::fs::write(&path, older).unwrap();
+            refresh_entry(&path).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), AUTOSTART_ENTRY);
+        }
+        // Switched off in the desktop's settings: it stays off.
+        let off = AUTOSTART_ENTRY.replace("enabled=true", "enabled=false");
+        std::fs::write(&path, &off).unwrap();
         refresh_entry(&path).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            text.contains("\nTryExec=bigame-ui\n")
-                && text.contains("\nExec=bigame-ui --background\n")
-        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), off);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn a_file_that_does_not_parse_is_a_first_run_not_a_legacy_file() {
-        // Neither meaning is certain; first-run defaults lose nothing that
-        // could be read.
-        assert_eq!(
-            Settings::from_file(Some("not = [toml")),
-            Settings::first_run()
-        );
+    fn an_entry_switched_off_elsewhere_does_not_start() {
+        assert!(entry_starts(AUTOSTART_ENTRY));
+        assert!(!entry_starts(&format!("{AUTOSTART_ENTRY}Hidden=true\n")));
+        assert!(!entry_starts(
+            &AUTOSTART_ENTRY.replace("enabled=true", "enabled=false")
+        ));
+    }
+
+    #[test]
+    fn a_damaged_file_is_a_first_run_and_is_kept() {
+        let dir = temp_dir("damaged");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        std::fs::write(&path, "not = [toml").unwrap();
+        assert_eq!(Settings::load_from(&path), Settings::first_run());
+        let kept = std::fs::read_to_string(dir.join("settings.toml.unusable")).unwrap();
+        assert_eq!(kept, "not = [toml");
+
+        // What a newer version wrote outlives a save.
+        std::fs::write(
+            &path,
+            "last_tab = \"home\"\nlater = 1\n[newer]\non = true\n",
+        )
+        .unwrap();
+        let text = toml::to_string_pretty(&Settings::load_from(&path)).unwrap();
+        assert!(text.contains("later = 1") && text.contains("[newer]\non = true"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -3,7 +3,7 @@
 //!
 //! A value that was only inferred is never presented as a fact: the API of
 //! a game that picks its renderer at run time is "unknown" until the game is
-//! running, and when a guess has to be made it is labelled as one.
+//! running, and when a guess has to be made it is labeled as one.
 
 use std::path::{Path, PathBuf};
 
@@ -372,12 +372,14 @@ pub struct Report {
     pub installed: Option<Manifest>,
     /// The folder scan stopped at its limit.
     pub scan_truncated: bool,
+    /// A folder the scan could not list ([`GameScan::unreadable`]).
+    pub scan_unreadable: Option<PathBuf>,
     /// The game's entry in the game list, if it has one.
     pub listed: Option<super::gamedb::Entry>,
     /// The Proton prefix, for a Steam game that has one.
     #[serde(default)]
     pub proton: Option<ProtonInfo>,
-    /// Every runtime and mod file the scan recognised, without the ones
+    /// Every runtime and mod file the scan recognized, without the ones
     /// Big Game Mode added (the report's own view of the game's files).
     #[serde(default)]
     pub components: Vec<super::scan::Component>,
@@ -924,6 +926,7 @@ pub fn build(
         installed,
         listed: None,
         scan_truncated: scan.truncated,
+        scan_unreadable: scan.unreadable.clone(),
         proton,
         components: scan.components.clone(),
     }
@@ -1186,6 +1189,7 @@ mod tests {
             render_gpu: None,
             installed: None,
             scan_truncated: false,
+            scan_unreadable: None,
             listed: None,
             proton: None,
             components: vec![],

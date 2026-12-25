@@ -112,7 +112,8 @@ pub fn show_dialog(anchor: &impl IsA<gtk4::Widget>, title: &str, intro: &str, en
             .css_classes(["heading"])
             .build();
         let body = gtk4::Label::builder()
-            .label(&e.body)
+            .label(linked(&e.body))
+            .use_markup(true)
             .wrap(true)
             .xalign(0.0)
             .build();
@@ -137,6 +138,21 @@ pub fn show_dialog(anchor: &impl IsA<gtk4::Widget>, title: &str, intro: &str, en
         .build();
     dialog.add_css_class("info-dialog");
     dialog.present(Some(anchor));
+}
+
+/// `text` as markup, with its web addresses as links.
+fn linked(text: &str) -> String {
+    let mut markup = String::with_capacity(text.len());
+    for word in text.split_inclusive(char::is_whitespace) {
+        let safe = glib::markup_escape_text(word);
+        if word.starts_with("https://") {
+            let url = safe.trim_end().trim_end_matches(['.', ',', ')']);
+            markup.extend(["<a href=\"", url, "\">", url, "</a>", &safe[url.len()..]]);
+        } else {
+            markup.push_str(&safe);
+        }
+    }
+    markup
 }
 
 /// Entries for a list of fixed choices.

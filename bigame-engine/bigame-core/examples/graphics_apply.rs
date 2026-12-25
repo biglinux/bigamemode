@@ -1,5 +1,5 @@
 //! Apply AI Graphics' Recommended plan to an installed game, or undo it, the
-//! way the page's Apply and Restore buttons do: analyse, then install the plan
+//! way the page's Apply and Restore buttons do: analyze, then install the plan
 //! as a transaction, or roll back what the manifest lists.
 //!
 //! Usage:
@@ -43,9 +43,7 @@ fn main() -> anyhow::Result<()> {
             experimental: frame_generation,
             ..config::AiGraphicsConfig::default()
         };
-        let mut settings = bigame_core::game_settings::load(process).unwrap_or_default();
-        settings.ai_graphics = cfg.clone();
-        bigame_core::game_settings::save(process, &settings)?;
+        bigame_core::game_settings::change(process, |s| s.ai_graphics = cfg.clone())?;
         cfg
     } else {
         config::AiGraphicsConfig {

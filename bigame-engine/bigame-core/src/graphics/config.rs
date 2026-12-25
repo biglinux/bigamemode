@@ -5,8 +5,9 @@
 //! never a path or a file list. Paths, the executable, the DLL slot and the
 //! files to place are detected again wherever the profile is used, so a
 //! profile exported from one machine means the same on another. Every field
-//! has a default, so a profile written before AI Graphics existed — or by a
-//! newer version with fields this one does not know — still loads.
+//! has a default, so a profile written before AI Graphics existed still loads,
+//! and so does one with fields this version does not know. A value it does not
+//! know is an error: read as another choice, it would be saved as that one.
 
 use serde::{Deserialize, Serialize};
 
@@ -76,19 +77,6 @@ pub enum FrameGeneration {
     OptiScaler,
 }
 
-/// HDR enhancement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Hdr {
-    /// None.
-    #[default]
-    Off,
-    /// A `RenoDX` mod for this game, when one exists — reported, never
-    /// installed: it needs a `ReShade` add-on build, and `ReShade` binaries are
-    /// distributed only by its own site, so they are not fetched.
-    RenoDx,
-}
-
 /// Which `OptiScaler` release a profile uses.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "policy", content = "version")]
@@ -115,8 +103,6 @@ pub struct AiGraphicsConfig {
     pub layer: Layer,
     /// Frame generation (Advanced).
     pub frame_generation: FrameGeneration,
-    /// HDR enhancement (Advanced).
-    pub hdr: Hdr,
     /// Allow combinations marked Experimental.
     pub experimental: bool,
     /// `OptiScaler` version.
@@ -163,7 +149,6 @@ mod tests {
             upscaler: Upscaler::Fsr,
             layer: Layer::OptiScaler,
             frame_generation: FrameGeneration::Off,
-            hdr: Hdr::Off,
             experimental: false,
             version: VersionPolicy::Pinned("0.9.4".into()),
             skipped_update: Some("0.9.5".into()),

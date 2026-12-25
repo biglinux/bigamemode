@@ -68,7 +68,7 @@ pub struct GameLaunch {
 }
 
 /// The variables that keep Proton's FSR 4 upgrade out of a game, for either
-/// Proton flavour.
+/// Proton flavor.
 pub const FSR4_OFF: [(&str, &str); 2] = [("FSR4_UPGRADE", "0"), ("PROTON_FSR4_UPGRADE", "0")];
 
 #[expect(
@@ -88,6 +88,26 @@ fn zero_is_none(size: Size) -> Size {
 }
 
 impl GameLaunch {
+    /// These settings, with `other`'s where they leave one to Tuning.
+    #[must_use]
+    pub(crate) fn or(self, other: Self) -> Self {
+        Self {
+            render: self.render.or(other.render),
+            output: self.output.or(other.output),
+            filter: self.filter.or(other.filter),
+            sharpness: self.sharpness.or(other.sharpness),
+            frame_limit: if self.frame_limit == 0 {
+                other.frame_limit
+            } else {
+                self.frame_limit
+            },
+            wine_fsr: self.wine_fsr.or(other.wine_fsr),
+            wine_fsr_mode: self.wine_fsr_mode.or(other.wine_fsr_mode),
+            vkbasalt: self.vkbasalt.or(other.vkbasalt),
+            fsr4_upgrade_off: self.fsr4_upgrade_off || other.fsr4_upgrade_off,
+        }
+    }
+
     /// Whether everything follows Tuning.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -104,10 +124,10 @@ impl GameLaunch {
     }
 
     /// The variables that hold a Windows game at its own frame limit, as
-    /// `(name, value)`: none without one. DXVK reads its options only from
-    /// `DXVK_CONFIG` now (2.7: `dxvk.maxFrameRate`), DXVK before 2.3 reads
-    /// `DXVK_FRAME_RATE`, VKD3D-Proton `VKD3D_FRAME_RATE`. They take the
-    /// place of the session's (a Turbo preset's cap) in this game alone.
+    /// `(name, value)`: none without one. DXVK up to 2.7 reads
+    /// `DXVK_FRAME_RATE`, and from 3.0 only `dxvk.maxFrameRate`;
+    /// VKD3D-Proton reads `VKD3D_FRAME_RATE`. They take the place of the
+    /// session's (a Turbo preset's cap) in this game alone.
     #[must_use]
     pub fn frame_limit_env(&self) -> Vec<(String, String)> {
         if self.frame_limit == 0 {
@@ -405,6 +425,7 @@ mod tests {
             wine_fsr_mode: WineFsrMode::Quality,
             vkbasalt_enabled: false,
             vkbasalt_config_path: None,
+            vkbasalt_own_config_path: None,
         }
     }
 
