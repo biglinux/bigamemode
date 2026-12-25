@@ -59,11 +59,13 @@ always with a backup and a way back.
 
 - **Turbo:** turned off after a restart, it gives back the values your session
   has now, not older ones, and a page left open cannot undo a Turbo just
-  switched on. The V-Cache mode changes only when it can be put back.
+  switched on.
 - **Frame generation (lsfg-vk 2.x):** saving a game keeps the name of your
-  profile, and turning it off and on again keeps every option.
-- **MangoHud** goes into every launcher that has the game, not only the first,
-  and AI Graphics says what it counts beside generated frames.
+  profile and the options only lsfg-vk has, and the general switch in Tuning
+  puts every profile back as it was.
+- **MangoHud**, when you switch it on, goes into every launcher that has the
+  game, not only the first, and a choice you made in Lutris yourself stays. AI
+  Graphics says what it counts beside generated frames.
 - **Heroic:** a frame limit keeps the other DXVK options you set there.
 - **Game information:** games a source never answers for no longer keep the
   others waiting.
