@@ -23,6 +23,7 @@ pub mod report;
 pub mod snapshot;
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::Result;
 
@@ -230,6 +231,10 @@ impl BoosterEngine {
     }
 }
 
+/// Held while the record of a previous boot is replaced or removed. Nothing
+/// else is locked under it.
+static SETTLING: Mutex<()> = Mutex::new(());
+
 /// The journal at `path`, if it describes this boot.
 ///
 /// A journal written during a previous boot describes sysfs knobs that the
@@ -246,7 +251,16 @@ fn current_journal(path: &Path, machine: &impl Machine) -> Result<Option<Journal
     if record.is_current_boot() {
         return Ok(Some(record));
     }
-    match journal::carried_over(&record, &Journal::current_boot_id(), machine) {
+    let carried = journal::carried_over(&record, &Journal::current_boot_id(), machine);
+    let _alone = SETTLING.lock().unwrap_or_else(PoisonError::into_inner);
+    // Reading the machine took time: Turbo may have been switched on since,
+    // and its new record is not this one to replace.
+    match Journal::load_from(path)? {
+        None => return Ok(None),
+        Some(there) if there.is_current_boot() => return Ok(Some(there)),
+        Some(_) => {}
+    }
+    match carried {
         Carried::Record(carried) => {
             tracing::info!(
                 target: "booster",
@@ -700,6 +714,42 @@ mod tests {
         assert!(written.iter().all(|(knob, _)| *knob == POWER));
         assert_eq!(machine.read(&POWER).as_deref(), Some("balanced"));
         assert!(!f.path().exists());
+    }
+
+    /// A machine on which Turbo is switched on while its power profile is read.
+    struct SwitchedOnMeanwhile<'a>(&'a Path, Bench);
+
+    impl Machine for SwitchedOnMeanwhile<'_> {
+        fn read(&self, knob: &Knob) -> Option<String> {
+            let (_, plan, snapshot) = at_baseline();
+            Journal::new(snapshot, plan).save_to(self.0).unwrap();
+            self.1.read(knob)
+        }
+
+        async fn write(&self, knob: &Knob, value: &str) -> Result<()> {
+            self.1.write(knob, value).await
+        }
+
+        fn verify(&self, knob: &Knob, expected: &str) -> knob::Verification {
+            self.1.verify(knob, expected)
+        }
+
+        fn is_gone(&self, knob: &Knob) -> bool {
+            self.1.is_gone(knob)
+        }
+    }
+
+    #[test]
+    fn a_new_record_outlives_a_late_reader() {
+        for profile in ["performance", "balanced"] {
+            let f = Fixture::new("late-reader");
+            boosted("performance").save_to(f.path()).unwrap();
+            let machine = SwitchedOnMeanwhile(f.path(), Bench::holding(&[(POWER, profile)]));
+            let read = current_journal(f.path(), &machine).unwrap().unwrap();
+            assert_eq!(read.plan.changes.len(), 2);
+            let there = Journal::load_from(f.path()).unwrap().unwrap();
+            assert_eq!(there.plan.changes.len(), 2);
+        }
     }
 
     #[tokio::test]
