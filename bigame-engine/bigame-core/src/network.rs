@@ -691,17 +691,21 @@ mod tests {
     }
 
     #[test]
-    fn primary_link_follows_the_default_route() {
-        // A machine can have many virtual interfaces (docker bridges,
-        // ZeroTier, Tailscale, veth pairs); whatever comes back must be the
-        // routed one, never a virtual device that merely happens to sort first.
-        let Some(link) = primary_link() else {
-            return; // no connectivity in this environment
-        };
-        assert!(!link.name.is_empty());
-        assert!(!link.name.starts_with("veth"));
-        assert!(!link.name.starts_with("br-"));
-        assert!(!link.name.starts_with("docker"));
-        assert_ne!(link.medium, Medium::Virtual);
+    fn the_routed_interface_wins_over_bridges_listed_first() {
+        let table = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n\
+             docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n\
+             enp7s0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n\
+             enp7s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n";
+        assert_eq!(
+            default_route(table),
+            Some(("enp7s0".to_owned(), Some([192, 168, 1, 1].into())))
+        );
+        let without_default = table.replace("enp7s0\t00000000", "enp7s0\t0000A8C0");
+        assert_eq!(default_route(&without_default), None);
+    }
+
+    #[test]
+    fn an_interface_without_hardware_is_virtual() {
+        assert_eq!(medium_of(Path::new("/sys/class/net/lo")), Medium::Virtual);
     }
 }
