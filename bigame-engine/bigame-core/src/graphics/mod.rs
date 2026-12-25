@@ -575,7 +575,8 @@ fn launch_context(target: &Target, cfg: &config::AiGraphicsConfig) -> plan::Cont
         gamescope_upscaling: video.upscaling.gamescope_enabled && video.upscaling.base_width > 0,
         wine_fsr: video.upscaling.wine_fsr_enabled,
         lsfg: crate::fg::is_active_for_game(&target.process),
-        mangohud: false,
+        mangohud: crate::game_settings::load(&target.process)
+            .is_ok_and(|settings| settings.mangohud != crate::mangohud::Mode::Off),
         heroic: target.app_id.is_none()
             && !crate::heroic_launch::targets(&target.process).is_empty(),
         // From what is known, no network: a plan is a dry run.
@@ -2134,7 +2135,6 @@ mod tests {
             created_dirs: vec![],
             generated: vec![],
             previous: None,
-            managed: true,
             settings: vec![],
         };
         let staged = optiscaler::ini_settings(&o)
