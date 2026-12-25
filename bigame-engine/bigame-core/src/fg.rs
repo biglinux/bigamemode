@@ -59,12 +59,15 @@
 //!   layout under 1.x, a 1.x file after the package moved to 2.x — makes
 //!   lsfg-vk ignore it entirely. It is converted when the application starts
 //!   ([`convert_legacy_file`]) with a copy kept beside it, and on every write.
+//!   In a file already at version 2 only the keys known to be another layout's
+//!   are removed: one unknown here may be a later 2.x's own.
 //! * Keys and entries Big Game Mode did not write are kept as they are: the
 //!   file is also the user's, and lsfg-vk-ui's. A 2.x profile lsfg-vk-ui
 //!   shares between several games is never edited from here.
 //!
 //! Entries set aside while the general switch is off are kept in Big Game
-//! Mode's state directory in the 1.x shape, whatever the installed format.
+//! Mode's state directory in the 1.x shape, whatever the installed format; a
+//! 2.x profile is kept whole inside its entry.
 //! Big Game Mode stores `flow_scale` as percent (25–100); lsfg-vk as 0.25–1.0.
 
 use std::path::{Path, PathBuf};
@@ -392,7 +395,8 @@ fn migrate_to_v1(t: &mut Table) {
     }
 }
 
-/// The keys lsfg-vk 2.x reads; any other makes it ignore the file.
+/// The keys lsfg-vk 2.0 reads; one the installed version does not know makes
+/// it ignore the file.
 const V2_TOP: &[&str] = &["version", "global", "profile"];
 const V2_GLOBAL: &[&str] = &["dll", "allow_fp16", "log_level", "log_file"];
 const V2_PROFILE: &[&str] = &[
@@ -406,15 +410,30 @@ const V2_PROFILE: &[&str] = &[
     "preserve_swapchain_image_count",
 ];
 
+/// The keys 1.x and earlier Big Game Modes wrote into a profile, which no 2.x
+/// reads.
+const FOREIGN_PROFILE: &[&str] = &[
+    "exe",
+    "hdr_mode",
+    "experimental_present_mode",
+    "pacing",
+    "hdr",
+    "present_mode",
+];
+
 /// 1.x's `[[game]]` entries — and an earlier Big Game Mode's `[[profile]]`
 /// entries with the keys 1.x-era writers added — as 2.x profiles. Keys 2.x
 /// does not know are removed (the copy kept by [`convert_legacy_file`] has
-/// them); an entry that is off is removed, as off is no entry.
+/// them), but a file already at version 2 loses only [`FOREIGN_PROFILE`]'s;
+/// an entry that is off is removed, as off is no entry.
 fn migrate_to_v2(t: &mut Table) {
     let games = t.remove("game");
-    t.retain(|k, _| V2_TOP.contains(&k));
-    if let Some(Value::Table(global)) = t.get_mut("global") {
-        global.retain(|k, _| V2_GLOBAL.contains(&k));
+    let already_v2 = t.get("version").and_then(Value::as_integer) == Some(Format::V2.number());
+    if !already_v2 {
+        t.retain(|k, _| V2_TOP.contains(&k));
+        if let Some(Value::Table(global)) = t.get_mut("global") {
+            global.retain(|k, _| V2_GLOBAL.contains(&k));
+        }
     }
     if let Some(v) = t.get_mut("profile") {
         if let Value::Array(profiles) = v {
@@ -435,7 +454,13 @@ fn migrate_to_v2(t: &mut Table) {
                 {
                     p.insert("flow_scale".into(), Value::Float(round_flow(f)));
                 }
-                p.retain(|k, _| V2_PROFILE.contains(&k));
+                p.retain(|k, _| {
+                    if already_v2 {
+                        !FOREIGN_PROFILE.contains(&k)
+                    } else {
+                        V2_PROFILE.contains(&k)
+                    }
+                });
                 !off
             });
         } else {
@@ -564,6 +589,45 @@ fn write_state_at(path: &Path, s: &State) -> Result<()> {
 
 fn paused_exe(g: &Value) -> Option<&str> {
     g.get("exe").and_then(Value::as_str)
+}
+
+/// The key of a paused entry that holds the 2.x profile it was made from:
+/// its name and the keys 1.x has no place for.
+const SET_ASIDE: &str = "profile";
+
+/// `g`, which left a file in `format`, as a paused entry for `name`.
+fn to_paused(format: Format, name: &str, g: Table) -> Table {
+    match format {
+        Format::V1 => g,
+        Format::V2 => {
+            let mut kept = entry_table(Format::V1, name, values_of(Format::V2, &g));
+            kept.insert(SET_ASIDE.into(), Value::Table(g));
+            kept
+        }
+    }
+}
+
+/// Put the paused entry `g` for `exe` back into `t`, which has none for it.
+fn put_back(format: Format, t: &mut Table, exe: &str, mut g: Table) -> Result<()> {
+    let profile = g.remove(SET_ASIDE);
+    match format {
+        Format::V1 => list_mut(format, t).push(Value::Table(g)),
+        Format::V2 => {
+            let v = values_of(Format::V1, &g);
+            if v.multiplier < 2 {
+                return Ok(());
+            }
+            if let Some(Value::Table(p)) = profile
+                && names(&p) == [exe]
+            {
+                let list = list_mut(format, t);
+                list.retain(|e| !e.as_table().is_some_and(is_placeholder));
+                list.push(Value::Table(p));
+            }
+            upsert(format, t, exe, v)?;
+        }
+    }
+    Ok(())
 }
 
 // ── Entries ─────────────────────────────────────────────────────────────────
@@ -704,10 +768,10 @@ fn values_of(format: Format, g: &Table) -> Values {
     }
 }
 
-/// Put `exe`'s entry into `t`, keeping keys lsfg-vk-ui or the user added
-/// to it.
+/// Put `exe`'s entry into `t`, keeping its name and the keys lsfg-vk-ui or
+/// the user added to it.
 fn upsert(format: Format, t: &mut Table, exe: &str, v: Values) -> Result<()> {
-    let new = entry_table(format, exe, v);
+    let mut new = entry_table(format, exe, v);
     let Some(i) = find(format, t, exe) else {
         let list = list_mut(format, t);
         list.retain(|e| !e.as_table().is_some_and(is_placeholder));
@@ -722,6 +786,9 @@ fn upsert(format: Format, t: &mut Table, exe: &str, v: Values) -> Result<()> {
     }
     old.remove("experimental_present_mode");
     old.remove("override_present_mode");
+    if old.contains_key("name") {
+        new.remove("name");
+    }
     old.extend(new);
     Ok(())
 }
@@ -859,9 +926,8 @@ pub fn save_for_game(
         ))
         .into());
     }
-    s.paused.retain(|g| paused_exe(g) != Some(name));
-    s.paused.push(Value::Table(entry_table(
-        Format::V1,
+    pause_with(
+        &mut s.paused,
         name,
         Values {
             multiplier: multiplier.clamp(2, 20),
@@ -870,13 +936,25 @@ pub fn save_for_game(
             hdr,
             present: present_mode,
         },
-    )));
+    );
     if !s.managed.iter().any(|m| m == name) {
         s.managed.push(name.to_owned());
     }
     // Kept before the entry leaves lsfg-vk's file, as in `disable_all_at`.
     write_state(&s)?;
     disable_for_game(name)
+}
+
+/// Give `name`'s paused entry the values `v`, made when there is none; its
+/// other keys stay.
+fn pause_with(paused: &mut Vec<Value>, name: &str, v: Values) {
+    let new = entry_table(Format::V1, name, v);
+    if let Some(Value::Table(old)) = paused.iter_mut().find(|g| paused_exe(g) == Some(name)) {
+        old.remove("experimental_present_mode");
+        old.extend(new);
+    } else {
+        paused.push(Value::Table(new));
+    }
 }
 
 /// Remove the frame generation entry for a game (its profile was deleted).
@@ -1271,11 +1349,7 @@ fn disable_all_at(format: Format, config: &Path, state: &Path) -> Result<bool> {
     let mut changed = false;
     for name in s.managed.clone() {
         if let Some(g) = take(format, &mut t, &name) {
-            // Kept in 1.x's shape, whatever the file's.
-            let kept = match format {
-                Format::V1 => g,
-                Format::V2 => entry_table(Format::V1, &name, values_of(Format::V2, &g)),
-            };
+            let kept = to_paused(format, &name, g);
             // Set aside by an earlier try whose write of lsfg-vk's file
             // failed: replaced, not kept twice.
             s.paused.retain(|p| paused_exe(p) != Some(name.as_str()));
@@ -1296,34 +1370,31 @@ fn disable_all_at(format: Format, config: &Path, state: &Path) -> Result<bool> {
 
 /// Put back the entries set aside by [`disable_all_profiles`].
 fn resume_all_profiles() -> Result<bool> {
-    let mut s = read_state();
-    if s.paused.is_empty() {
+    let state = state_path();
+    if read_state_at(&state).paused.is_empty() {
         return Ok(false);
     }
-    let format = writable_format()?;
-    let mut t = read_config_as(format)?;
+    resume_all_at(writable_format()?, &config_path(), &state)
+}
+
+/// [`resume_all_profiles`] on lsfg-vk's file at `config` and the state at
+/// `state`.
+fn resume_all_at(format: Format, config: &Path, state: &Path) -> Result<bool> {
+    let mut s = read_state_at(state);
+    let mut t = read_config_at(config, format)?;
     for g in std::mem::take(&mut s.paused) {
-        let Some(g) = g.as_table() else {
+        let Value::Table(g) = g else {
             continue;
         };
-        let Some(exe) = g.get("exe").and_then(Value::as_str) else {
+        let Some(exe) = g.get("exe").and_then(Value::as_str).map(str::to_owned) else {
             continue;
         };
-        if find(format, &t, exe).is_some() {
-            continue;
-        }
-        match format {
-            Format::V1 => list_mut(format, &mut t).push(Value::Table(g.clone())),
-            Format::V2 => {
-                let v = values_of(Format::V1, g);
-                if v.multiplier >= 2 {
-                    upsert(format, &mut t, exe, v)?;
-                }
-            }
+        if find(format, &t, &exe).is_none() {
+            put_back(format, &mut t, &exe, g)?;
         }
     }
-    write_config(format, &t)?;
-    write_state(&s)?;
+    write_config_at(config, format, &t)?;
+    write_state_at(state, &s)?;
     Ok(true)
 }
 
@@ -1779,6 +1850,39 @@ multiplier = 4
         let s = read_state_at(&state);
         assert_eq!(s.paused.len(), 1);
         assert_eq!(paused_exe(&s.paused[0]), Some("SOTTR.exe"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_2x_profile_survives_the_general_switch() {
+        let (dir, config, state) = fg_files("whole-profile");
+        let file = "version = 2\nlater = 1\n[global]\nlater = 2\n[[profile]]\nname = \"Tomb Raider\"\nactive_in = [\"SOTTR.exe\"]\nmultiplier = 3\nflow_scale = 0.7\nperformance_mode = true\npacing_mode = \"none\"\nlater = 3\n";
+        std::fs::write(&config, file).unwrap();
+        let mut expected: Table = file.parse().unwrap();
+        put_in_force(Format::V2, &config, &state, "SOTTR.exe", values(3, 70, 1)).unwrap();
+        assert_eq!(read_table(&config).unwrap(), expected);
+
+        assert!(disable_all_at(Format::V2, &config, &state).unwrap());
+        assert!(generating_in(&read_table(&config).unwrap()).is_empty());
+        // Saved again while the switch is off, with another multiplier.
+        let mut s = read_state_at(&state);
+        pause_with(&mut s.paused, "SOTTR.exe", values(4, 70, 1));
+        write_state_at(&state, &s).unwrap();
+        // lsfg-vk 1.x gets its own keys only.
+        let v1 = dir.join("v1.toml");
+        std::fs::copy(&state, dir.join("v1-state.toml")).unwrap();
+        assert!(resume_all_at(Format::V1, &v1, &dir.join("v1-state.toml")).unwrap());
+        assert!(
+            !read_table(&v1).unwrap()["game"][0]
+                .as_table()
+                .unwrap()
+                .contains_key(SET_ASIDE)
+        );
+
+        assert!(resume_all_at(Format::V2, &config, &state).unwrap());
+        expected["profile"][0]["multiplier"] = Value::Integer(4);
+        assert_eq!(read_table(&config).unwrap(), expected);
+        assert!(read_state_at(&state).paused.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
