@@ -571,7 +571,7 @@ fn games_always_refused_leave_the_others_a_turn() {
     };
     let stop = AtomicBool::new(false);
     let mut store = Store::default();
-    for pass in 0..3 {
+    for pass in 0..10 {
         let now = NOW + pass * PLAYERS_TTL;
         store = refresh_in(d.path(), &games, wants, &stop, &net, now)
             .0
@@ -579,8 +579,8 @@ fn games_always_refused_leave_the_others_a_turn() {
     }
     assert_eq!(store.protondb.len(), 4);
     assert_eq!(store.current.len(), 4);
-    // The others' counts are asked for again as soon as they are due.
-    assert!(!store.trouble.contains_key(&Source::Steam));
+    // No source rests for them: a game added now is asked for at once.
+    assert!(store.trouble.is_empty(), "{:?}", store.trouble);
     assert!(store.steam_by_title.contains_key("control"));
 }
 
@@ -608,6 +608,8 @@ fn an_outage_is_one_failure_and_ends_the_pass() {
         let (snap, _) = refresh_in(d.path(), &games, wants, &stop, &net, NOW);
         let trouble = &snap.store.trouble[&Source::Protondb];
         assert_eq!(trouble.failures, 1);
+        // Without a network, no game was refused.
+        assert_eq!(snap.store.refused.ratings.is_empty(), down);
         assert!((300..360).contains(&(trouble.until - NOW)), "{trouble:?}");
         // The workers may each have one more on its way.
         assert!(asked.load(Ordering::SeqCst) < MAX_FAILURES_PER_PASS + WORKERS);
@@ -627,7 +629,7 @@ fn the_wait_a_source_asks_for_outlives_the_answers_beside_it() {
         }
         let mut heard = Heard::default();
         for answer in answers {
-            let _ = heard.note(answer);
+            let _ = heard.note(answer, false);
         }
         let mut store = Store::default();
         heard.settle(&mut store, Source::Protondb, NOW);

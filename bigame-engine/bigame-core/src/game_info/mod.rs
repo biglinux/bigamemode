@@ -68,6 +68,8 @@ const WORKERS: usize = 3;
 const MAX_RATINGS_PER_PASS: usize = 60;
 /// A source that fails for this many games in one pass is taken to be down.
 const MAX_FAILURES_PER_PASS: usize = 5;
+/// How long a game a source refused is not asked for there again.
+const REFUSED_WAIT: u64 = 3600;
 /// The store's format.
 const VERSION: u32 = 1;
 /// No real store is larger.
@@ -218,8 +220,8 @@ pub struct Store {
     pub steam_by_title: BTreeMap<String, Cached<Option<steam_search::Found>>>,
     /// When each such title was last in the library.
     pub titles_seen: BTreeMap<String, u64>,
-    /// When a source last gave no answer for a game, which then waits its turn
-    /// behind the others.
+    /// When a source that was up last gave no answer for a game, which then
+    /// waits its turn behind the others.
     refused: Refused,
 }
 
@@ -636,7 +638,9 @@ struct Heard {
 }
 
 impl Heard {
-    fn note<T>(&mut self, answer: Result<T, Refusal>) -> Option<T> {
+    /// Note the answer for one game; `is_known` when it was refused before,
+    /// which says nothing of the source.
+    fn note<T>(&mut self, answer: Result<T, Refusal>, is_known: bool) -> Option<T> {
         let refusal = match answer {
             Ok(value) => {
                 self.answered = true;
@@ -646,6 +650,9 @@ impl Heard {
         };
         self.failures += 1;
         self.is_down |= refusal.ends_pass;
+        if is_known && !refusal.ends_pass {
+            return None;
+        }
         if self.refusal.as_ref().is_none_or(|r| r.wait <= refusal.wait) {
             self.refusal = Some(refusal);
         }
@@ -829,10 +836,9 @@ fn refresh_in(
             .filter(|id| !(installed.contains(id) && store.native.contains(id)))
             .map(|id| (store.protondb.get(id).map(|c| c.at), *id))
             .filter(|(at, _)| at.is_none_or(|at| due(at, PROTONDB_TTL)))
-            .map(|(at, id)| {
-                let refused = store.refused.ratings.get(&id).copied();
-                (at.max(refused).unwrap_or(0), id)
-            })
+            .map(|(at, id)| (at, store.refused.ratings.get(&id).copied(), id))
+            .filter(|(_, refused, _)| refused.is_none_or(|at| due(at, REFUSED_WAIT)))
+            .map(|(at, refused, id)| (at.max(refused).unwrap_or(0), id))
             .collect();
         // The oldest first, or a large library's last games never have a turn.
         due.sort_unstable();
@@ -867,13 +873,21 @@ fn refresh_in(
                     let answer = match job {
                         Job::Rating(id) if !ended(&ratings) => {
                             let r = rating_in((net.rating)(id));
-                            let r = locked(&ratings).note(r);
-                            Some(r.map_or(Answer::Refused(job), |r| Answer::Rating(id, r)))
+                            let is_known = store.refused.ratings.contains_key(&id);
+                            let mut heard = locked(&ratings);
+                            match heard.note(r, is_known) {
+                                Some(r) => Some(Answer::Rating(id, r)),
+                                None => (!heard.is_down).then_some(Answer::Refused(job)),
+                            }
                         }
                         Job::Current(id) if !ended(&counts) => {
                             let r = count_in((net.current)(id));
-                            let r = locked(&counts).note(r);
-                            Some(r.map_or(Answer::Refused(job), |r| Answer::Current(id, r)))
+                            let is_known = store.refused.counts.contains_key(&id);
+                            let mut heard = locked(&counts);
+                            match heard.note(r, is_known) {
+                                Some(r) => Some(Answer::Current(id, r)),
+                                None => (!heard.is_down).then_some(Answer::Refused(job)),
+                            }
                         }
                         _ => None,
                     };
@@ -1014,7 +1028,11 @@ fn search_titles(
                 SEARCH_NONE_TTL
             };
             wants.now || c.stale(ttl, now)
-        })
+        }) && store
+            .refused
+            .titles
+            .get(key)
+            .is_none_or(|at| wants.now || aged(*at, REFUSED_WAIT, now))
     });
     titles.sort_by_key(|(key, _)| {
         let answered = store.steam_by_title.get(key).map(|c| c.at);
@@ -1025,11 +1043,12 @@ fn search_titles(
         if heard.ended() || stop.load(Ordering::Relaxed) {
             break;
         }
-        if let Some(value) = heard.note(found_in((net.search)(title))) {
+        let is_known = store.refused.titles.contains_key(&key);
+        if let Some(value) = heard.note(found_in((net.search)(title)), is_known) {
             store.refused.titles.remove(&key);
             store.steam_by_title.insert(key, Cached { value, at: now });
             done.changed = true;
-        } else {
+        } else if !heard.is_down {
             store.refused.titles.insert(key, now);
         }
     }
