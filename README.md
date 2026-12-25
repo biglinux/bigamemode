@@ -9,13 +9,13 @@ One switch for per-game performance, presets for what games should favour,
 a library that says how each game runs on Linux, AI Graphics with full backup
 and undo, and pages that show — with evidence — what is really in effect.
 
-[![Version](https://img.shields.io/badge/version-3.1.1-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
+[![Version](https://img.shields.io/badge/version-3.1.2-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-2ea44f?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-dea584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GTK4](https://img.shields.io/badge/GTK4-libadwaita-4a86cf?style=for-the-badge&logo=gnome&logoColor=white)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
 [![Languages](https://img.shields.io/badge/languages-29-f39c12?style=for-the-badge)](#languages)
 
-[What's new](#whats-new-in-311) ·
+[What's new](#whats-new-in-312) ·
 [Tour](#a-tour-of-the-application) ·
 [Features](#features) ·
 [Game information](#game-information) ·
@@ -53,7 +53,25 @@ always with a backup and a way back.
 > Nothing is changed in bulk either: there is no "apply all", a DNS server is
 > never changed and a program never paused or closed without you asking.
 
-## What's new in 3.1.1
+## What's new in 3.1.2
+
+**Turbo, MangoHud and frame generation keep the values that are yours.**
+
+- **Turbo:** turned off after a restart, it gives back the values your session
+  has now, not older ones, and a page left open cannot undo a Turbo just
+  switched on. The V-Cache mode changes only when it can be put back.
+- **Frame generation (lsfg-vk 2.x):** saving a game keeps the name of your
+  profile, and turning it off and on again keeps every option.
+- **MangoHud** goes into every launcher that has the game, not only the first,
+  and AI Graphics says what it counts beside generated frames.
+- **Heroic:** a frame limit keeps the other DXVK options you set there.
+- **Game information:** games a source never answers for no longer keep the
+  others waiting.
+
+<details>
+<summary><b>Earlier versions</b> (2.3.0 to 3.1.1)</summary>
+
+### 3.1.1
 
 **What is yours stays yours, and the application says what really happened.**
 
@@ -74,9 +92,6 @@ always with a backup and a way back.
 - **Less memory:** AI Graphics, the profile editor and the wizard give theirs
   back when closed.
 - **Chinese** is now two translations, simplified and traditional.
-
-<details>
-<summary><b>Earlier versions</b> (2.3.0 to 3.1.0)</summary>
 
 ### 3.1.0
 
