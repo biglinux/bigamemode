@@ -25,7 +25,7 @@
 //! can become an option or reach outside the link it is part of.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -211,12 +211,9 @@ fn valid_flatpak_id(id: &str) -> bool {
 /// Whether Flatpak has `id` installed, system-wide or for this user.
 fn flatpak_installed(id: &str) -> bool {
     crate::capabilities::which("flatpak").is_some()
-        && [
-            PathBuf::from("/var/lib/flatpak"),
-            crate::paths::home_dir().join(".local/share/flatpak"),
-        ]
-        .iter()
-        .any(|root| root.join("app").join(id).join("current").exists())
+        && crate::paths::flatpak_installations()
+            .iter()
+            .any(|root| root.join("app").join(id).join("current").exists())
 }
 
 // ── Starting a game through its launcher ─────────────────────────────────────

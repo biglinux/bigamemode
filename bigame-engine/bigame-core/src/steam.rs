@@ -77,13 +77,7 @@ pub fn only_flatpak(users: &[SteamUser]) -> bool {
 pub fn flatpak_gamescope_missing() -> Option<String> {
     let missing =
         crate::mangohud::missing_flatpak_layer(FLATPAK, crate::heroic_launch::GAMESCOPE_LAYER)?;
-    let home = crate::paths::home_dir();
-    let utility = [
-        PathBuf::from("/var/lib/flatpak"),
-        home.join(".local/share/flatpak"),
-    ]
-    .iter()
-    .any(|base| {
+    let utility = crate::paths::flatpak_installations().iter().any(|base| {
         base.join("runtime")
             .join(FLATPAK_GAMESCOPE_UTILITY)
             .is_dir()
@@ -190,12 +184,9 @@ fn running_flatpak() -> bool {
 fn installed_flatpak_only() -> bool {
     crate::capabilities::which("steam").is_none()
         && crate::capabilities::which("flatpak").is_some()
-        && [
-            PathBuf::from("/var/lib/flatpak"),
-            crate::paths::home_dir().join(".local/share/flatpak"),
-        ]
-        .iter()
-        .any(|root| root.join("app").join(FLATPAK).join("current").exists())
+        && crate::paths::flatpak_installations()
+            .iter()
+            .any(|root| root.join("app").join(FLATPAK).join("current").exists())
 }
 
 /// The command that runs the Steam client (`flatpak` for the Flatpak),

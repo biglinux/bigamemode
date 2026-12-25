@@ -519,6 +519,13 @@ fn redo(game: &mut Map<String, Value>, wanted: &Wanted, defaults: &Defaults, nex
             for (key, value) in &wanted.env {
                 let at = env.iter().position(|e| env_key(e) == Some(key.as_str()));
                 let before = at.and_then(|i| env_value(&env[i]).map(str::to_owned));
+                // One variable holds all of DXVK's options: theirs stay.
+                let value = &match before.as_deref() {
+                    Some(theirs) if key == "DXVK_CONFIG" => {
+                        crate::turbo_preset::merge_dxvk_config(theirs, value.clone())
+                    }
+                    _ => value.clone(),
+                };
                 if before.as_deref() == Some(value.as_str()) {
                     continue;
                 }
@@ -679,15 +686,11 @@ fn recorded_targets(recorded: &[Written]) -> Vec<Target> {
     })
 }
 
-/// Whether `recorded` was written for another Heroic game than the one whose
-/// process is `process`.
+/// Whether `recorded` was written for another game than the one whose process
+/// is `process`, which need not be one Heroic has.
 pub(crate) fn is_of_another_game(recorded: &[Written], process: &str) -> bool {
-    if recorded.is_empty() {
-        return false;
-    }
-    let targets = targets(process);
-    !targets.is_empty()
-        && !targets.iter().any(|target| {
+    !recorded.is_empty()
+        && !targets(process).iter().any(|target| {
             let file = target.file();
             recorded
                 .iter()
@@ -1074,6 +1077,29 @@ mod tests {
             transform(&on, "cb3bf", &written, &wanted(), &Defaults::default()).unwrap();
         assert_eq!(again, on);
         assert_eq!(same, written);
+    }
+
+    #[test]
+    fn a_frame_limit_keeps_the_persons_dxvk_options() {
+        let file = r#"{"cb3bf": {"enviromentOptions": [{"key": "DXVK_CONFIG", "value": "dxgi.customVendorId = 10de; dxgi.maxFrameRate = 144"}]}}"#;
+        let limited = Wanted {
+            env: vec![("DXVK_CONFIG".into(), "dxvk.maxFrameRate=60".into())],
+            ..Wanted::default()
+        };
+        let none = Written::default();
+        let change = |from: &str, had: &Written, to: &Wanted| {
+            transform(from, "cb3bf", had, to, &Defaults::default()).unwrap()
+        };
+        let (on, written) = change(file, &none, &limited);
+        assert_eq!(
+            json(&on)["cb3bf"]["enviromentOptions"][0]["value"],
+            "dxgi.customVendorId = 10de; dxvk.maxFrameRate=60"
+        );
+        assert_eq!(change(&on, &written, &limited).0, on);
+        assert_eq!(
+            json(&change(&on, &written, &Wanted::default()).0),
+            json(file)
+        );
     }
 
     #[test]

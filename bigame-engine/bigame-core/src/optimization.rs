@@ -926,8 +926,6 @@ impl GameOptimization {
 /// upgrade in its Steam launch options; another game does not get it, since AI
 /// Graphics has not looked at that one (it can have anti-cheat).
 fn move_in_launchers(old: &str, had: &crate::game_settings::GameSettings, name: &str) -> Deleted {
-    use crate::graphics::fsr4_upgrade;
-
     let apps = crate::steam_gamescope::steam_apps(name);
     let is_old_known = !crate::steam_gamescope::steam_apps(old).is_empty();
     let mut unnamed = Ok(());
@@ -937,31 +935,59 @@ fn move_in_launchers(old: &str, had: &crate::game_settings::GameSettings, name: 
             settings.steam_gamescope_apps.clone_from(&apps);
         });
     }
+    let kept = keep_fsr4_upgrade(old, had, name, &apps, is_old_known);
     let mut out = crate::profiles::remove_from_launchers(old);
-    out.settings = out.settings.or(unnamed.err());
-    let had_fsr4 = had.steam_fsr4_upgrade.as_deref().unwrap_or_default();
+    out.settings = out.settings.or(unnamed.err()).or(kept.err());
+    crate::profiles::owe_fsr4(old, &mut out);
+    out
+}
+
+/// Hand the record of the FSR 4 upgrade in the launch options of `apps`, the
+/// Steam games now known as `name`, over from `old`. The options stay as they
+/// are, so an open Steam does not matter.
+fn keep_fsr4_upgrade(
+    old: &str,
+    had: &crate::game_settings::GameSettings,
+    name: &str,
+    apps: &[String],
+    is_old_known: bool,
+) -> Result<()> {
+    use crate::graphics::fsr4_upgrade::Added;
+
     // An older record names no app: with no game known as `old`, it is the
     // renamed one's.
-    let has_upgrade = |app: &String| {
-        had_fsr4.iter().any(|added| {
-            added
-                .app
-                .as_ref()
-                .map_or(!is_old_known, |recorded| recorded == app)
-        })
+    let is_kept = |added: &Added| match &added.app {
+        Some(app) => apps.contains(app),
+        None => !is_old_known && !apps.is_empty(),
     };
-    let renamed: Vec<String> = apps.into_iter().filter(has_upgrade).collect();
-    if renamed.is_empty() {
-        crate::profiles::owe_fsr4(old, &mut out);
-    }
-    let is_left = out.fsr4.is_empty();
-    for app in renamed {
-        if is_left {
-            out.fsr4.push(fsr4_upgrade::apply(old, Some(&app), false));
+    let had_fsr4 = had.steam_fsr4_upgrade.as_deref().unwrap_or_default();
+    let mut kept: Vec<Added> = Vec::new();
+    for added in had_fsr4.iter().filter(|added| is_kept(added)) {
+        if added.app.is_some() {
+            kept.push(added.clone());
+        } else {
+            kept.extend(apps.iter().map(|app| Added {
+                app: Some(app.clone()),
+                ..added.clone()
+            }));
         }
-        out.fsr4.push(fsr4_upgrade::apply(name, Some(&app), true));
     }
-    out
+    if kept.is_empty() {
+        return Ok(());
+    }
+    crate::game_settings::change(name, |settings| {
+        let own = settings.steam_fsr4_upgrade.get_or_insert_default();
+        kept.retain(|added| {
+            !own.iter()
+                .any(|o| o.account == added.account && o.app == added.app)
+        });
+        own.append(&mut kept);
+    })?;
+    crate::game_settings::change(old, |settings| {
+        if let Some(added) = &mut settings.steam_fsr4_upgrade {
+            added.retain(|added| !is_kept(added));
+        }
+    })
 }
 
 /// lsfg-vk's values for `process`, off when it has no entry.
@@ -1837,6 +1863,54 @@ mod tests {
                 );
                 let new = crate::game_settings::load("New.exe").unwrap();
                 assert!(new.steam_fsr4_upgrade.is_some_and(|added| added.len() == 1));
+                // The record came along, so what the old name wrote still
+                // comes out with the new one's profile.
+                let left = crate::game_settings::load("Old.exe").unwrap();
+                assert!(left.steam_fsr4_upgrade.unwrap_or_default().is_empty());
+                assert!(crate::profiles::delete_from_launchers("New.exe").complete());
+                assert_eq!(options_of_the_game(home), "MINE=1 %command% -skip");
+            },
+        );
+    }
+
+    #[test]
+    fn mangohud_reaches_every_launcher_of_the_game() {
+        use crate::mangohud::{Applied, Mode};
+        with_a_steam_game(
+            "mangohud_reaches_every_launcher_of_the_game",
+            "MINE=1 %command%",
+            |home| {
+                let games = home.join(".config/lutris/games");
+                std::fs::create_dir_all(&games).unwrap();
+                let entries: Vec<_> = ["one", "two"]
+                    .map(|slug| {
+                        let exe = home.join(slug).join("New.exe");
+                        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+                        std::fs::write(&exe, slug).unwrap();
+                        let file = games.join(format!("{slug}-1700000000.yml"));
+                        let text = format!("game:\n  exe: {}\nname: {slug}\n", exe.display());
+                        std::fs::write(&file, &text).unwrap();
+                        (file, text)
+                    })
+                    .into();
+                let applied = crate::mangohud::apply("New.exe", Mode::On).unwrap();
+                assert!(
+                    matches!(applied, Applied::SteamLaunchOptions(_)),
+                    "{applied:?}"
+                );
+                assert!(options_of_the_game(home).contains("MANGOHUD=1"));
+                for (file, _) in &entries {
+                    let text = std::fs::read_to_string(file).unwrap();
+                    assert!(text.contains("mangohud: true"), "{text}");
+                }
+                crate::mangohud::apply("New.exe", Mode::Off).unwrap();
+                assert_eq!(options_of_the_game(home), "MINE=1 %command%");
+                for (file, _) in &entries {
+                    let text = std::fs::read_to_string(file).unwrap();
+                    assert!(!text.contains("mangohud: true"), "{text}");
+                }
+                let kept = crate::game_settings::load("New.exe").unwrap();
+                assert_eq!(kept.mangohud, Mode::Off);
             },
         );
     }

@@ -317,7 +317,8 @@ pub enum Applied {
 }
 
 /// Save `mode` for the game whose process is `process`, and write it where
-/// the game will see it.
+/// the game will see it: in every launcher that has the game. What is
+/// returned is of the last one written, or of one that lacks the extension.
 ///
 /// # Errors
 /// Returns an error if the setting cannot be saved, Steam's configuration
@@ -336,18 +337,22 @@ pub(crate) fn take_out(process: &str, saved: Mode) -> Result<Applied> {
 }
 
 fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
-    let launcher = crate::games::detect_all()
+    let launchers: Vec<crate::games::LauncherRef> = crate::games::detect_all()
         .into_iter()
         .filter(|g| g.profile_key() == process)
-        .find_map(|g| g.launcher);
-    if let Some(launcher) = launcher {
-        return apply_to_launcher(process, &launcher, saved, mode);
-    }
-    let apps = if mode == Mode::Off {
+        .filter_map(|g| g.launcher)
+        .collect();
+    let mut apps = if mode == Mode::Off {
         crate::steam_gamescope::written_apps(process)?
     } else {
         crate::steam_gamescope::steam_apps(process)
     };
+    if mode == Mode::Off && !launchers.is_empty() {
+        // An older version wrote a game of another launcher there alone: a
+        // word in Steam that is not recorded is the user's.
+        let recorded = recorded_apps(process)?;
+        apps.retain(|app| recorded.contains(app));
+    }
     // A Steam game whose launch options cannot be written now keeps its old
     // setting too: a saved choice that is not in effect would be a lie.
     if !apps.is_empty() && crate::steam::is_running() {
@@ -366,7 +371,14 @@ fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
             [command]
         ));
     }
+    let in_launchers = apply_to_launchers(process, &launchers, saved, mode)?;
+    if let Some(open @ Applied::LauncherRunning(_)) = in_launchers {
+        return Ok(open);
+    }
     if apps.is_empty() {
+        if let Some(applied) = in_launchers {
+            return Ok(applied);
+        }
         crate::game_settings::change(process, |s| s.mangohud = mode)?;
         return Ok(Applied::LaunchPlan);
     }
@@ -380,7 +392,11 @@ fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
         &apps,
         &|config, app| crate::steam::launch_options(config, app),
         records.get(process),
-        saved,
+        if launchers.is_empty() {
+            saved
+        } else {
+            Mode::Off
+        },
         mode,
     );
     turn.make(LauncherChange {
@@ -402,7 +418,56 @@ fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
         steam,
         ..LauncherChange::default()
     })?;
-    Ok(Applied::SteamLaunchOptions(last))
+    Ok(match in_launchers {
+        Some(
+            lacking @ Applied::Launcher {
+                missing_extension: Some(_),
+                ..
+            },
+        ) => lacking,
+        _ => Applied::SteamLaunchOptions(last),
+    })
+}
+
+/// [`apply_to_launcher`] for each of `launchers`, Heroic's games all at once.
+/// Stops at one that is open. `None` with no launcher.
+fn apply_to_launchers(
+    process: &str,
+    launchers: &[crate::games::LauncherRef],
+    saved: Mode,
+    mode: Mode,
+) -> Result<Option<Applied>> {
+    use crate::games::LauncherRef;
+    let is_heroic = |launcher: &&LauncherRef| matches!(launcher, LauncherRef::Heroic { .. });
+    // First, since only Heroic refuses while it is open: nothing is written
+    // yet then.
+    let (heroic, others): (Vec<_>, Vec<_>) = launchers.iter().partition(is_heroic);
+    let mut result = None;
+    if let Some(one) = heroic
+        .iter()
+        .find(|l| l.flatpak_id().and_then(missing_flatpak_extension).is_some())
+        .or(heroic.first())
+    {
+        let applied = apply_to_launcher(process, one, saved, mode)?;
+        if matches!(applied, Applied::LauncherRunning(_)) {
+            return Ok(Some(applied));
+        }
+        result = Some(applied);
+    }
+    for launcher in others {
+        let applied = apply_to_launcher(process, launcher, saved, mode)?;
+        let is_lacking = matches!(
+            result,
+            Some(Applied::Launcher {
+                missing_extension: Some(_),
+                ..
+            })
+        );
+        if !is_lacking {
+            result = Some(applied);
+        }
+    }
+    Ok(result)
 }
 
 /// Write `mode` into the game's settings in its launcher, then save it.
@@ -664,11 +729,7 @@ pub fn missing_flatpak_extension(app_id: &str) -> Option<String> {
 /// a Flatpak this machine has.
 #[must_use]
 pub fn missing_flatpak_layer(app_id: &str, ext: &str) -> Option<String> {
-    let home = crate::paths::home_dir();
-    let installs = [
-        std::path::PathBuf::from("/var/lib/flatpak"),
-        home.join(".local/share/flatpak"),
-    ];
+    let installs = crate::paths::flatpak_installations();
     let branch = installs.iter().find_map(|base| {
         let meta = std::fs::read_to_string(
             base.join("app")
