@@ -248,17 +248,17 @@ pub fn merge_dxvk_config(user: &str, cap: &str) -> String {
 }
 
 /// `now`, which the user edited after [`merge_dxvk_config`] made `merged` of
-/// their `before`, with the merged cap taken out and their own put back. A
-/// cap they changed is theirs, and `now` stays as it is.
+/// their `before`, with the merged cap taken out and, unless they set
+/// another since, their own put back.
 pub(crate) fn unmerge_dxvk_config(now: &str, merged: &str, before: &str) -> String {
     let caps: Vec<&str> = dxvk_options(merged).filter(|o| is_dxvk_cap(o)).collect();
     if !dxvk_options(now).any(|o| caps.contains(&o)) {
         return now.to_owned();
     }
-    let options: Vec<&str> = dxvk_options(now)
-        .filter(|o| !caps.contains(o))
-        .chain(dxvk_options(before).filter(|o| is_dxvk_cap(o)))
-        .collect();
+    let mut options: Vec<&str> = dxvk_options(now).filter(|o| !caps.contains(o)).collect();
+    if !options.iter().any(|o| is_dxvk_cap(o)) {
+        options.extend(dxvk_options(before).filter(|o| is_dxvk_cap(o)));
+    }
     options.join("; ")
 }
 
@@ -734,14 +734,6 @@ fn renew_record(
     write(path, &record)
 }
 
-fn renew_active_record() -> Result<()> {
-    renew_record(
-        &active_path(),
-        &crate::booster::journal::Journal::current_boot_id(),
-        crate::video_config::session_environment,
-    )
-}
-
 /// Whether a preset's record is there, readable or not. [`active`] reads an
 /// unreadable one as Fastest, yet its variables may still be in the
 /// session and [`deactivate`] must still run to take them away.
@@ -859,30 +851,33 @@ fn follow_in_launchers_at(
 /// Returns an error when the session's environment cannot be set or the
 /// record cannot be removed.
 pub fn deactivate() -> Result<Vec<String>> {
-    renew_active_record()?;
+    let boot = crate::booster::journal::Journal::current_boot_id();
     deactivate_in(
         &active_path(),
         &cas_config_path(),
         &launchers_owed_path(),
+        |record| record.in_boot(&boot, crate::video_config::session_environment),
         |layer| crate::video_config::sync_session_env_with(&crate::video_config::load(), layer),
         follow_in_launchers,
     )
 }
 
 /// [`deactivate`] with the record at `record`, vkBasalt's CAS file at `cas`
-/// and the launchers' mark at `owed`; `sync` brings the session to a layer,
-/// `follow` brings the launchers along.
+/// and the launchers' mark at `owed`; `renew` brings the record to this boot,
+/// `sync` the session to a layer, and `follow` the launchers along.
 fn deactivate_in(
     record: &Path,
     cas: &Path,
     owed: &Path,
+    renew: impl FnOnce(Stored) -> Result<Stored>,
     sync: impl FnOnce(&Layer) -> Result<Vec<String>>,
     follow: impl FnOnce(),
 ) -> Result<Vec<String>> {
+    let recorded = std::fs::read(record).ok();
     let layer = if let Some(stored) = read_stored(record) {
         Layer {
             levers: Levers::default(),
-            before: stored.before,
+            before: renew(stored)?.before,
             owns_preset_keys: true,
         }
     } else {
@@ -901,6 +896,10 @@ fn deactivate_in(
     let set = sync(&layer)?;
     {
         let _alone = recording();
+        if std::fs::read(record).ok() != recorded {
+            // A preset put in force meanwhile: its record and files stay.
+            return Ok(set);
+        }
         remove_if_any(record)?;
     }
     // The session no longer names it, and nothing of Tuning's does: a
@@ -956,7 +955,11 @@ pub fn resync(turbo_on: bool) -> Result<()> {
             deactivate()?;
             return Ok(());
         }
-        renew_active_record()?;
+        renew_record(
+            &active_path(),
+            &crate::booster::journal::Journal::current_boot_id(),
+            crate::video_config::session_environment,
+        )?;
         crate::video_config::sync_session_env(&crate::video_config::load())?;
     }
     follow_owed();
@@ -1340,6 +1343,7 @@ multiplier = 1
             &f.record,
             &f.cas,
             &f.owed,
+            Ok,
             |layer| {
                 seen = Some(layer.clone());
                 Ok(Vec::new())
@@ -1362,6 +1366,7 @@ multiplier = 1
             &f.record,
             &f.cas,
             &f.owed,
+            Ok,
             |_| Ok(Vec::new()),
             || followed = true,
         )
@@ -1373,6 +1378,7 @@ multiplier = 1
             &f.record,
             &f.cas,
             &f.owed,
+            Ok,
             |_| Ok(Vec::new()),
             || followed = true,
         )
@@ -1392,6 +1398,7 @@ multiplier = 1
             &f.record,
             &f.cas,
             &f.owed,
+            Ok,
             |layer| {
                 owned = layer.owns_preset_keys;
                 Ok(Vec::new())
@@ -1416,6 +1423,7 @@ multiplier = 1
             &f.record,
             &f.cas,
             &f.owed,
+            Ok,
             |_| anyhow::bail!("the session environment did not change"),
             || followed = true,
         );
@@ -1440,6 +1448,25 @@ multiplier = 1
             );
         }
         assert_eq!(merge_dxvk_config("", &dxvk_cap(60)), dxvk_cap(60));
+    }
+
+    #[test]
+    fn a_preset_switched_on_meanwhile_keeps_its_record() {
+        let dir = Scratch::new("switched-on");
+        let f = Files::in_(&dir);
+        let stored = |preset| Stored {
+            preset,
+            ..Stored::default()
+        };
+        write(&f.record, &stored(Preset::Pretty)).unwrap();
+        write_cas_config(&f.cas).unwrap();
+        let switch_on = |_: &Layer| {
+            write(&f.record, &stored(Preset::Quiet))?;
+            Ok(Vec::new())
+        };
+        deactivate_in(&f.record, &f.cas, &f.owed, Ok, switch_on, || ()).unwrap();
+        assert_eq!(read_stored(&f.record).unwrap().preset, Preset::Quiet);
+        assert!(f.cas.exists());
     }
 
     #[test]

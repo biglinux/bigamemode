@@ -1115,6 +1115,10 @@ mod tests {
                 "dxvk.hud = fps; dxgi.maxFrameRate = 144",
             ),
             ("dxvk.maxFrameRate=90", "dxvk.maxFrameRate=90"),
+            (
+                "dxgi.maxFrameRate = 90; dxvk.maxFrameRate=60",
+                "dxgi.maxFrameRate = 90",
+            ),
         ] {
             let now = on.replace("dxgi.customVendorId = 10de; dxvk.maxFrameRate=60", edited);
             let (off, _) = change(&now, &written, &Wanted::default());
