@@ -1916,6 +1916,57 @@ mod tests {
     }
 
     #[test]
+    fn typed_mangohud_outlives_the_choice() {
+        use crate::mangohud::Mode;
+        with_a_steam_game(
+            "typed_mangohud_outlives_the_choice",
+            "MANGOHUD=1 %command%",
+            |home| {
+                let games = home.join(".config/lutris/games");
+                std::fs::create_dir_all(&games).unwrap();
+                let entry = |slug: &str, system: &str| {
+                    let exe = home.join(slug).join("New.exe");
+                    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+                    std::fs::write(&exe, slug).unwrap();
+                    let file = games.join(format!("{slug}-1700000000.yml"));
+                    let text = format!("game:\n  exe: {}\nname: {slug}\n{system}", exe.display());
+                    std::fs::write(&file, &text).unwrap();
+                    (file, text)
+                };
+                let read = |file: &Path| std::fs::read_to_string(file).unwrap();
+                let (one, had) = entry("one", "");
+                // The choice of a version that wrote one entry and no record.
+                std::fs::write(&one, format!("{had}system:\n  mangohud: true\n")).unwrap();
+                crate::game_settings::change("New.exe", |s| s.mangohud = Mode::On).unwrap();
+                crate::mangohud::apply("New.exe", Mode::Off).unwrap();
+                assert_eq!(read(&one), had);
+                assert_eq!(options_of_the_game(home), "MANGOHUD=1 %command%");
+
+                crate::mangohud::apply("New.exe", Mode::On).unwrap();
+                // Installed since, with the user's own choice in Lutris.
+                let (two, theirs) = entry("two", "system:\n  mangohud: true\n");
+                crate::mangohud::apply("New.exe", Mode::Off).unwrap();
+                assert_eq!((read(&one), read(&two)), (had.clone(), theirs));
+
+                // One entry that is refused leaves the other as it was.
+                let (three, by_hand) = entry("three", "system: {gamemode: true}\n");
+                crate::mangohud::apply("New.exe", Mode::On).unwrap_err();
+                assert_eq!((read(&one), read(&three)), (had, by_hand));
+                assert_eq!(options_of_the_game(home), "MANGOHUD=1 %command%");
+                let kept = crate::game_settings::load("New.exe").unwrap();
+                assert_eq!(kept.mangohud, Mode::Off);
+
+                // On, chosen when no word went into Steam: the one there is
+                // the user's, beside the wrapper.
+                std::fs::write(&three, read(&one)).unwrap();
+                crate::game_settings::change("New.exe", |s| s.mangohud = Mode::On).unwrap();
+                crate::mangohud::apply("New.exe", Mode::Forced).unwrap();
+                assert_eq!(options_of_the_game(home), "MANGOHUD=1 mangohud %command%");
+            },
+        );
+    }
+
+    #[test]
     fn another_profiles_options_stay() {
         with_a_steam_game("another_profiles_options_stay", WRITTEN_AS_OLD, |home| {
             write_as_old_exe(home);

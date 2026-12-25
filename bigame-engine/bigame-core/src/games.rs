@@ -355,6 +355,7 @@ impl Sources {
             path_dirs: std::env::var_os("PATH")
                 .map(|p| std::env::split_paths(&p).collect())
                 .unwrap_or_default(),
+            // kept: under the `home` given, which a test makes its own.
             flatpak: vec![PathBuf::from("/var/lib/flatpak"), xdg.data.join("flatpak")],
         }
     }
