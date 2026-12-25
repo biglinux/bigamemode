@@ -1934,13 +1934,13 @@ mod tests {
                     (file, text)
                 };
                 let read = |file: &Path| std::fs::read_to_string(file).unwrap();
-                let (one, had) = entry("one", "");
-                // The choice of a version that wrote one entry and no record.
-                std::fs::write(&one, format!("{had}system:\n  mangohud: true\n")).unwrap();
+                // On chosen before Lutris had the game, where it was then set.
+                let (zero, set) = entry("zero", "system:\n  mangohud: true\n");
                 crate::game_settings::change("New.exe", |s| s.mangohud = Mode::On).unwrap();
                 crate::mangohud::apply("New.exe", Mode::Off).unwrap();
-                assert_eq!(read(&one), had);
+                assert_eq!(read(&zero), set);
                 assert_eq!(options_of_the_game(home), "MANGOHUD=1 %command%");
+                let (one, had) = entry("one", "");
 
                 crate::mangohud::apply("New.exe", Mode::On).unwrap();
                 // Installed since, with the user's own choice in Lutris.

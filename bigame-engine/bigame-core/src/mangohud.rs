@@ -397,18 +397,12 @@ fn apply_over(process: &str, saved: Mode, mode: Mode, is_deleted: bool) -> Resul
             }
         }
     }
-    let unrecorded = unrecorded_entry(process, &launchers)?.cloned();
     // Only Heroic refuses while it is open. First, nothing is written yet
     // then; last, a deleted profile's other launchers are done.
     launchers.sort_by_key(|l| matches!(l, LauncherRef::Heroic { .. }) == is_deleted);
     let mut in_launchers: Option<Applied> = None;
     for launcher in &launchers {
-        let had = if unrecorded.as_ref() == Some(launcher) {
-            saved
-        } else {
-            Mode::Off
-        };
-        let applied = apply_to_launcher(process, launcher, had, mode)?;
+        let applied = apply_to_launcher(process, launcher, mode)?;
         if matches!(applied, Applied::LauncherRunning(_)) {
             return Ok(applied);
         }
@@ -461,31 +455,11 @@ fn apply_over(process: &str, saved: Mode, mode: Mode, is_deleted: bool) -> Resul
         .unwrap_or(Applied::SteamLaunchOptions(last)))
 }
 
-/// The entry of `launchers`, in the order they were found, that a version
-/// which kept no record may have written: the first, while nothing is
-/// recorded for the game. What the others hold is the user's.
-fn unrecorded_entry<'a>(
-    process: &str,
-    launchers: &'a [crate::games::LauncherRef],
-) -> Result<Option<&'a crate::games::LauncherRef>> {
-    let in_steam: SteamRecords = read_record(&added_path())?;
-    let in_lutris: std::collections::BTreeMap<String, String> = read_record(&lutris_record_path())?;
-    let is_recorded = in_steam.contains_key(process)
-        || launchers.iter().any(|launcher| match launcher {
-            crate::games::LauncherRef::Lutris { config_file } => {
-                in_lutris.contains_key(config_file.to_string_lossy().as_ref())
-            }
-            crate::games::LauncherRef::Heroic { .. } => false,
-        });
-    Ok(launchers.first().filter(|_| !is_recorded))
-}
-
 /// Write `mode` into the game's settings in its launcher. Heroic's are saved
 /// with the choice, which the caller saves for the others.
 fn apply_to_launcher(
     process: &str,
     launcher: &crate::games::LauncherRef,
-    saved: Mode,
     mode: Mode,
 ) -> Result<Applied> {
     use crate::games::LauncherRef;
@@ -504,7 +478,6 @@ fn apply_to_launcher(
             lutris_apply(
                 config_file,
                 &lutris_record_path(),
-                saved,
                 mode,
                 &write_keeping_backup,
             )?;
@@ -559,16 +532,13 @@ fn lutris_record_path() -> std::path::PathBuf {
 /// The line Big Game Mode writes for On and Forced.
 const LUTRIS_ON: &str = "  mangohud: true";
 
-/// Write `mode` into the Lutris game file `file`. `saved` is the choice an
-/// older version may have written there with no record ([`unrecorded_entry`]),
-/// or Off. The first time the option goes on, the line the game
+/// Write `mode` into the Lutris game file `file`. The first time the option goes on, the line the game
 /// had is recorded in `record`; Off puts that line back, and takes out
 /// only Big Game Mode's own `mangohud: true` — a value the user changed
 /// since in Lutris, or set before with nothing from Big Game Mode, stays.
 fn lutris_apply(
     file: &std::path::Path,
     record: &std::path::Path,
-    saved: Mode,
     mode: Mode,
     write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
 ) -> Result<()> {
@@ -578,8 +548,6 @@ fn lutris_apply(
     let wanted = if mode == Mode::Off {
         match before.get(&key) {
             Some(line) => lutris_off(&current, Some(line.as_str()).filter(|l| !l.is_empty())),
-            // An older version wrote the option and kept no record of it.
-            None if saved != Mode::Off => lutris_off(&current, None),
             None => current.clone(),
         }
     } else {
@@ -1509,7 +1477,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (file, record) = (dir.path().join("game.yml"), dir.path().join("record.toml"));
             std::fs::write(&file, by_hand).unwrap();
-            let refused = lutris_apply(&file, &record, Mode::Off, Mode::On, &|_, _| {
+            let refused = lutris_apply(&file, &record, Mode::On, &|_, _| {
                 panic!("written: {by_hand}")
             });
             assert!(refused.is_err(), "{by_hand}");
@@ -1585,9 +1553,9 @@ mod tests {
         let write =
             |f: &std::path::Path, t: &str| crate::whole_file::replace_synced(f, t.as_bytes());
         let game = "game:\n  exe: /g/x\nsystem:\n  env:\n    LANG: C\n";
-        let run = |before: &str, saved, mode| {
+        let run = |before: &str, mode| {
             std::fs::write(&file, before).unwrap();
-            lutris_apply(&file, &record, saved, mode, &write).unwrap();
+            lutris_apply(&file, &record, mode, &write).unwrap();
             std::fs::read_to_string(&file).unwrap()
         };
         for theirs in [
@@ -1596,12 +1564,12 @@ mod tests {
             "  mangohud: false  # slow",
         ] {
             let mine = format!("{game}{theirs}\n");
-            let on = run(&mine, Mode::Off, Mode::On);
+            let on = run(&mine, Mode::On);
             assert!(on.contains(&format!("\n{LUTRIS_ON}\n")), "{on}");
             // Forced after On keeps the first record.
             std::fs::write(&file, &on).unwrap();
-            lutris_apply(&file, &record, Mode::On, Mode::Forced, &write).unwrap();
-            assert_eq!(run(&on, Mode::Forced, Mode::Off), mine, "{theirs}");
+            lutris_apply(&file, &record, Mode::Forced, &write).unwrap();
+            assert_eq!(run(&on, Mode::Off), mine, "{theirs}");
             assert!(
                 read_record::<std::collections::BTreeMap<String, String>>(&record)
                     .unwrap()
@@ -1610,18 +1578,16 @@ mod tests {
         }
         // None before: the line goes, and the section it added with it.
         let plain = "game:\n  exe: /g/x\n";
-        let on = run(plain, Mode::Off, Mode::On);
-        assert_eq!(run(&on, Mode::On, Mode::Off), plain);
+        let on = run(plain, Mode::On);
+        assert_eq!(run(&on, Mode::Off), plain);
 
         // Set by the user, nothing from Big Game Mode: Off leaves it.
         let theirs = format!("{game}  mangohud: true\n");
-        assert_eq!(run(&theirs, Mode::Off, Mode::Off), theirs);
+        assert_eq!(run(&theirs, Mode::Off), theirs);
         // Changed since in Lutris: theirs now.
-        run(plain, Mode::Off, Mode::On);
+        run(plain, Mode::On);
         let changed = "game:\n  exe: /g/x\nsystem:\n  mangohud: false\n";
-        assert_eq!(run(changed, Mode::On, Mode::Off), changed);
-        // An older version's `true`, with no record: it goes.
-        assert_eq!(run(&on, Mode::On, Mode::Off), plain);
+        assert_eq!(run(changed, Mode::Off), changed);
     }
 
     #[test]
