@@ -497,6 +497,27 @@ struct Stored {
     /// [`PRESET_KEYS`] in the session before the first preset went in.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     before: BTreeMap<String, String>,
+    /// The boot `before` was read in; empty in a record from before this was
+    /// kept, whose values are taken as they are.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    boot: String,
+}
+
+impl Stored {
+    /// This record with the user's values as they are in this boot, `boot`. The
+    /// preset's variables end with the session they were set in, so a
+    /// `session` of a later boot holds the user's own again, changed or not.
+    fn in_boot(
+        mut self,
+        boot: &str,
+        session: impl FnOnce() -> Result<HashMap<String, String>>,
+    ) -> Result<Self> {
+        if !self.boot.is_empty() && !boot.is_empty() && self.boot != boot {
+            self.before = user_values(&session()?);
+            boot.clone_into(&mut self.boot);
+        }
+        Ok(self)
+    }
 }
 
 fn chosen_path() -> PathBuf {
@@ -538,7 +559,7 @@ pub fn set_chosen(preset: Preset) -> Result<()> {
         &chosen_path(),
         &Stored {
             preset,
-            before: BTreeMap::new(),
+            ..Stored::default()
         },
     )
 }
@@ -628,26 +649,52 @@ fn user_values(session: &HashMap<String, String>) -> BTreeMap<String, String> {
 /// then, so taking the preset away can still put the user's values back.
 pub fn activate(preset: Preset) -> Result<Vec<String>> {
     let path = active_path();
-    let before = values_before(&path, crate::video_config::session_environment)?;
-    write(&path, &Stored { preset, before })?;
+    let boot = crate::booster::journal::Journal::current_boot_id();
+    let before = values_before(&path, &boot, crate::video_config::session_environment)?;
+    write(
+        &path,
+        &Stored {
+            preset,
+            before,
+            boot,
+        },
+    )?;
     let set = crate::video_config::sync_session_env(&crate::video_config::load())?;
     follow_in_launchers();
     Ok(set)
 }
 
 /// The user's own values from before the first preset: those the record at
-/// `path` keeps, else those `session` holds. With a record that does not
+/// `path` keeps in this boot, `boot`, else those `session` holds. With a record that does not
 /// parse the session's may be the preset's, so none is taken for theirs.
 fn values_before(
     path: &Path,
+    boot: &str,
     session: impl FnOnce() -> Result<HashMap<String, String>>,
 ) -> Result<BTreeMap<String, String>> {
     let had_record = path.exists();
     match crate::whole_file::read(path, |text| toml::from_str::<Stored>(text)) {
-        Some(record) => Ok(record.before),
+        Some(record) => Ok(record.in_boot(boot, session)?.before),
         None if had_record => Ok(BTreeMap::new()),
         None => Ok(user_values(&session()?)),
     }
+}
+
+/// Bring the record at `path` to this boot ([`Stored::in_boot`]).
+fn renew_record(
+    path: &Path,
+    boot: &str,
+    session: impl FnOnce() -> Result<HashMap<String, String>>,
+) -> Result<()> {
+    let Some(record) = read_stored(path) else {
+        return Ok(());
+    };
+    let was = record.boot.clone();
+    let record = record.in_boot(boot, session)?;
+    if record.boot == was {
+        return Ok(());
+    }
+    write(path, &record)
 }
 
 /// Whether a preset's record is there, readable or not. [`active`] reads an
@@ -851,6 +898,11 @@ pub fn switch(preset: Preset) -> Result<Vec<String>> {
 /// Returns an error when the session's environment cannot be set.
 pub fn resync(turbo_on: bool) -> Result<()> {
     if has_record() {
+        renew_record(
+            &active_path(),
+            &crate::booster::journal::Journal::current_boot_id(),
+            crate::video_config::session_environment,
+        )?;
         if !turbo_on {
             // Brings the launchers along itself.
             deactivate()?;
@@ -1064,7 +1116,7 @@ multiplier = 1
             assert_eq!(Preset::from_id(p.id()), Some(p));
             let text = toml::to_string(&Stored {
                 preset: p,
-                before: BTreeMap::new(),
+                ..Stored::default()
             })
             .unwrap();
             assert_eq!(toml::from_str::<Stored>(&text).unwrap().preset, p);
@@ -1228,6 +1280,7 @@ multiplier = 1
             &Stored {
                 preset: Preset::Pretty,
                 before: BTreeMap::from([("PROTON_FSR4_UPGRADE".to_owned(), "1".to_owned())]),
+                ..Stored::default()
             },
         )
         .unwrap();
@@ -1341,14 +1394,44 @@ multiplier = 1
     }
 
     #[test]
+    fn a_later_boot_reads_the_users_values_again() {
+        let dir = Scratch::new("later-boot");
+        let record = dir.0.join("turbo-preset-active.toml");
+        let rate = |fps: &str| BTreeMap::from([("VKD3D_FRAME_RATE".to_owned(), fps.to_owned())]);
+        let stored = |boot: &str| Stored {
+            preset: Preset::Pretty,
+            before: rate("144"),
+            boot: boot.to_owned(),
+        };
+        // The user changed it in environment.d and started the computer again.
+        let session = || {
+            Ok(HashMap::from([(
+                "VKD3D_FRAME_RATE".to_owned(),
+                "90".to_owned(),
+            )]))
+        };
+        for (recorded_in, expected) in [("one", "144"), ("another", "90"), ("", "144")] {
+            write(&record, &stored(recorded_in)).unwrap();
+            assert_eq!(
+                values_before(&record, "one", session).unwrap(),
+                rate(expected)
+            );
+            renew_record(&record, "one", session).unwrap();
+            let renewed = read_stored(&record).unwrap();
+            assert_eq!(renewed.before, rate(expected), "{recorded_in}");
+            assert_eq!(renewed.preset, Preset::Pretty);
+        }
+    }
+
+    #[test]
     fn a_damaged_record_gives_no_values_of_the_users() {
         let dir = Scratch::new("before");
         let record = dir.0.join("turbo-preset-active.toml");
         // The variables of the preset whose record it was.
         let session = || Ok(HashMap::from([("FSR4_UPGRADE".to_owned(), "1".to_owned())]));
-        assert_eq!(values_before(&record, session).unwrap().len(), 1);
+        assert_eq!(values_before(&record, "", session).unwrap().len(), 1);
         std::fs::write(&record, "preset = \"pre").unwrap();
-        assert!(values_before(&record, session).unwrap().is_empty());
+        assert!(values_before(&record, "", session).unwrap().is_empty());
         let kept = record.with_file_name("turbo-preset-active.toml.unusable");
         assert_eq!(std::fs::read(kept).unwrap(), b"preset = \"pre");
         // A preset this version does not know still names the user's values.
@@ -1358,7 +1441,7 @@ multiplier = 1
         )
         .unwrap();
         assert_eq!(
-            values_before(&record, session).unwrap(),
+            values_before(&record, "", session).unwrap(),
             BTreeMap::from([("VKD3D_FRAME_RATE".to_owned(), "144".to_owned())])
         );
         assert_eq!(read_stored(&record).unwrap().preset, Preset::Fastest);
