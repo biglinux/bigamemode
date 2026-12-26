@@ -518,7 +518,7 @@ pub fn build(
         let switching = Rc::clone(&switching_preset);
         let root = home_root.clone();
         let show = Rc::clone(&show_report);
-        let (known, resynced) = (Cell::new(false), Cell::new(false));
+        let (known, resynced) = (Cell::new(false), Rc::new(Cell::new(false)));
         crate::standing::subscribe(move |standing| {
             // A switch from here answers for itself when it ends.
             if switching.get() || (known.get() && !button.state().is_interactive()) {
@@ -552,7 +552,7 @@ pub fn build(
                 notice.check(false);
             }
             if settled && !resynced.replace(true) {
-                resync_preset(on, &card, &notice);
+                resync_preset(on, &resynced, &card, &notice);
             }
             let state = shown(standing, attempt.borrow().as_ref());
             if button.state() != state {
@@ -796,16 +796,23 @@ impl Refresh {
 
 /// A preset lives only in the running session: after a login it is set again
 /// while Turbo is on, and dropped if Turbo is off. Then a launcher opened
-/// before that is asked to reopen.
-fn resync_preset(on: bool, card: &InfoCard, notice: &Rc<LauncherNotice>) {
-    let (card, notice) = (card.clone(), Rc::clone(notice));
+/// before that is asked to reopen. `resynced` is cleared when falcond's
+/// state could not be told, for the next reading to ask again.
+fn resync_preset(
+    on: bool,
+    resynced: &Rc<Cell<bool>>,
+    card: &InfoCard,
+    notice: &Rc<LauncherNotice>,
+) {
+    let (resynced, card, notice) = (Rc::clone(resynced), card.clone(), Rc::clone(notice));
     glib::spawn_future_local(async move {
-        let _ = gio::spawn_blocking(|| {
-            if let Err(e) = turbo::resync_preset_blocking() {
+        match gio::spawn_blocking(turbo::resync_preset_blocking).await {
+            Ok(Ok(done)) => resynced.set(done),
+            Ok(Err(e)) => {
                 tracing::warn!(error = %format!("{e:#}"), "could not bring the Turbo preset back");
             }
-        })
-        .await;
+            Err(_) => {}
+        }
         card.refresh_preset();
         if on {
             notice.check(false);

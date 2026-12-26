@@ -1368,21 +1368,23 @@ pub fn something_left_blocking() -> bool {
 }
 
 /// Bring the session's preset in line with Turbo as it is now
-/// ([`crate::turbo_preset::resync`]). Between two states nothing is done. For
-/// the UI's worker threads.
+/// ([`crate::turbo_preset::resync`]). Between two states, or with systemd not
+/// answering, nothing is done, and `false` is returned: it is then still to be
+/// asked for. For the UI's worker threads.
 ///
 /// # Errors
-/// Returns an error if systemd cannot be asked about falcond, or the
-/// session's environment cannot be set.
-pub fn resync_preset_blocking() -> Result<()> {
+/// Returns an error if the session's environment cannot be set.
+pub fn resync_preset_blocking() -> Result<bool> {
     let _turn = SWITCHING.blocking_lock();
-    let unit = read_backend()
-        .ok_or_else(|| anyhow::anyhow!("systemd could not be asked about {BACKEND_UNIT}"))?;
+    let Some(unit) = read_backend() else {
+        return Ok(false);
+    };
     let on = is_on(&unit);
     if !on && !is_settled_off(&unit) {
-        return Ok(());
+        return Ok(false);
     }
-    crate::turbo_preset::resync(on)
+    crate::turbo_preset::resync(on)?;
+    Ok(true)
 }
 
 /// Take away what Turbo left in force after falcond stopped without Big
