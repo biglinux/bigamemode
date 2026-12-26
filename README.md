@@ -85,8 +85,8 @@ the release below. If Feral GameMode is installed, this command stops:
 2. Check the file and install it, in the folder it was saved to:
 
    ```bash
-   sha256sum -c bigame-mode-3.1.3-1-x86_64.pkg.tar.zst.sha256
-   sudo pacman -U ./bigame-mode-3.1.3-1-x86_64.pkg.tar.zst
+   sha256sum -c bigame-mode-3.1.3-1-x86_64.pkg.tar.zst.sha256 &&
+     sudo pacman -U ./bigame-mode-3.1.3-1-x86_64.pkg.tar.zst
    ```
 
 ### 🔧 From source, on any Arch-based system
