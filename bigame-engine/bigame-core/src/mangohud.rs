@@ -400,6 +400,19 @@ fn apply_over(process: &str, saved: Mode, mode: Mode, is_deleted: bool) -> Resul
     // Only Heroic refuses while it is open. First, nothing is written yet
     // then; last, a deleted profile's other launchers are done.
     launchers.sort_by_key(|l| matches!(l, LauncherRef::Heroic { .. }) == is_deleted);
+    // What an earlier change left unfinished is taken back before the files
+    // are read: it is not what a refusal puts them back to.
+    if !is_deleted {
+        let has_heroic = launchers
+            .iter()
+            .any(|l| matches!(l, LauncherRef::Heroic { .. }));
+        if has_heroic && let Begun::Open(open) = Turn::begin(For::Heroic)? {
+            return Ok(Applied::LauncherRunning(open.name()));
+        }
+        if !apps.is_empty() && matches!(Turn::begin(For::Steam)?, Begun::Open(_)) {
+            return Ok(Applied::SteamRunning);
+        }
+    }
     let mut rewritten = Vec::new();
     let applied = apply_in_turn(
         process,
