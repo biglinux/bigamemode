@@ -800,8 +800,8 @@ impl Refresh {
 fn resync_preset(on: bool, card: &InfoCard, notice: &Rc<LauncherNotice>) {
     let (card, notice) = (card.clone(), Rc::clone(notice));
     glib::spawn_future_local(async move {
-        let _ = gio::spawn_blocking(move || {
-            if let Err(e) = turbo_preset::resync(on) {
+        let _ = gio::spawn_blocking(|| {
+            if let Err(e) = turbo::resync_preset_blocking() {
                 tracing::warn!(error = %format!("{e:#}"), "could not bring the Turbo preset back");
             }
         })
