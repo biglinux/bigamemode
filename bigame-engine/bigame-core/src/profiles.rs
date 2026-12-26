@@ -1126,7 +1126,7 @@ pub(crate) fn owe_fsr4(process: &str, deleted: &mut Deleted) {
 /// [`remove_from_launchers`] for a game whose profile is gone: what no one
 /// will ask for again is owed, or said to be still there.
 pub(crate) fn delete_from_launchers(process: &str) -> Deleted {
-    let mut deleted = remove_from_launchers(process);
+    let mut deleted = remove_from_launchers(process, false);
     owe_fsr4(process, &mut deleted);
     let recorded = crate::game_settings::load(process).unwrap_or_default();
     let has_segment = recorded.steam_gamescope.is_some()
@@ -1157,8 +1157,10 @@ pub(crate) fn forget_frame_generation(process: &str) {
 
 /// Take out of the game's launchers what Big Game Mode wrote there for it,
 /// through the paths that write it, each asked for nothing. Only what Big
-/// Game Mode recorded writing comes out; the user's own options stay.
-pub(crate) fn remove_from_launchers(process: &str) -> Deleted {
+/// Game Mode recorded writing comes out; the user's own options stay. With
+/// `keeps_fsr4` the FSR 4 upgrade stays in the Steam launch options, with its
+/// record.
+pub(crate) fn remove_from_launchers(process: &str, keeps_fsr4: bool) -> Deleted {
     let mut deleted = Deleted::default();
     let mut mangohud = crate::mangohud::Mode::Off;
     let mut fsr4 = false;
@@ -1200,7 +1202,7 @@ pub(crate) fn remove_from_launchers(process: &str) -> Deleted {
     }
     // Only where it recorded adding it: with no record, a variable in the
     // options may be the user's own.
-    if fsr4 {
+    if fsr4 && !keeps_fsr4 {
         deleted.fsr4 = match apps {
             Ok(apps) => apps
                 .iter()

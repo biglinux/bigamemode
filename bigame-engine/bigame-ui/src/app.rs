@@ -782,6 +782,10 @@ fn show_about_dialog(app: &adw::Application) {
         &["Rafael Ruscher <rruscher@gmail.com>"],
     );
     dialog.add_credit_section(
+        Some(&i18n("2026 Improvements")),
+        &["Rafael Ruscher <rruscher@gmail.com>"],
+    );
+    dialog.add_credit_section(
         Some(&i18n("Special Thanks")),
         &[
             "Bruno Gonçalves <bigbruno@gmail.com>",
@@ -795,8 +799,7 @@ fn show_about_dialog(app: &adw::Application) {
         Some(&i18n("vkBasalt configuration")),
         &["Narayan (Nara Linux) https://www.youtube.com/watch?v=GGBC-qMB_0Y"],
     );
-    // What Big Game Mode drives rather than reimplements (README, "Projetos
-    // utilizados").
+    // What Big Game Mode drives rather than reimplements (README, "Built on").
     dialog.add_acknowledgement_section(
         Some(&i18n("Built on")),
         &[

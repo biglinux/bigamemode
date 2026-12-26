@@ -630,7 +630,7 @@ fn render_facts(page: &Rc<Page>, a: &Analysis) {
             }
         );
         facts.push(Fact {
-            title: bigame_core::graphics::report::display_name(&g.name),
+            title: g.shown_name(),
             value: sub,
             info: None,
         });
@@ -842,7 +842,7 @@ fn checked_facts(a: &Analysis) -> Vec<(String, String)> {
         (
             i18n("Graphics card"),
             r.gpu()
-                .map(|g| bigame_core::graphics::report::display_name(&g.name))
+                .map(bigame_core::graphics::report::GpuInfo::shown_name)
                 .unwrap_or_default(),
         ),
         (i18n("Game API"), api_line(r)),
@@ -1463,7 +1463,7 @@ fn found_expander(r: &Report) -> adw::ExpanderRow {
         details.add_row(&row("", &tr(e)));
     }
     if let Some(g) = r.gpu() {
-        let mut sub = g.name.clone();
+        let mut sub = g.shown_name();
         if let Some(u) = &g.userspace {
             let _ = write!(sub, " · {u}");
         }
@@ -2169,7 +2169,7 @@ fn wine_fsr_second(target: &Target) -> bool {
 async fn turn_lsfg_off(page: &Rc<Page>) {
     let process = page.target.process.clone();
     let done = gio::spawn_blocking(move || {
-        bigame_core::fg::save_for_game(&process, 1, 100, false, false, 1, true)
+        bigame_core::fg::save_for_game(&process, 1, 100, false, false, 1)
     })
     .await;
     match done {
@@ -2840,7 +2840,7 @@ fn install(
     // game's lsfg-vk entry goes, in lsfg-vk's own file.
     let lsfg_removed = cfg.optiscaler_frame_generation()
         && bigame_core::fg::read_profile_any(&target.process).0 > 1
-        && bigame_core::fg::save_for_game(&target.process, 1, 100, false, false, 1, true).is_ok();
+        && bigame_core::fg::save_for_game(&target.process, 1, 100, false, false, 1).is_ok();
     // And one upscaler: Wine FSR off for this Steam game in its launch
     // options, whatever turns it on (Tuning, a Turbo preset, the options
     // themselves). With Steam open nothing is written, and the page offers it.

@@ -705,19 +705,25 @@ mod tests {
 
     #[test]
     fn a_prefix_a_process_runs_in_is_in_use() {
+        use std::io::Read as _;
         let dir = tempfile::tempdir().unwrap();
         let link = dir.path().join("link");
         let (pfx, other) = (dir.path().join("pfx"), dir.path().join("other"));
         std::fs::create_dir(&pfx).unwrap();
         std::fs::create_dir(&other).unwrap();
         std::os::unix::fs::symlink(&pfx, &link).unwrap();
-        let mut game = std::process::Command::new("sleep")
-            .arg("60")
+        let mut game = std::process::Command::new("sh")
+            .args(["-c", "echo; read _"])
             .env("WINEPREFIX", &link)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        // Its environment can still be unreadable when `spawn` returns.
+        let mut byte = [0];
+        game.stdout.as_mut().unwrap().read_exact(&mut byte).unwrap();
         let seen = (prefix_in_use(&pfx), prefix_in_use(&other));
-        game.kill().unwrap();
+        // Its input closes, and it ends.
         game.wait().unwrap();
         assert_eq!(seen, (true, false));
     }

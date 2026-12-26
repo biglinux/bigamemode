@@ -200,7 +200,7 @@ impl Pipeline {
                 bigame_core::graphics::report::gpu_infos(hw, None)
                     .0
                     .into_iter()
-                    .map(|g| (g.card, bigame_core::graphics::report::display_name(&g.name)))
+                    .map(|g| (g.card.clone(), g.shown_name()))
                     .collect(),
             ),
         }

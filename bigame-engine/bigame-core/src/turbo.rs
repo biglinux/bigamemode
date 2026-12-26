@@ -104,6 +104,11 @@ pub struct SchedulerBefore {
 /// The power profile a game's falcond profile asks for.
 const BOOSTED: &str = "performance";
 
+/// Held for a whole switch, or a whole clean-up after one: a clean-up that
+/// found Turbo off must not undo a Turbo switched on since. Taken before any
+/// other lock, and held across the calls to the helper.
+static SWITCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 impl BeforeTurbo {
     /// The record, when there is one.
     ///
@@ -264,6 +269,12 @@ pub fn read_backend() -> Option<crate::systemd::UnitState> {
 /// # Errors
 /// Returns an error if systemd or the journal cannot be read.
 pub async fn reconcile() -> Result<usize> {
+    let _turn = SWITCHING.lock().await;
+    put_leftovers_back().await
+}
+
+/// [`reconcile`] for a caller that holds [`SWITCHING`].
+async fn put_leftovers_back() -> Result<usize> {
     let connection = zbus::Connection::system().await?;
     let unit = crate::systemd::unit_state(&connection, BACKEND_UNIT).await?;
     if !is_settled_off(&unit) || !BoosterEngine::is_active() {
@@ -286,10 +297,15 @@ fn is_settled_off(unit: &crate::systemd::UnitState) -> bool {
 /// # Errors
 /// As [`reconcile`].
 pub fn reconcile_blocking() -> Result<usize> {
+    block_on(reconcile())
+}
+
+/// Run `work` to its end on this thread.
+fn block_on(work: impl Future<Output = Result<usize>>) -> Result<usize> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(reconcile())
+        .block_on(work)
 }
 
 /// Whether Big Game Mode has taken charge of falcond, and since when.
@@ -600,6 +616,7 @@ pub enum Step {
 pub async fn turn_on<F: FnMut(Step)>(mut progress: F) -> Report {
     // The preset chosen when Turbo was asked for, whatever changes meanwhile.
     let preset = crate::turbo_preset::chosen();
+    let _turn = SWITCHING.lock().await;
     progress(Step::Detecting);
     let caps = Capabilities::detect();
     let mut report = Report {
@@ -1139,6 +1156,7 @@ fn already(value: &str) -> Text {
 
 /// Turn Turbo off. What fails is an item of the report.
 pub async fn turn_off<F: FnMut(Step)>(mut progress: F) -> Report {
+    let _turn = SWITCHING.lock().await;
     let caps = Capabilities::detect();
     let mut still_runs = false;
     let mut report = Report {
@@ -1349,6 +1367,26 @@ pub fn something_left_blocking() -> bool {
     )
 }
 
+/// Bring the session's preset in line with Turbo as it is now
+/// ([`crate::turbo_preset::resync`]). Between two states, or with systemd not
+/// answering, nothing is done, and `false` is returned: it is then still to be
+/// asked for. For the UI's worker threads.
+///
+/// # Errors
+/// Returns an error if the session's environment cannot be set.
+pub fn resync_preset_blocking() -> Result<bool> {
+    let _turn = SWITCHING.blocking_lock();
+    let Some(unit) = read_backend() else {
+        return Ok(false);
+    };
+    let on = is_on(&unit);
+    if !on && !is_settled_off(&unit) {
+        return Ok(false);
+    }
+    crate::turbo_preset::resync(on)?;
+    Ok(true)
+}
+
 /// Take away what Turbo left in force after falcond stopped without Big
 /// Game Mode asking: Settings → Hand back, `systemctl stop`, a crash. The
 /// preset's variables and the Booster's changes stay otherwise, behind a
@@ -1360,13 +1398,14 @@ pub fn something_left_blocking() -> bool {
 /// or the Booster's changes could not be put back; both are attempted
 /// either way.
 pub fn tidy_up_blocking() -> Result<()> {
+    let _turn = SWITCHING.blocking_lock();
     let unit = read_backend()
         .ok_or_else(|| anyhow::anyhow!("systemd could not be asked about {BACKEND_UNIT}"))?;
     if !is_settled_off(&unit) {
         return Ok(());
     }
     let preset = crate::turbo_preset::resync(false);
-    let booster = reconcile_blocking();
+    let booster = block_on(put_leftovers_back());
     if let Ok(n) = &booster
         && *n > 0
     {

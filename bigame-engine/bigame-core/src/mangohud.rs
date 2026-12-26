@@ -400,9 +400,135 @@ fn apply_over(process: &str, saved: Mode, mode: Mode, is_deleted: bool) -> Resul
     // Only Heroic refuses while it is open. First, nothing is written yet
     // then; last, a deleted profile's other launchers are done.
     launchers.sort_by_key(|l| matches!(l, LauncherRef::Heroic { .. }) == is_deleted);
+    // What an earlier change left unfinished is taken back before the files
+    // are read: it is not what a refusal puts them back to.
+    if !is_deleted {
+        let has_heroic = launchers
+            .iter()
+            .any(|l| matches!(l, LauncherRef::Heroic { .. }));
+        if has_heroic && let Begun::Open(open) = Turn::begin(For::Heroic)? {
+            return Ok(Applied::LauncherRunning(open.name()));
+        }
+        if !apps.is_empty() && matches!(Turn::begin(For::Steam)?, Begun::Open(_)) {
+            return Ok(Applied::SteamRunning);
+        }
+    }
+    let mut rewritten = Vec::new();
+    let applied = apply_in_turn(
+        process,
+        &launchers,
+        &apps,
+        users,
+        saved,
+        mode,
+        &mut rewritten,
+    );
+    let is_refused = matches!(
+        applied,
+        Err(_) | Ok(Applied::SteamRunning | Applied::LauncherRunning(_))
+    );
+    // A deleted profile's stay out wherever they could be taken out.
+    if is_refused && !is_deleted {
+        for launcher in rewritten.iter().rev() {
+            if let Err(e) = launcher.put_back() {
+                tracing::warn!(process, error = %format!("{e:#}"), "a launcher keeps a MangoHud choice that was not saved");
+            }
+        }
+    }
+    applied
+}
+
+/// The files that writing a choice into one launcher changed.
+struct Rewritten {
+    /// The launchers that would write over a file put back while they are open.
+    readers: Vec<crate::launchers::Launcher>,
+    /// Each file, its text before and its text after; the record of what was
+    /// written into the others comes last.
+    files: Vec<(std::path::PathBuf, Option<String>, Option<String>)>,
+}
+
+impl Rewritten {
+    /// Run `change`, which writes into `launcher`, and note in `rewritten`
+    /// what it changed, whether or not it succeeds.
+    fn noting<T>(
+        process: &str,
+        launcher: &crate::games::LauncherRef,
+        rewritten: &mut Vec<Self>,
+        change: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        use crate::launcher_change::read;
+        let (readers, files) = match launcher {
+            crate::games::LauncherRef::Heroic { .. } => {
+                use crate::heroic_launch::{Target, targets};
+                let targets = targets(process);
+                let mut files: Vec<_> = targets.iter().map(Target::file).collect();
+                files.push(crate::game_settings::path(process)?);
+                (targets.iter().map(|t| t.launcher).collect(), files)
+            }
+            crate::games::LauncherRef::Lutris { config_file } => {
+                (Vec::new(), vec![config_file.clone(), lutris_record_path()])
+            }
+        };
+        let before = files
+            .into_iter()
+            .map(|file| Ok((read(&file)?, file)))
+            .collect::<Result<Vec<_>>>()?;
+        let made = change();
+        let mut files = Vec::new();
+        for (before, file) in before {
+            let after = read(&file)?;
+            if after != before {
+                files.push((file, before, after));
+            }
+        }
+        rewritten.push(Self { readers, files });
+        made
+    }
+
+    /// Give each file its text back. From the first one that was changed again
+    /// since, they stay: its record still says what in it is Big Game Mode's.
+    fn put_back(&self) -> Result<()> {
+        if self.files.is_empty() {
+            return Ok(());
+        }
+        for launcher in &self.readers {
+            anyhow::ensure!(
+                !crate::launchers::is_open(*launcher),
+                "{} was opened meanwhile",
+                launcher.name()
+            );
+        }
+        let _alone = crate::launcher_change::alone();
+        for (file, before, after) in &self.files {
+            if crate::launcher_change::read(file)? != *after {
+                anyhow::bail!("{} was changed meanwhile", file.display());
+            }
+            match before {
+                Some(text) => crate::whole_file::replace_synced(file, text.as_bytes())?,
+                None => std::fs::remove_file(file)?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Write `mode` into `launchers`, then into the launch options of the Steam
+/// games `apps`, and save it. What the launchers' files were goes into
+/// `rewritten`, so that a later refusal can be undone in them.
+fn apply_in_turn(
+    process: &str,
+    launchers: &[crate::games::LauncherRef],
+    apps: &[String],
+    users: Vec<crate::steam::SteamUser>,
+    saved: Mode,
+    mode: Mode,
+    rewritten: &mut Vec<Rewritten>,
+) -> Result<Applied> {
     let mut in_launchers: Option<Applied> = None;
-    for launcher in &launchers {
-        let applied = apply_to_launcher(process, launcher, mode)?;
+    for launcher in launchers {
+        let applied = Rewritten::noting(process, launcher, rewritten, || {
+            apply_to_launcher(process, launcher, mode)
+        })?;
         if matches!(applied, Applied::LauncherRunning(_)) {
             return Ok(applied);
         }
@@ -421,7 +547,7 @@ fn apply_over(process: &str, saved: Mode, mode: Mode, is_deleted: bool) -> Resul
     let accounts: Vec<std::path::PathBuf> = users.into_iter().map(|u| u.config).collect();
     let (steam, added, last) = steam_plan(
         &accounts,
-        &apps,
+        apps,
         &|config, app| crate::steam::launch_options(config, app),
         records.get(process),
         if launchers.is_empty() {
@@ -1037,6 +1163,29 @@ pub(crate) fn put_back(backup: &std::path::Path, path: &std::path::Path) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_changed_since_keeps_its_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let (game, record) = (dir.path().join("game.yml"), dir.path().join("record"));
+        let text = |s: &str| Some(s.to_owned());
+        let launcher = Rewritten {
+            readers: Vec::new(),
+            files: vec![
+                (game.clone(), text("before"), text("after")),
+                (record.clone(), None, text("recorded")),
+            ],
+        };
+        std::fs::write(&game, "edited since").unwrap();
+        std::fs::write(&record, "recorded").unwrap();
+        launcher.put_back().unwrap_err();
+        assert_eq!(std::fs::read_to_string(&game).unwrap(), "edited since");
+        assert!(record.exists());
+        std::fs::write(&game, "after").unwrap();
+        launcher.put_back().unwrap();
+        assert_eq!(std::fs::read_to_string(&game).unwrap(), "before");
+        assert!(!record.exists());
+    }
 
     #[test]
     fn forced_adds_no_second_wrapper() {

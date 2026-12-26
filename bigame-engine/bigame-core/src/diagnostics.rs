@@ -402,7 +402,8 @@ fn section_gpu(out: &mut String, hw: &Hardware) {
         if let Some(info) = infos.get(i) {
             let _ = writeln!(
                 out,
-                "     {} · {}",
+                "     {} ({}) · {}",
+                info.shown_name(),
                 info.name,
                 info.userspace
                     .as_deref()

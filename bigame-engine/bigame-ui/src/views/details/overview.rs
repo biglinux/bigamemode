@@ -108,7 +108,7 @@ impl Overview {
         let expected_gpu = expected.and_then(|i| infos.get(i)).map(|g| g.card.clone());
         let gpu_names = infos
             .into_iter()
-            .map(|g| (g.card, bigame_core::graphics::report::display_name(&g.name)))
+            .map(|g| (g.card.clone(), g.shown_name()))
             .collect();
 
         Self {

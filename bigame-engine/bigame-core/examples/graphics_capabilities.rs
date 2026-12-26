@@ -13,7 +13,7 @@ fn main() {
     for (i, g) in gpus.iter().enumerate() {
         println!(
             "  {}{} · {} · {}{}",
-            report::display_name(&g.name),
+            g.shown_name(),
             if Some(i) == render {
                 " (games render here)"
             } else {

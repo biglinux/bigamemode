@@ -264,10 +264,7 @@ struct GpuCard {
 
 impl GpuCard {
     fn new(info: &GpuInfo) -> Self {
-        let name = info
-            .product
-            .clone()
-            .unwrap_or_else(|| bigame_core::graphics::report::display_name(&info.name));
+        let name = info.shown_name();
         let root = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
         root.add_css_class("card");
         root.add_css_class("telemetry-card");

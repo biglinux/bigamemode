@@ -1,7 +1,7 @@
 # Maintainer: Rafael Ruscher <rruscher@gmail.com>
 
 pkgname=bigame-mode
-pkgver=3.1.2
+pkgver=3.1.3
 pkgrel=1
 pkgdesc="Big Game Mode, BigLinux's game mode: Turbo and per-game profiles on falcond, each game's Linux compatibility, anti-cheat and players, AI Graphics (OptiScaler) and a live view of what each game really gets"
 arch=('x86_64')
@@ -37,8 +37,9 @@ depends=(
     'curl'
     'libarchive'
 
-    # Graphics card names: the PCI database.
+    # Graphics card names: the PCI database, and libdrm's list of AMD models.
     'hwdata'
+    'libdrm'
 
     # Network: latency (ping) on the Telemetry page, the interface's queue
     # discipline (tc) on the Optimization page.
@@ -60,6 +61,7 @@ optdepends=(
     # Mode writes the per-game profiles it applies. BigLinux's repositories
     # carry it; on Arch it is in the AUR.
     'falcond: per-game performance profiles (without it Turbo applies only the general settings)'
+    'falcond-profiles: ready-made profiles for known games'
     'power-profiles-daemon: the power profile games run with'
     # scx_loader is how falcond switches CPU schedulers; without it every
     # switch fails with ServiceUnknown.
@@ -88,6 +90,14 @@ optdepends=(
     # switched off is not pointed out.
     'libkscreen: the screen'"'"'s refresh rate and adaptive sync on KDE Plasma'
     'xorg-xrandr: the screen'"'"'s refresh rate outside KDE Plasma'
+    # The launchers whose games the library lists. Each is found when it is
+    # installed, as a package or as a Flatpak.
+    'steam: games from Steam'
+    'heroic-games-launcher: games from Epic, GOG and Amazon'
+    'lutris: games from Lutris'
+    'faugus-launcher: games from Faugus'
+    # GNOME Shell shows no tray icons of its own.
+    'gnome-shell-extension-appindicator: the tray icon on GNOME'
     # Games and Steam installed as Flatpaks are started through flatpak.
     'flatpak: games, Heroic and Steam installed as Flatpaks'
     # On a hybrid laptop, Optimization says whether games can be sent to the
@@ -222,6 +232,6 @@ package() {
             "${pkgdir}/usr/share/locale/${lang%:*}/LC_MESSAGES/${pkgname}.mo"
     done
 
-    install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+    install -Dm644 -t "${pkgdir}/usr/share/doc/${pkgname}" README.md CHANGELOG.md
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

@@ -219,7 +219,7 @@ pub fn check(backend: Backend, r: &Report) -> Availability {
                     what: N_("GPU"),
                     detail: Text::with(
                         N_("needs %s; this game renders on %s"),
-                        [Arg::Text(vendors(c.gpu_vendors)), Arg::from(&g.name)],
+                        [Arg::Text(vendors(c.gpu_vendors)), Arg::from(g.shown_name())],
                     ),
                 });
             } else if g.vendor == GpuVendor::Amd && !c.amd_generations.is_empty() {
@@ -231,7 +231,7 @@ pub fn check(backend: Backend, r: &Report) -> Availability {
                             N_("needs an AMD RDNA %s card; %s is RDNA %s"),
                             [
                                 generations(c.amd_generations),
-                                g.name.clone(),
+                                g.shown_name(),
                                 generation.to_string(),
                             ],
                         ),
@@ -240,7 +240,7 @@ pub fn check(backend: Backend, r: &Report) -> Availability {
                         what: N_("GPU"),
                         detail: Text::with(
                             N_("needs an AMD RDNA %s card; the generation of %s is not known"),
-                            [generations(c.amd_generations), g.name.clone()],
+                            [generations(c.amd_generations), g.shown_name()],
                         ),
                     }),
                 }

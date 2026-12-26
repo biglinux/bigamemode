@@ -121,7 +121,7 @@ pub fn diagnose(a: &Analysis) -> Vec<Finding> {
             Text::with(
                 N_("%s (%s)%s"),
                 [
-                    Arg::from(super::report::display_name(&g.name)),
+                    Arg::from(g.shown_name()),
                     Arg::Text(g.family().label()),
                     if g.renders_game {
                         Arg::Text(Text::plain(N_(" — renders the game")))

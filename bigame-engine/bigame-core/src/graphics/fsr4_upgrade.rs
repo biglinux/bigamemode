@@ -203,7 +203,7 @@ pub fn sync_deleted() -> Vec<(String, Result<Applied>)> {
         if !crate::game_settings::load(&process).is_ok_and(|s| s.steam_owed_off.fsr4) {
             continue;
         }
-        match crate::steam_gamescope::written_apps(&process) {
+        match owed_apps(&process) {
             Ok(apps) => out.extend(
                 apps.iter()
                     .map(|app| (process.clone(), apply(&process, Some(app), false))),
@@ -212,6 +212,32 @@ pub fn sync_deleted() -> Vec<(String, Result<Applied>)> {
         }
     }
     out
+}
+
+/// The apps the upgrade owed for `process` is to come out of: those its
+/// record names, but for one whose game has a record of its own.
+fn owed_apps(process: &str) -> Result<Vec<String>> {
+    let added = crate::game_settings::load(process)?
+        .steam_fsr4_upgrade
+        .unwrap_or_default();
+    let named: Option<std::collections::BTreeSet<String>> =
+        added.into_iter().map(|added| added.app).collect();
+    let Some(mut apps) = named.filter(|apps| !apps.is_empty()) else {
+        return crate::steam_gamescope::written_apps(process);
+    };
+    for game in crate::games::detect_all() {
+        if let Some(app) = &game.app_id
+            && game.source == crate::games::Source::Steam
+            && game.profile_key() != process
+            && apps.contains(app)
+            && crate::game_settings::load(game.profile_key())?
+                .steam_fsr4_upgrade
+                .is_some_and(|own| !own.is_empty())
+        {
+            apps.remove(app);
+        }
+    }
+    Ok(apps.into_iter().collect())
 }
 
 impl Added {

@@ -1011,15 +1011,21 @@ mod tests {
 
     #[test]
     fn a_crash_reporter_of_another_prefix_is_another_games() {
+        use std::io::Read as _;
         use std::os::unix::process::CommandExt;
         let (ours, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let mut reporter = std::process::Command::new("sh")
             .arg0("winedbg.exe")
-            .args(["-c", "read _"])
+            .args(["-c", "echo; read _"])
             .env("WINEPREFIX", ours.path())
             .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        // Its environment can still be unreadable when `spawn` returns.
+        let mut byte = [0];
+        let output = reporter.stdout.as_mut().unwrap();
+        output.read_exact(&mut byte).unwrap();
         let since = SystemTime::now() - Duration::from_secs(60);
         let found = |prefix: &tempfile::TempDir| reporter_running(since, Some(prefix.path()));
         let both = (found(&ours), found(&other));

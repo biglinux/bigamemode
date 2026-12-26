@@ -109,8 +109,9 @@ fn contents(target: &Target, a: &Analysis, masks: &Masks) -> Result<Vec<(String,
     for (i, g) in gpus.iter().enumerate() {
         let _ = writeln!(
             system,
-            "gpu: {} · {} · {} · {}{}",
+            "gpu: {} · {} ({}) · {} · {}{}",
             g.card,
+            g.shown_name(),
             g.name,
             g.family().label(),
             g.userspace.clone().unwrap_or_else(|| g.driver.clone()),

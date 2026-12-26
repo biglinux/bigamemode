@@ -143,6 +143,7 @@ impl Package<'_> {
                 0o644,
             ),
             (format!("usr/share/doc/{DOMAIN}/README.md"), 0o644),
+            (format!("usr/share/doc/{DOMAIN}/CHANGELOG.md"), 0o644),
             (format!("usr/share/licenses/{DOMAIN}/LICENSE"), 0o644),
             (".INSTALL".into(), 0o644),
         ] {
