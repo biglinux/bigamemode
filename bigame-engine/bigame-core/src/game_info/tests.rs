@@ -585,6 +585,49 @@ fn games_always_refused_leave_the_others_a_turn() {
 }
 
 #[test]
+fn a_refused_player_count_waits_its_hour() {
+    let d = tempfile::tempdir().unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    let mut net = Fake::new().net();
+    net.current = Box::new(move |id| {
+        Ok(if id == 1 {
+            count.fetch_add(1, Ordering::SeqCst);
+            players::Fetched::Failed("HTTP 500".into())
+        } else {
+            players::Fetched::Value(1)
+        })
+    });
+    let games = [steam(1, "Refused"), steam(2, "Counted")];
+    let wants = Wants {
+        players: true,
+        ..Wants::default()
+    };
+    let stop = AtomicBool::new(false);
+    for (after, times) in [(0, 1), (PLAYERS_TTL, 1), (REFUSED_WAIT, 2)] {
+        refresh_in(d.path(), &games, wants, &stop, &net, NOW + after);
+        assert_eq!(asked.load(Ordering::SeqCst), times, "after {after} s");
+    }
+}
+
+#[test]
+fn counts_come_back_when_steam_does() {
+    let d = tempfile::tempdir().unwrap();
+    let games: Vec<GameRef> = (1..=3).map(|id| steam(id, "Game")).collect();
+    let wants = Wants {
+        players: true,
+        ..Wants::default()
+    };
+    let stop = AtomicBool::new(false);
+    let mut net = Fake::new().net();
+    net.current = Box::new(|_| Ok(players::Fetched::Failed("HTTP 500".into())));
+    refresh_in(d.path(), &games, wants, &stop, &net, NOW);
+    net.current = Box::new(|_| Ok(players::Fetched::Value(1)));
+    let (snap, _) = refresh_in(d.path(), &games, wants, &stop, &net, NOW + PLAYERS_TTL);
+    assert_eq!(snap.store.current.len(), 3);
+}
+
+#[test]
 fn an_outage_is_one_failure_and_ends_the_pass() {
     let stop = AtomicBool::new(false);
     let games: Vec<GameRef> = (1..=40).map(|id| steam(id, "Game")).collect();

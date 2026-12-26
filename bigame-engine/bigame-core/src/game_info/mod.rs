@@ -846,10 +846,17 @@ fn refresh_in(
         jobs.extend(first.map(|(_, id)| Job::Rating(id)));
     }
     if wants.players && !store.resting(Source::Steam, now) {
+        // A refusal says something of the game only when Steam answered for
+        // another one then or since: with none, Steam itself was failing.
+        let answered = store.current.values().map(|c| c.at).max();
         let mut due: Vec<u32> = ids
             .iter()
             .copied()
             .filter(|id| store.current.get(id).is_none_or(|c| due(c.at, PLAYERS_TTL)))
+            .filter(|id| {
+                let refused = store.refused.counts.get(id);
+                refused.is_none_or(|at| due(*at, REFUSED_WAIT) || answered < Some(*at))
+            })
             .collect();
         // The refused last, or enough of them end every pass before the rest.
         due.sort_by_key(|id| store.refused.counts.get(id).copied());
