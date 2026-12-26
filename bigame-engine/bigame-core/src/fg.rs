@@ -862,7 +862,8 @@ pub fn write_profile(
 /// Big Game Mode in the state at `state`. The state is written first: an
 /// entry in lsfg-vk's file that the state does not list is one the general
 /// switch would never set aside, while a name listed without an entry is
-/// passed over.
+/// passed over. What is set aside leaves the state last, once it is in
+/// lsfg-vk's file.
 fn put_in_force(
     format: Format,
     config: &Path,
@@ -883,9 +884,13 @@ fn put_in_force(
     if !s.managed.iter().any(|m| m == name) {
         s.managed.push(name.to_owned());
     }
-    s.paused.retain(|g| paused_exe(g) != Some(name));
     write_state_at(state, &s)?;
-    write_config_at(config, format, &t)
+    write_config_at(config, format, &t)?;
+    if s.paused.iter().any(|g| paused_exe(g) == Some(name)) {
+        s.paused.retain(|g| paused_exe(g) != Some(name));
+        write_state_at(state, &s)?;
+    }
+    Ok(())
 }
 
 /// Write `name`'s entry where it belongs: in lsfg-vk's file when the general
@@ -1832,6 +1837,22 @@ multiplier = 4
         read_only(&state, false);
         assert!(failed.is_err());
         assert!(!in_file(&config, "Hades.exe"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_set_aside_entry_outlives_a_failed_write() {
+        let (dir, config, state) = fg_files("set-aside-kept");
+        put_in_force(Format::V1, &config, &state, "SOTTR.exe", values(2, 70, 0)).unwrap();
+        disable_all_at(Format::V1, &config, &state).unwrap();
+        read_only(&config, true);
+        let failed = put_in_force(Format::V1, &config, &state, "SOTTR.exe", values(3, 70, 0));
+        read_only(&config, false);
+        assert!(failed.is_err());
+        assert_eq!(read_state_at(&state).paused.len(), 1);
+        put_in_force(Format::V1, &config, &state, "SOTTR.exe", values(3, 70, 0)).unwrap();
+        assert!(in_file(&config, "SOTTR.exe"));
+        assert!(read_state_at(&state).paused.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
