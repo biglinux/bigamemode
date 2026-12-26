@@ -8,10 +8,12 @@ in the [README](README.md#-whats-new-in-313).
 **A change that fails halfway leaves your settings as they were.**
 
 - **Turbo** switched on while an earlier one is still being cleaned up stays
-  whole.
+  whole, and its preset comes back after a restart even when falcond is still
+  starting.
 - **MangoHud** refused by one launcher is put back as it was in the others.
 - **Frame generation:** a profile that was set aside is kept when lsfg-vk's
-  file cannot be written.
+  file cannot be written, or when the general switch in Tuning is turned during
+  a save.
 - **FSR 4:** a renamed game whose first save fails still has the upgrade in its
   Steam launch options when you save again.
 - **Game information:** a player count Steam refuses is asked for once an hour.
