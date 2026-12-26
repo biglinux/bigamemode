@@ -106,7 +106,7 @@ every path ends up in the package).
 |---|---|
 | `Directory (etc/falcond/profiles/user) is empty`, `Directory (usr/share/falcond/profiles/user) is empty` | The package owns both directories falcond may read user profiles from, so they exist before the helper and falcond start. |
 | `Dependency cairo / pango / graphene / gdk-pixbuf2 detected and implicitly satisfied` | `bigame-ui` links them through gtk4-rs; `gtk4` pulls them in. |
-| `Dependency included, but may not be needed ('dbus', 'polkit', 'systemd', 'curl', 'libarchive', 'hwdata', 'iputils', 'iproute2')` | namcap sees only ELF links. These are services the helper runs under, programs Big Game Mode runs (`curl`, `bsdtar`, `ping`, `tc`) and data it reads (`pci.ids`). |
+| `Dependency included, but may not be needed ('dbus', 'polkit', 'systemd', 'curl', 'libarchive', 'hwdata', 'libdrm', 'iputils', 'iproute2')` | namcap sees only ELF links. These are services the helper runs under, programs Big Game Mode runs (`curl`, `bsdtar`, `ping`, `tc`) and data it reads (`pci.ids`, `amdgpu.ids`). |
 
 A new `W:` line should be read and either fixed or added here.
 
