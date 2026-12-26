@@ -137,7 +137,7 @@ pub fn sync_turned_off() -> Vec<(String, Result<Applied>)> {
         .map(|(process, _)| process)
         .filter(|p| crate::game_settings::load(p).map_or(true, |s| s.mangohud == Mode::Off))
         .map(|p| {
-            let applied = apply(&p, Mode::Off);
+            let applied = take_out(&p, Mode::Off);
             (p, applied)
         })
         .collect()
@@ -316,14 +316,29 @@ pub enum Applied {
     SteamRunning,
 }
 
+impl Applied {
+    /// Whether it is in a Flatpak launcher that lacks the extension.
+    fn lacks_extension(&self) -> bool {
+        matches!(
+            self,
+            Self::Launcher {
+                missing_extension: Some(_),
+                ..
+            }
+        )
+    }
+}
+
 /// Save `mode` for the game whose process is `process`, and write it where
-/// the game will see it.
+/// the game will see it: in every launcher that has the game. What is
+/// returned is of the last one written, or of one that lacks the extension.
 ///
 /// # Errors
 /// Returns an error if the setting cannot be saved, Steam's configuration
 /// cannot be written or verified, or the Flatpak Steam has no `MangoHud`.
 pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
-    apply_over(process, crate::game_settings::load(process)?.mangohud, mode)
+    let saved = crate::game_settings::load(process)?.mangohud;
+    apply_over(process, saved, mode, false)
 }
 
 /// Take `MangoHud` out of the game whose process is `process`, whose saved
@@ -332,22 +347,30 @@ pub fn apply(process: &str, mode: Mode) -> Result<Applied> {
 /// # Errors
 /// As [`apply`].
 pub(crate) fn take_out(process: &str, saved: Mode) -> Result<Applied> {
-    apply_over(process, saved, Mode::Off)
+    apply_over(process, saved, Mode::Off, true)
 }
 
-fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
-    let launcher = crate::games::detect_all()
+/// With `is_deleted`, the choice is saved as Off already and what a launcher
+/// that is open keeps is taken out later ([`sync_turned_off`],
+/// [`crate::optimization::refresh_heroic`]).
+fn apply_over(process: &str, saved: Mode, mode: Mode, is_deleted: bool) -> Result<Applied> {
+    use crate::games::LauncherRef;
+    let mut launchers: Vec<LauncherRef> = crate::games::detect_all()
         .into_iter()
         .filter(|g| g.profile_key() == process)
-        .find_map(|g| g.launcher);
-    if let Some(launcher) = launcher {
-        return apply_to_launcher(process, &launcher, saved, mode);
-    }
-    let apps = if mode == Mode::Off {
+        .filter_map(|g| g.launcher)
+        .collect();
+    let mut apps = if mode == Mode::Off {
         crate::steam_gamescope::written_apps(process)?
     } else {
         crate::steam_gamescope::steam_apps(process)
     };
+    if mode == Mode::Off && !launchers.is_empty() {
+        // An older version wrote a game of another launcher there alone: a
+        // word in Steam that is not recorded is the user's.
+        let recorded = recorded_apps(process)?;
+        apps.retain(|app| recorded.contains(app));
+    }
     // A Steam game whose launch options cannot be written now keeps its old
     // setting too: a saved choice that is not in effect would be a lie.
     if !apps.is_empty() && crate::steam::is_running() {
@@ -366,9 +389,30 @@ fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
             [command]
         ));
     }
+    if mode != Mode::Off {
+        // Before any is written: one that is refused leaves the others too.
+        for launcher in &launchers {
+            if let LauncherRef::Lutris { config_file } = launcher {
+                ensure_lutris_editable(&std::fs::read_to_string(config_file)?)?;
+            }
+        }
+    }
+    // Only Heroic refuses while it is open. First, nothing is written yet
+    // then; last, a deleted profile's other launchers are done.
+    launchers.sort_by_key(|l| matches!(l, LauncherRef::Heroic { .. }) == is_deleted);
+    let mut in_launchers: Option<Applied> = None;
+    for launcher in &launchers {
+        let applied = apply_to_launcher(process, launcher, mode)?;
+        if matches!(applied, Applied::LauncherRunning(_)) {
+            return Ok(applied);
+        }
+        if !in_launchers.as_ref().is_some_and(Applied::lacks_extension) {
+            in_launchers = Some(applied);
+        }
+    }
     if apps.is_empty() {
         crate::game_settings::change(process, |s| s.mangohud = mode)?;
-        return Ok(Applied::LaunchPlan);
+        return Ok(in_launchers.unwrap_or(Applied::LaunchPlan));
     }
     let Begun::Ready(turn) = Turn::begin(For::Steam)? else {
         return Ok(Applied::SteamRunning);
@@ -380,7 +424,11 @@ fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
         &apps,
         &|config, app| crate::steam::launch_options(config, app),
         records.get(process),
-        saved,
+        if launchers.is_empty() {
+            saved
+        } else {
+            Mode::Off
+        },
         mode,
     );
     turn.make(LauncherChange {
@@ -402,14 +450,16 @@ fn apply_over(process: &str, saved: Mode, mode: Mode) -> Result<Applied> {
         steam,
         ..LauncherChange::default()
     })?;
-    Ok(Applied::SteamLaunchOptions(last))
+    Ok(in_launchers
+        .filter(Applied::lacks_extension)
+        .unwrap_or(Applied::SteamLaunchOptions(last)))
 }
 
-/// Write `mode` into the game's settings in its launcher, then save it.
+/// Write `mode` into the game's settings in its launcher. Heroic's are saved
+/// with the choice, which the caller saves for the others.
 fn apply_to_launcher(
     process: &str,
     launcher: &crate::games::LauncherRef,
-    saved: Mode,
     mode: Mode,
 ) -> Result<Applied> {
     use crate::games::LauncherRef;
@@ -419,10 +469,8 @@ fn apply_to_launcher(
                 crate::heroic_launch::Applied::HeroicRunning { .. } => {
                     return Ok(Applied::LauncherRunning("Heroic"));
                 }
-                crate::heroic_launch::Applied::NotHeroic => {
-                    crate::game_settings::change(process, |s| s.mangohud = mode)?;
-                }
-                crate::heroic_launch::Applied::Written
+                crate::heroic_launch::Applied::NotHeroic
+                | crate::heroic_launch::Applied::Written
                 | crate::heroic_launch::Applied::Unchanged => {}
             }
         }
@@ -430,11 +478,9 @@ fn apply_to_launcher(
             lutris_apply(
                 config_file,
                 &lutris_record_path(),
-                saved,
                 mode,
                 &write_keeping_backup,
             )?;
-            crate::game_settings::change(process, |s| s.mangohud = mode)?;
         }
     }
     Ok(Applied::Launcher {
@@ -486,15 +532,13 @@ fn lutris_record_path() -> std::path::PathBuf {
 /// The line Big Game Mode writes for On and Forced.
 const LUTRIS_ON: &str = "  mangohud: true";
 
-/// Write `mode` into the Lutris game file `file`, with the game saved at
-/// `saved` until now. The first time the option goes on, the line the game
+/// Write `mode` into the Lutris game file `file`. The first time the option goes on, the line the game
 /// had is recorded in `record`; Off puts that line back, and takes out
 /// only Big Game Mode's own `mangohud: true` — a value the user changed
 /// since in Lutris, or set before with nothing from Big Game Mode, stays.
 fn lutris_apply(
     file: &std::path::Path,
     record: &std::path::Path,
-    saved: Mode,
     mode: Mode,
     write: &dyn Fn(&std::path::Path, &str) -> Result<()>,
 ) -> Result<()> {
@@ -504,17 +548,10 @@ fn lutris_apply(
     let wanted = if mode == Mode::Off {
         match before.get(&key) {
             Some(line) => lutris_off(&current, Some(line.as_str()).filter(|l| !l.is_empty())),
-            // An older version wrote the option and kept no record of it.
-            None if saved != Mode::Off => lutris_off(&current, None),
             None => current.clone(),
         }
     } else {
-        anyhow::ensure!(
-            lutris_editable(&current),
-            UserError::plain(N_(
-                "This game's system options in Lutris were written by hand in a form Big Game Mode does not change. Nothing was written: switch MangoHud on in Lutris."
-            ))
-        );
+        ensure_lutris_editable(&current)?;
         if !before.contains_key(&key) {
             // Recorded before the file changes: a failure between the two
             // must not lose what the user had.
@@ -530,6 +567,16 @@ fn lutris_apply(
     if mode == Mode::Off && before.remove(&key).is_some() {
         write_record(record, &before)?;
     }
+    Ok(())
+}
+
+fn ensure_lutris_editable(current: &str) -> Result<()> {
+    anyhow::ensure!(
+        lutris_editable(current),
+        UserError::plain(N_(
+            "This game's system options in Lutris were written by hand in a form Big Game Mode does not change. Nothing was written: switch MangoHud on in Lutris."
+        ))
+    );
     Ok(())
 }
 
@@ -664,11 +711,7 @@ pub fn missing_flatpak_extension(app_id: &str) -> Option<String> {
 /// a Flatpak this machine has.
 #[must_use]
 pub fn missing_flatpak_layer(app_id: &str, ext: &str) -> Option<String> {
-    let home = crate::paths::home_dir();
-    let installs = [
-        std::path::PathBuf::from("/var/lib/flatpak"),
-        home.join(".local/share/flatpak"),
-    ];
+    let installs = crate::paths::flatpak_installations();
     let branch = installs.iter().find_map(|base| {
         let meta = std::fs::read_to_string(
             base.join("app")
@@ -1434,7 +1477,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (file, record) = (dir.path().join("game.yml"), dir.path().join("record.toml"));
             std::fs::write(&file, by_hand).unwrap();
-            let refused = lutris_apply(&file, &record, Mode::Off, Mode::On, &|_, _| {
+            let refused = lutris_apply(&file, &record, Mode::On, &|_, _| {
                 panic!("written: {by_hand}")
             });
             assert!(refused.is_err(), "{by_hand}");
@@ -1510,9 +1553,9 @@ mod tests {
         let write =
             |f: &std::path::Path, t: &str| crate::whole_file::replace_synced(f, t.as_bytes());
         let game = "game:\n  exe: /g/x\nsystem:\n  env:\n    LANG: C\n";
-        let run = |before: &str, saved, mode| {
+        let run = |before: &str, mode| {
             std::fs::write(&file, before).unwrap();
-            lutris_apply(&file, &record, saved, mode, &write).unwrap();
+            lutris_apply(&file, &record, mode, &write).unwrap();
             std::fs::read_to_string(&file).unwrap()
         };
         for theirs in [
@@ -1521,12 +1564,12 @@ mod tests {
             "  mangohud: false  # slow",
         ] {
             let mine = format!("{game}{theirs}\n");
-            let on = run(&mine, Mode::Off, Mode::On);
+            let on = run(&mine, Mode::On);
             assert!(on.contains(&format!("\n{LUTRIS_ON}\n")), "{on}");
             // Forced after On keeps the first record.
             std::fs::write(&file, &on).unwrap();
-            lutris_apply(&file, &record, Mode::On, Mode::Forced, &write).unwrap();
-            assert_eq!(run(&on, Mode::Forced, Mode::Off), mine, "{theirs}");
+            lutris_apply(&file, &record, Mode::Forced, &write).unwrap();
+            assert_eq!(run(&on, Mode::Off), mine, "{theirs}");
             assert!(
                 read_record::<std::collections::BTreeMap<String, String>>(&record)
                     .unwrap()
@@ -1535,18 +1578,16 @@ mod tests {
         }
         // None before: the line goes, and the section it added with it.
         let plain = "game:\n  exe: /g/x\n";
-        let on = run(plain, Mode::Off, Mode::On);
-        assert_eq!(run(&on, Mode::On, Mode::Off), plain);
+        let on = run(plain, Mode::On);
+        assert_eq!(run(&on, Mode::Off), plain);
 
         // Set by the user, nothing from Big Game Mode: Off leaves it.
         let theirs = format!("{game}  mangohud: true\n");
-        assert_eq!(run(&theirs, Mode::Off, Mode::Off), theirs);
+        assert_eq!(run(&theirs, Mode::Off), theirs);
         // Changed since in Lutris: theirs now.
-        run(plain, Mode::Off, Mode::On);
+        run(plain, Mode::On);
         let changed = "game:\n  exe: /g/x\nsystem:\n  mangohud: false\n";
-        assert_eq!(run(changed, Mode::On, Mode::Off), changed);
-        // An older version's `true`, with no record: it goes.
-        assert_eq!(run(&on, Mode::On, Mode::Off), plain);
+        assert_eq!(run(changed, Mode::Off), changed);
     }
 
     #[test]

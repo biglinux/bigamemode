@@ -348,7 +348,6 @@ mod tests {
             created_dirs: vec![],
             generated: vec![],
             previous: None,
-            managed: true,
             settings: Vec::new(),
         }
     }

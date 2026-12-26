@@ -68,6 +68,8 @@ const WORKERS: usize = 3;
 const MAX_RATINGS_PER_PASS: usize = 60;
 /// A source that fails for this many games in one pass is taken to be down.
 const MAX_FAILURES_PER_PASS: usize = 5;
+/// How long a game a source refused is not asked for there again.
+const REFUSED_WAIT: u64 = 3600;
 /// The store's format.
 const VERSION: u32 = 1;
 /// No real store is larger.
@@ -218,6 +220,20 @@ pub struct Store {
     pub steam_by_title: BTreeMap<String, Cached<Option<steam_search::Found>>>,
     /// When each such title was last in the library.
     pub titles_seen: BTreeMap<String, u64>,
+    /// When a source that was up last gave no answer for a game, which then
+    /// waits its turn behind the others.
+    refused: Refused,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Refused {
+    /// `ProtonDB`, by Steam `AppID`.
+    ratings: BTreeMap<u32, u64>,
+    /// Steam's current count, by Steam `AppID`.
+    counts: BTreeMap<u32, u64>,
+    /// Steam's store search, by title.
+    titles: BTreeMap<String, u64>,
 }
 
 /// Where the information is kept.
@@ -570,6 +586,8 @@ enum Job {
 enum Answer {
     Rating(u32, protondb::Rating),
     Current(u32, Option<u64>),
+    /// None: the source refused.
+    Refused(Job),
 }
 
 /// Why a source gave no answer for one game.
@@ -615,12 +633,14 @@ struct Heard {
     failures: usize,
     /// The last refusal, or the one that asked for the longest wait.
     refusal: Option<Refusal>,
-    /// It is not asked again in this pass.
-    ended: bool,
+    /// It would answer nothing else now either.
+    is_down: bool,
 }
 
 impl Heard {
-    fn note<T>(&mut self, answer: Result<T, Refusal>) -> Option<T> {
+    /// Note the answer for one game; `is_known` when it was refused before,
+    /// which says nothing of the source.
+    fn note<T>(&mut self, answer: Result<T, Refusal>, is_known: bool) -> Option<T> {
         let refusal = match answer {
             Ok(value) => {
                 self.answered = true;
@@ -629,18 +649,28 @@ impl Heard {
             Err(refusal) => refusal,
         };
         self.failures += 1;
-        self.ended |= refusal.ends_pass || self.failures >= MAX_FAILURES_PER_PASS;
+        self.is_down |= refusal.ends_pass;
+        if is_known && !refusal.ends_pass {
+            return None;
+        }
         if self.refusal.as_ref().is_none_or(|r| r.wait <= refusal.wait) {
             self.refusal = Some(refusal);
         }
         None
     }
 
+    /// Whether it is not asked again in this pass.
+    fn ended(&self) -> bool {
+        self.is_down || self.failures >= MAX_FAILURES_PER_PASS
+    }
+
     /// Keep in `store` whether `source` works: it does when it answered for
-    /// one game, whatever it said of another, unless it ended the pass.
+    /// one game, however many it refused, unless it went down.
     fn settle(self, store: &mut Store, source: Source, now: u64) {
         match self.refusal {
-            Some(r) if self.ended || !self.answered => store.failed(source, r.message, r.wait, now),
+            Some(r) if self.is_down || !self.answered => {
+                store.failed(source, r.message, r.wait, now);
+            }
             Some(r) => {
                 tracing::info!(target: "game_info", ?source, message = %r.message, "no answer for a game");
                 store.worked(source);
@@ -806,7 +836,9 @@ fn refresh_in(
             .filter(|id| !(installed.contains(id) && store.native.contains(id)))
             .map(|id| (store.protondb.get(id).map(|c| c.at), *id))
             .filter(|(at, _)| at.is_none_or(|at| due(at, PROTONDB_TTL)))
-            .map(|(at, id)| (at.unwrap_or(0), id))
+            .map(|(at, id)| (at, store.refused.ratings.get(&id).copied(), id))
+            .filter(|(_, refused, _)| refused.is_none_or(|at| due(at, REFUSED_WAIT)))
+            .map(|(at, refused, id)| (at.max(refused).unwrap_or(0), id))
             .collect();
         // The oldest first, or a large library's last games never have a turn.
         due.sort_unstable();
@@ -814,17 +846,20 @@ fn refresh_in(
         jobs.extend(first.map(|(_, id)| Job::Rating(id)));
     }
     if wants.players && !store.resting(Source::Steam, now) {
-        jobs.extend(
-            ids.iter()
-                .filter(|id| store.current.get(id).is_none_or(|c| due(c.at, PLAYERS_TTL)))
-                .map(|id| Job::Current(*id)),
-        );
+        let mut due: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|id| store.current.get(id).is_none_or(|c| due(c.at, PLAYERS_TTL)))
+            .collect();
+        // The refused last, or enough of them end every pass before the rest.
+        due.sort_by_key(|id| store.refused.counts.get(id).copied());
+        jobs.extend(due.into_iter().map(Job::Current));
     }
     let queue = Mutex::new(jobs.into_iter());
     let ratings = Mutex::new(Heard::default());
     let counts = Mutex::new(Heard::default());
     let answers = Mutex::new(Vec::new());
-    let ended = |heard: &Mutex<Heard>| locked(heard).ended;
+    let ended = |heard: &Mutex<Heard>| locked(heard).ended();
     std::thread::scope(|scope| {
         for _ in 0..WORKERS {
             scope.spawn(|| {
@@ -838,13 +873,21 @@ fn refresh_in(
                     let answer = match job {
                         Job::Rating(id) if !ended(&ratings) => {
                             let r = rating_in((net.rating)(id));
-                            let r = locked(&ratings).note(r);
-                            r.map(|r| Answer::Rating(id, r))
+                            let is_known = store.refused.ratings.contains_key(&id);
+                            let mut heard = locked(&ratings);
+                            match heard.note(r, is_known) {
+                                Some(r) => Some(Answer::Rating(id, r)),
+                                None => (!heard.is_down).then_some(Answer::Refused(job)),
+                            }
                         }
                         Job::Current(id) if !ended(&counts) => {
                             let r = count_in((net.current)(id));
-                            let r = locked(&counts).note(r);
-                            r.map(|r| Answer::Current(id, r))
+                            let is_known = store.refused.counts.contains_key(&id);
+                            let mut heard = locked(&counts);
+                            match heard.note(r, is_known) {
+                                Some(r) => Some(Answer::Current(id, r)),
+                                None => (!heard.is_down).then_some(Answer::Refused(job)),
+                            }
                         }
                         _ => None,
                     };
@@ -859,12 +902,21 @@ fn refresh_in(
     let heard = counts.into_inner().unwrap_or_else(whole);
     heard.settle(store, Source::Steam, now);
     for answer in answers.into_inner().unwrap_or_else(PoisonError::into_inner) {
-        done.changed = true;
         match answer {
+            Answer::Refused(Job::Rating(id)) => {
+                store.refused.ratings.insert(id, now);
+            }
+            Answer::Refused(Job::Current(id)) => {
+                store.refused.counts.insert(id, now);
+            }
             Answer::Rating(id, value) => {
+                done.changed = true;
+                store.refused.ratings.remove(&id);
                 store.protondb.insert(id, Cached { value, at: now });
             }
             Answer::Current(id, value) => {
+                done.changed = true;
+                store.refused.counts.remove(&id);
                 store.current.insert(id, Cached { value, at: now });
                 if let Some(count) = value {
                     players::record(store.samples.entry(id).or_default(), now, count);
@@ -883,6 +935,8 @@ fn refresh_in(
     for id in gone {
         store.last_seen.remove(&id);
         store.protondb.remove(&id);
+        store.refused.ratings.remove(&id);
+        store.refused.counts.remove(&id);
         store.current.remove(&id);
         store.samples.remove(&id);
         store.anticheat_seen.remove(&id);
@@ -898,6 +952,7 @@ fn refresh_in(
     for t in gone {
         store.titles_seen.remove(&t);
         store.steam_by_title.remove(&t);
+        store.refused.titles.remove(&t);
         done.changed = true;
     }
     if let Err(e) = store.save(dir) {
@@ -941,7 +996,7 @@ fn found_in(
 /// Look for the Steam version of the games of `games` another launcher
 /// installed and that are not Linux builds, by title: those never looked
 /// for, and those whose answer aged (a month when found, a week when not),
-/// a few in a pass, the oldest first, one after the other.
+/// a few in a pass, the one tried longest ago first, one after the other.
 fn search_titles(
     store: &mut Store,
     games: &[GameRef],
@@ -973,17 +1028,28 @@ fn search_titles(
                 SEARCH_NONE_TTL
             };
             wants.now || c.stale(ttl, now)
-        })
+        }) && store
+            .refused
+            .titles
+            .get(key)
+            .is_none_or(|at| wants.now || aged(*at, REFUSED_WAIT, now))
     });
-    titles.sort_by_key(|(key, _)| store.steam_by_title.get(key).map(|c| c.at));
+    titles.sort_by_key(|(key, _)| {
+        let answered = store.steam_by_title.get(key).map(|c| c.at);
+        answered.max(store.refused.titles.get(key).copied())
+    });
     let mut heard = Heard::default();
     for (key, title) in titles.into_iter().take(MAX_SEARCHES_PER_PASS) {
-        if heard.ended || stop.load(Ordering::Relaxed) {
+        if heard.ended() || stop.load(Ordering::Relaxed) {
             break;
         }
-        if let Some(value) = heard.note(found_in((net.search)(title))) {
+        let is_known = store.refused.titles.contains_key(&key);
+        if let Some(value) = heard.note(found_in((net.search)(title)), is_known) {
+            store.refused.titles.remove(&key);
             store.steam_by_title.insert(key, Cached { value, at: now });
             done.changed = true;
+        } else if !heard.is_down {
+            store.refused.titles.insert(key, now);
         }
     }
     heard.settle(store, Source::SteamSearch, now);

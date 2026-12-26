@@ -537,6 +537,54 @@ fn one_game_a_source_cannot_answer_for_is_no_outage() {
 }
 
 #[test]
+fn games_always_refused_leave_the_others_a_turn() {
+    let d = tempfile::tempdir().unwrap();
+    let mut net = Fake::new().net();
+    net.rating = Box::new(|id| {
+        Ok(if id <= 8 {
+            protondb::Fetched::Failed("HTTP 500".into())
+        } else {
+            protondb::Fetched::Rating(protondb::Rating::NoReports)
+        })
+    });
+    net.current = Box::new(|id| {
+        Ok(if id <= 8 {
+            players::Fetched::Failed("HTTP 500".into())
+        } else {
+            players::Fetched::Value(1)
+        })
+    });
+    net.search = Box::new(|title| {
+        Ok(if title.starts_with('A') {
+            steam_search::Fetched::Failed("HTTP 400".into())
+        } else {
+            steam_search::Fetched::Found(None)
+        })
+    });
+    let mut games: Vec<GameRef> = (1..=12).map(|id| steam(id, "Game")).collect();
+    games.extend((1..=6).map(|n| other(&format!("A{n}"), false)));
+    games.push(other("Control", false));
+    let wants = Wants {
+        protondb: true,
+        players: true,
+        ..Wants::default()
+    };
+    let stop = AtomicBool::new(false);
+    let mut store = Store::default();
+    for pass in 0..10 {
+        let now = NOW + pass * PLAYERS_TTL;
+        store = refresh_in(d.path(), &games, wants, &stop, &net, now)
+            .0
+            .store;
+    }
+    assert_eq!(store.protondb.len(), 4);
+    assert_eq!(store.current.len(), 4);
+    // No source rests for them: a game added now is asked for at once.
+    assert!(store.trouble.is_empty(), "{:?}", store.trouble);
+    assert!(store.steam_by_title.contains_key("control"));
+}
+
+#[test]
 fn an_outage_is_one_failure_and_ends_the_pass() {
     let stop = AtomicBool::new(false);
     let games: Vec<GameRef> = (1..=40).map(|id| steam(id, "Game")).collect();
@@ -560,6 +608,8 @@ fn an_outage_is_one_failure_and_ends_the_pass() {
         let (snap, _) = refresh_in(d.path(), &games, wants, &stop, &net, NOW);
         let trouble = &snap.store.trouble[&Source::Protondb];
         assert_eq!(trouble.failures, 1);
+        // Without a network, no game was refused.
+        assert_eq!(snap.store.refused.ratings.is_empty(), down);
         assert!((300..360).contains(&(trouble.until - NOW)), "{trouble:?}");
         // The workers may each have one more on its way.
         assert!(asked.load(Ordering::SeqCst) < MAX_FAILURES_PER_PASS + WORKERS);
@@ -579,7 +629,7 @@ fn the_wait_a_source_asks_for_outlives_the_answers_beside_it() {
         }
         let mut heard = Heard::default();
         for answer in answers {
-            let _ = heard.note(answer);
+            let _ = heard.note(answer, false);
         }
         let mut store = Store::default();
         heard.settle(&mut store, Source::Protondb, NOW);

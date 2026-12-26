@@ -477,13 +477,13 @@ impl Plan {
     /// gaming workloads prefer the cache die over the higher-clocking one.
     fn consider_vcache(&mut self, hw: &Hardware, caps: &Capabilities, snap: &Snapshot) {
         let knob = Knob::VCacheMode;
-        let Some(vcache) = hw.cpu.vcache.as_ref() else {
+        if hw.cpu.vcache.is_none() {
             self.skipped.push(Skipped::Unsupported {
                 knob: knob.title_text(),
                 detail: Text::plain(N_("this CPU has no 3D V-Cache")),
             });
             return;
-        };
+        }
         if caps.falcond_usable {
             self.skipped.push(Skipped::OwnedBy {
                 knob: knob.title_text(),
@@ -494,8 +494,7 @@ impl Plan {
             });
             return;
         }
-        let from = snap.value_of(&knob).or(vcache.current_mode.as_deref());
-        let Some(from) = from else {
+        let Some(from) = snap.value_of(&knob) else {
             self.skipped.push(Skipped::NotRestorable {
                 knob: knob.title_text(),
             });
@@ -791,6 +790,13 @@ mod tests {
                 .iter()
                 .any(|s| matches!(s, Skipped::NotRestorable { .. }))
         );
+        // Nor the V-Cache, whose mode detection read but no baseline holds.
+        let mut h = h;
+        h.cpu.vcache = Some(crate::hardware::VCacheDevice {
+            current_mode: Some("frequency".into()),
+        });
+        let plan = Plan::build_with_owner(&h, &caps(true, true), &s, &PowerProfileOwner::Booster);
+        assert!(plan.is_empty());
     }
 
     #[test]

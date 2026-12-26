@@ -618,7 +618,6 @@ pub fn apply(
         created_dirs,
         generated: fresh,
         previous: None,
-        managed: true,
         settings,
     };
     // Any failure from here on rolls back.

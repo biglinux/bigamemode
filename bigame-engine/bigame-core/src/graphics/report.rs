@@ -1251,7 +1251,6 @@ mod tests {
                 entry("AMD_FidelityFX_DX12.dll", false),
                 entry("libxess.dll", true),
             ],
-            managed: true,
             settings: Vec::new(),
             created_dirs: vec![],
             generated: vec![],

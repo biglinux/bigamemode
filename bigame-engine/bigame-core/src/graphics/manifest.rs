@@ -129,20 +129,10 @@ pub struct Manifest {
     /// never a previous Big Game Mode payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<Source>,
-    /// Big Game Mode placed these files and may remove them. Always true for
-    /// a manifest of its own; a record of a component the user installed
-    /// (an external backend) would be `false`, and nothing here removes
-    /// files it does not manage.
-    #[serde(default = "default_managed")]
-    pub managed: bool,
     /// Settings of the game's own that Apply changed ([`super::ingame`]),
     /// put back by Restore.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<super::ingame::SettingChange>,
-}
-
-fn default_managed() -> bool {
-    true
 }
 
 /// The format of a manifest, whatever else is in it.
@@ -484,7 +474,6 @@ mod tests {
             created_dirs: vec![],
             generated: vec![],
             previous: None,
-            managed: true,
             settings: Vec::new(),
         };
         m.save(dir.path()).unwrap();
@@ -513,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_from_before_backends_reads_as_optiscalers_and_managed() {
+    fn a_manifest_from_before_backends_reads_as_optiscalers() {
         let dir = tempfile::tempdir().unwrap();
         let p = Manifest::path(dir.path(), "steam-1");
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -524,7 +513,6 @@ mod tests {
         .unwrap();
         let m = Manifest::load(dir.path(), "steam-1").unwrap().unwrap();
         assert_eq!(m.source.backend, "optiscaler");
-        assert!(m.managed);
     }
 
     #[test]

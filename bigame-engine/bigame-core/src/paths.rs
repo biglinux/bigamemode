@@ -94,6 +94,16 @@ pub fn data_home() -> PathBuf {
     xdg("XDG_DATA_HOME", ".local/share")
 }
 
+/// Where Flatpak keeps its apps and runtimes: the system's installation, then
+/// the user's.
+#[must_use]
+pub fn flatpak_installations() -> [PathBuf; 2] {
+    [
+        PathBuf::from("/var/lib/flatpak"),
+        data_home().join("flatpak"),
+    ]
+}
+
 /// `$XDG_STATE_HOME`, or `~/.local/state`.
 #[must_use]
 pub fn state_home() -> PathBuf {

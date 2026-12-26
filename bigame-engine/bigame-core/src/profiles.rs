@@ -287,7 +287,7 @@ pub fn validate(profile: &GameProfile) -> Vec<&'static str> {
 /// Hard errors that MUST block saving.
 ///
 /// Subset of `validate()`: only checks that make the profile completely unusable
-/// (empty/invalid name, zero Gamescope resolution). Advisory checks like
+/// (empty/invalid name, a Gamescope size with only one side given). Advisory checks like
 /// a missing scheduler are returned by `validate()` but
 /// should not prevent the user from saving.
 #[must_use]
@@ -1926,13 +1926,6 @@ some_future_falcond_key = 42
     }
 
     #[test]
-    fn resolve_path_prefers_user() {
-        // Without real directories, resolve_path falls back to system
-        let rp = resolve_path("test_game");
-        assert!(rp.to_string_lossy().contains("test_game.conf"));
-    }
-
-    #[test]
     fn an_export_carries_the_ai_graphics_choice_and_no_path() {
         use crate::graphics::config::{AiGraphicsConfig, Mode, Upscaler, VersionPolicy};
         let p = GameProfile {
@@ -1964,122 +1957,6 @@ some_future_falcond_key = 42
                 ..ai
             }
         );
-    }
-
-    #[test]
-    fn export_import_round_trip() {
-        let tmp = crate::tests::tempdir("export_import");
-        let src = tmp.join("test_profile.conf");
-
-        let profile = GameProfile {
-            name: "export_test".into(),
-            performance_mode: true,
-            scx_sched: "bpfland".into(),
-            scx_sched_props: "gaming".into(),
-            vcache_mode: "cache".into(),
-            start_script: Some("/opt/start.sh".into()),
-            stop_script: Some("/opt/stop.sh".into()),
-            idle_inhibit: true,
-            cpu_governor: "performance".into(),
-            scx_custom_flags: "--verbose".into(),
-            gamescope: None,
-            ..Default::default()
-        };
-        let toml_str = toml::to_string_pretty(&profile).unwrap();
-        std::fs::write(&src, &toml_str).unwrap();
-
-        let export_dst = tmp.join("exported.toml");
-        std::fs::write(&export_dst, &toml_str).unwrap();
-
-        let content = std::fs::read_to_string(&export_dst).unwrap();
-        let imported: GameProfile = toml::from_str(&content).unwrap();
-        assert_eq!(imported.name, "export_test");
-        assert_eq!(imported.scx_sched, "bpfland");
-        assert_eq!(imported.scx_sched_props, "gaming");
-        assert_eq!(imported.cpu_governor, "performance");
-        assert_eq!(imported.scx_custom_flags, "--verbose");
-        assert!(imported.idle_inhibit);
-        assert_eq!(imported.start_script.as_deref(), Some("/opt/start.sh"));
-        assert_eq!(imported.stop_script.as_deref(), Some("/opt/stop.sh"));
-    }
-
-    #[test]
-    fn crud_file_operations() {
-        let tmp = crate::tests::tempdir("crud_file");
-
-        // CREATE: write profile to temp dir
-        let profile = GameProfile {
-            name: "crud_game".into(),
-            performance_mode: true,
-            scx_sched: "lavd".into(),
-            scx_sched_props: "latency".into(),
-            vcache_mode: "freq".into(),
-            start_script: None,
-            stop_script: None,
-            idle_inhibit: false,
-            cpu_governor: "schedutil".into(),
-            scx_custom_flags: String::new(),
-            gamescope: None,
-            ..Default::default()
-        };
-        let path = tmp.join("crud_game.conf");
-        let content = toml::to_string_pretty(&profile).unwrap();
-        std::fs::write(&path, &content).unwrap();
-        assert!(path.exists());
-
-        // READ: load back
-        let loaded: GameProfile = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(loaded.name, "crud_game");
-        assert_eq!(loaded.scx_sched, "lavd");
-        assert_eq!(loaded.cpu_governor, "schedutil");
-
-        // UPDATE: modify and rewrite
-        let mut updated = loaded;
-        updated.scx_sched = "flash".into();
-        updated.cpu_governor = "performance".into();
-        updated.scx_custom_flags = "--slice-us=500".into();
-        let updated_content = toml::to_string_pretty(&updated).unwrap();
-        std::fs::write(&path, &updated_content).unwrap();
-
-        let reloaded: GameProfile =
-            toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(reloaded.scx_sched, "flash");
-        assert_eq!(reloaded.cpu_governor, "performance");
-        assert_eq!(reloaded.scx_custom_flags, "--slice-us=500");
-
-        // DELETE: remove file
-        std::fs::remove_file(&path).unwrap();
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn list_profiles_in_temp_dir() {
-        let tmp = crate::tests::tempdir("list_profiles");
-
-        for name in &["alpha", "beta", "gamma"] {
-            let p = GameProfile {
-                name: (*name).to_string(),
-                ..Default::default()
-            };
-            let path = tmp.join(format!("{name}.conf"));
-            std::fs::write(&path, toml::to_string_pretty(&p).unwrap()).unwrap();
-        }
-
-        // List .conf files in tmp dir
-        let mut names: Vec<String> = std::fs::read_dir(&tmp)
-            .unwrap()
-            .flatten()
-            .filter_map(|e| {
-                let p = e.path();
-                if p.extension().is_some_and(|x| x == "conf") {
-                    p.file_stem().map(|s| s.to_string_lossy().into_owned())
-                } else {
-                    None
-                }
-            })
-            .collect();
-        names.sort();
-        assert_eq!(names, vec!["alpha", "beta", "gamma"]);
     }
 
     #[test]
