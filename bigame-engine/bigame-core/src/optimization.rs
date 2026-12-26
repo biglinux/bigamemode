@@ -958,24 +958,29 @@ fn keep_fsr4_upgrade(
 ) -> Result<()> {
     use crate::graphics::fsr4_upgrade::Added;
 
+    let mut kept = had.steam_fsr4_upgrade.clone().unwrap_or_default();
     // An older record names no app: with no game known as `old`, it is the
-    // renamed one's.
-    let is_kept = |added: &Added| match &added.app {
-        Some(app) => apps.contains(app),
-        None => !is_old_known && !apps.is_empty(),
-    };
-    let had_fsr4 = had.steam_fsr4_upgrade.as_deref().unwrap_or_default();
-    let mut kept: Vec<Added> = Vec::new();
-    for added in had_fsr4.iter().filter(|added| is_kept(added)) {
-        if added.app.is_some() {
-            kept.push(added.clone());
-        } else {
-            kept.extend(apps.iter().map(|app| Added {
-                app: Some(app.clone()),
-                ..added.clone()
-            }));
-        }
+    // renamed one's. `old` keeps it so named when it cannot be handed over.
+    if !is_old_known && !apps.is_empty() && kept.iter().any(|added| added.app.is_none()) {
+        crate::game_settings::change(old, |settings| {
+            kept.clear();
+            for added in settings.steam_fsr4_upgrade.iter().flatten() {
+                if added.app.is_some() {
+                    kept.push(added.clone());
+                } else {
+                    kept.extend(apps.iter().map(|app| Added {
+                        app: Some(app.clone()),
+                        ..added.clone()
+                    }));
+                }
+            }
+            if let Some(added) = &mut settings.steam_fsr4_upgrade {
+                added.clone_from(&kept);
+            }
+        })?;
     }
+    let is_kept = |added: &Added| added.app.as_ref().is_some_and(|app| apps.contains(app));
+    kept.retain(is_kept);
     if kept.is_empty() {
         return Ok(());
     }
@@ -1905,6 +1910,34 @@ mod tests {
                 // Not saved again: it does not stay in Steam for good.
                 std::fs::remove_file(crate::game_settings::path("New.exe").unwrap()).unwrap();
                 fails(home);
+                assert_eq!(crate::graphics::fsr4_upgrade::sync_deleted().len(), 1);
+                assert_eq!(options_of_the_game(home), "MINE=1 %command% -skip");
+            },
+        );
+    }
+
+    #[test]
+    fn an_owed_fsr4_upgrade_knows_its_game() {
+        with_a_steam_game(
+            "an_owed_fsr4_upgrade_knows_its_game",
+            WRITTEN_AS_OLD,
+            |home| {
+                use std::os::unix::fs::PermissionsExt as _;
+                write_as_old_exe(home);
+                let had = crate::game_settings::load("Old.exe").unwrap();
+                // Read as empty, and not written.
+                let shut = home.join("shut");
+                std::fs::create_dir(&shut).unwrap();
+                std::fs::write(shut.join("New.toml"), "").unwrap();
+                let settings = crate::game_settings::path("New.exe").unwrap();
+                std::os::unix::fs::symlink(shut.join("New.toml"), settings).unwrap();
+                let mode = |mode| std::fs::Permissions::from_mode(mode);
+                std::fs::set_permissions(&shut, mode(0o555)).unwrap();
+                let moved = move_in_launchers("Old.exe", &had, "New.exe");
+                std::fs::set_permissions(&shut, mode(0o755)).unwrap();
+                assert!(moved.settings.is_some(), "{moved:?}");
+                let kept = "FSR4_UPGRADE=1 MINE=1 %command% -skip";
+                assert_eq!(options_of_the_game(home), kept);
                 assert_eq!(crate::graphics::fsr4_upgrade::sync_deleted().len(), 1);
                 assert_eq!(options_of_the_game(home), "MINE=1 %command% -skip");
             },
