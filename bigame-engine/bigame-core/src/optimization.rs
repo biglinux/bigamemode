@@ -936,8 +936,15 @@ fn move_in_launchers(old: &str, had: &crate::game_settings::GameSettings, name: 
         });
     }
     let kept = keep_fsr4_upgrade(old, had, name, &apps, is_old_known);
-    let mut out = crate::profiles::remove_from_launchers(old);
-    out.settings = out.settings.or(unnamed.err()).or(kept.err());
+    // Not handed over, it stays for the page's next save to try again. It is
+    // owed meanwhile, so that without one it does not stay for good.
+    let mut owed = Ok(());
+    if kept.is_err() {
+        crate::turbo_preset::mark_launchers_owed();
+        owed = crate::game_settings::change(old, |s| s.steam_owed_off.fsr4 = true);
+    }
+    let mut out = crate::profiles::remove_from_launchers(old, kept.is_err());
+    out.settings = out.settings.or(unnamed.err()).or(kept.err()).or(owed.err());
     crate::profiles::owe_fsr4(old, &mut out);
     out
 }
@@ -987,6 +994,7 @@ fn keep_fsr4_upgrade(
         if let Some(added) = &mut settings.steam_fsr4_upgrade {
             added.retain(|added| !is_kept(added));
         }
+        settings.steam_owed_off.fsr4 = false;
     })
 }
 
@@ -1874,6 +1882,111 @@ mod tests {
     }
 
     #[test]
+    fn an_fsr4_upgrade_not_handed_over_is_owed() {
+        with_a_steam_game(
+            "an_fsr4_upgrade_not_handed_over_is_owed",
+            WRITTEN_AS_OLD,
+            |home| {
+                let fails = |home: &Path| {
+                    write_as_old_exe(home);
+                    let had = crate::game_settings::load("Old.exe").unwrap();
+                    let settings = crate::game_settings::path("New.exe").unwrap();
+                    std::fs::create_dir_all(&settings).unwrap();
+                    let moved = move_in_launchers("Old.exe", &had, "New.exe");
+                    assert!(moved.settings.is_some() && !moved.complete(), "{moved:?}");
+                    assert!(options_of_the_game(home).contains("FSR4_UPGRADE=1"));
+                    std::fs::remove_dir(&settings).unwrap();
+                    crate::game_settings::load("Old.exe").unwrap()
+                };
+                // Saved again: handed over, and no longer owed.
+                let had = fails(home);
+                assert!(had.steam_owed_off.fsr4);
+                assert!(move_in_launchers("Old.exe", &had, "New.exe").complete());
+                assert!(crate::graphics::fsr4_upgrade::sync_deleted().is_empty());
+                let kept = "FSR4_UPGRADE=1 MINE=1 %command% -skip";
+                assert_eq!(options_of_the_game(home), kept);
+                // Not saved again: it does not stay in Steam for good.
+                std::fs::remove_file(crate::game_settings::path("New.exe").unwrap()).unwrap();
+                fails(home);
+                assert_eq!(crate::graphics::fsr4_upgrade::sync_deleted().len(), 1);
+                assert_eq!(options_of_the_game(home), "MINE=1 %command% -skip");
+            },
+        );
+    }
+
+    #[test]
+    fn an_fsr4_upgrade_stays_with_its_record() {
+        with_a_steam_game(
+            "an_fsr4_upgrade_stays_with_its_record",
+            WRITTEN_AS_OLD,
+            |home| {
+                write_as_old_exe(home);
+                crate::profiles::remove_from_launchers("Old.exe", true);
+                let kept = "FSR4_UPGRADE=1 MINE=1 %command% -skip";
+                assert_eq!(options_of_the_game(home), kept);
+                let had = crate::game_settings::load("Old.exe").unwrap();
+                assert!(had.steam_fsr4_upgrade.is_some_and(|added| added.len() == 1));
+            },
+        );
+    }
+
+    #[test]
+    fn mangohud_refused_leaves_the_launchers_as_they_were() {
+        use crate::mangohud::Mode;
+        with_a_steam_game(
+            "mangohud_refused_leaves_the_launchers_as_they_were",
+            "MINE=1 %command%",
+            |home| {
+                let exe = home.join("one/New.exe");
+                let games = home.join(".config/lutris/games");
+                std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+                std::fs::create_dir_all(&games).unwrap();
+                std::fs::write(&exe, "one").unwrap();
+                let file = games.join("one-1700000000.yml");
+                let read = || std::fs::read_to_string(&file).unwrap();
+                let saved = || crate::game_settings::load("New.exe").unwrap().mangohud;
+                let had = format!("game:\n  exe: {}\nname: one\n", exe.display());
+                std::fs::write(&file, &had).unwrap();
+                let state = home.join(".local/state/bigame-mode");
+                let before = state.join("mangohud/lutris-before.toml");
+                // Steam's turn comes after Lutris's, and is refused.
+                let account = crate::steam::users(home)[0].config.clone();
+                let account = account.parent().unwrap();
+                let lock = |dir: &Path, on: bool| {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    let mode = std::fs::Permissions::from_mode(if on { 0o555 } else { 0o755 });
+                    std::fs::set_permissions(dir, mode).unwrap();
+                };
+                lock(account, true);
+                crate::mangohud::apply("New.exe", Mode::On).unwrap_err();
+                lock(account, false);
+                assert_eq!((read(), saved()), (had, Mode::Off));
+                assert!(!before.exists());
+                assert_eq!(options_of_the_game(home), "MINE=1 %command%");
+
+                // Switched off in Lutris since: a refused Off leaves that.
+                crate::mangohud::apply("New.exe", Mode::On).unwrap();
+                let theirs = read().replace("mangohud: true", "mangohud: false");
+                std::fs::write(&file, &theirs).unwrap();
+                let recorded = std::fs::read_to_string(&before).unwrap();
+                lock(account, true);
+                crate::mangohud::apply("New.exe", Mode::Off).unwrap_err();
+                lock(account, false);
+                assert_eq!((read(), saved()), (theirs, Mode::On));
+                assert_eq!(std::fs::read_to_string(&before).unwrap(), recorded);
+
+                // Refused by Lutris's own record, after its file was written.
+                let ours = read().replace("mangohud: false", "mangohud: true");
+                std::fs::write(&file, &ours).unwrap();
+                lock(before.parent().unwrap(), true);
+                crate::mangohud::apply("New.exe", Mode::Off).unwrap_err();
+                lock(before.parent().unwrap(), false);
+                assert_eq!((read(), saved()), (ours, Mode::On));
+            },
+        );
+    }
+
+    #[test]
     fn mangohud_reaches_every_launcher_of_the_game() {
         use crate::mangohud::{Applied, Mode};
         with_a_steam_game(
@@ -1976,7 +2089,7 @@ mod tests {
                 settings.steam_env = Some("DXVK_FRAME_RATE=60".into());
             })
             .unwrap();
-            crate::profiles::remove_from_launchers("Old.exe");
+            crate::profiles::remove_from_launchers("Old.exe", false);
             assert_eq!(options_of_the_game(home), WRITTEN_AS_OLD);
         });
     }
@@ -2051,6 +2164,34 @@ mod tests {
     }
 
     #[test]
+    fn an_owed_fsr4_upgrade_leaves_a_renamed_game() {
+        with_a_steam_game(
+            "an_owed_fsr4_upgrade_leaves_a_renamed_game",
+            GAMESCOPE_AND_FSR4,
+            |home| {
+                let sync = crate::graphics::fsr4_upgrade::sync_deleted;
+                record_for_gone_exe(home, Some("7"));
+                let gone = crate::game_settings::load("Gone.exe").unwrap();
+                crate::game_settings::change("Gone.exe", |s| s.steam_owed_off.fsr4 = true).unwrap();
+                // With an upgrade of its own, the option is that one's.
+                crate::game_settings::change("New.exe", |s| {
+                    s.launch.frame_limit = 60;
+                    s.steam_fsr4_upgrade = gone.steam_fsr4_upgrade;
+                })
+                .unwrap();
+                assert!(sync().is_empty());
+                assert_eq!(options_of_the_game(home), GAMESCOPE_AND_FSR4);
+                crate::game_settings::change("New.exe", |s| s.steam_fsr4_upgrade = None).unwrap();
+                assert_eq!(sync().len(), 1);
+                assert_eq!(
+                    options_of_the_game(home),
+                    "MANGOHUD=1 gamescope -f -- %command%"
+                );
+            },
+        );
+    }
+
+    #[test]
     fn another_game_does_not_get_the_fsr4_upgrade() {
         with_a_steam_game(
             "another_game_does_not_get_the_fsr4_upgrade",
@@ -2109,7 +2250,7 @@ mod tests {
                 crate::game_settings::change("New.exe", |s| s.launch.frame_limit = 60).unwrap();
                 let _ = refresh_steam_gamescope();
                 assert!(options_of_the_game(home).contains("DXVK_FRAME_RATE=60"));
-                crate::profiles::remove_from_launchers("New.exe");
+                crate::profiles::remove_from_launchers("New.exe", false);
                 assert_eq!(options_of_the_game(home), "MINE=1 %command%");
             },
         );
