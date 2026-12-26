@@ -751,11 +751,8 @@ impl GamescopeFields {
                         .as_deref(),
                 ));
                 let effective = own.over(&general, mode);
-                let fsr = if own.filter.is_some() || applies {
-                    effective.gamescope_filter == GamescopeFilter::Fsr
-                } else {
-                    false
-                };
+                let fsr = (own.filter.is_some() || applies)
+                    && effective.gamescope_filter == GamescopeFilter::Fsr;
                 sharpness_row.set_sensitive(fsr);
                 let scale = i18n("0 = sharpest · 20 = softest");
                 sharpness_row.set_subtitle(&follow_subtitle(
