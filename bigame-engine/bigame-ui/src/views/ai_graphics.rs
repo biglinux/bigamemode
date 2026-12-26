@@ -630,7 +630,7 @@ fn render_facts(page: &Rc<Page>, a: &Analysis) {
             }
         );
         facts.push(Fact {
-            title: bigame_core::graphics::report::display_name(&g.name),
+            title: g.shown_name(),
             value: sub,
             info: None,
         });
@@ -842,7 +842,7 @@ fn checked_facts(a: &Analysis) -> Vec<(String, String)> {
         (
             i18n("Graphics card"),
             r.gpu()
-                .map(|g| bigame_core::graphics::report::display_name(&g.name))
+                .map(bigame_core::graphics::report::GpuInfo::shown_name)
                 .unwrap_or_default(),
         ),
         (i18n("Game API"), api_line(r)),
@@ -1463,7 +1463,7 @@ fn found_expander(r: &Report) -> adw::ExpanderRow {
         details.add_row(&row("", &tr(e)));
     }
     if let Some(g) = r.gpu() {
-        let mut sub = g.name.clone();
+        let mut sub = g.shown_name();
         if let Some(u) = &g.userspace {
             let _ = write!(sub, " · {u}");
         }

@@ -239,7 +239,7 @@ pub fn plan(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
     {
         p.steps.push(Step::Note(Text::with(
                 N_("this computer has more than one GPU: the plan is for %s, the one DXVK and VKD3D-Proton pick for Windows games; it is confirmed when the game runs"),
-                [g.name.clone()],
+                [g.shown_name()],
             )));
     }
     p
@@ -417,7 +417,9 @@ fn plan_for_gpu(r: &Report, cfg: &AiGraphicsConfig, ctx: &Context) -> Plan {
         && matches!(cfg.upscaler, Upscaler::NativeDlss | Upscaler::Dlaa)
         && !dlss_runs
     {
-        let gpu = r.gpu().map_or_else(String::new, |g| g.name.clone());
+        let gpu = r
+            .gpu()
+            .map_or_else(String::new, super::report::GpuInfo::shown_name);
         return nothing(
             Standing::NotRecommended,
             Text::plain(N_("DLSS does not run on this GPU")),

@@ -446,7 +446,7 @@ fn show_review(app: &adw::Application, process: &str) {
 }
 
 /// What AI Graphics recommends for the game on the GPU it renders on, in a
-/// line: `Radeon RX 9060 XT: the game's own FSR — FSR 4 through Proton…`.
+/// line: `AMD Radeon RX 9060 XT: the game's own FSR — FSR 4 through Proton…`.
 fn graphics_line(process: &str) -> Option<String> {
     use bigame_core::graphics::{self, config, plan::Standing};
     let target = graphics::target_for_process(process)?;
@@ -468,7 +468,7 @@ fn graphics_line(process: &str) -> Option<String> {
         line.push_str(&i18n("Apply it in AI Graphics, with the game closed."));
     }
     Some(match analysis.report.gpu() {
-        Some(gpu) => format!("{}: {line}", graphics::report::display_name(&gpu.name)),
+        Some(gpu) => format!("{}: {line}", gpu.shown_name()),
         None => line,
     })
 }

@@ -72,6 +72,15 @@ pub struct GpuInfo {
 }
 
 impl GpuInfo {
+    /// The name to show: the one it is sold under, or what the PCI database
+    /// says when nothing names a product.
+    #[must_use]
+    pub fn shown_name(&self) -> String {
+        self.product
+            .clone()
+            .unwrap_or_else(|| display_name(&self.name))
+    }
+
     /// The family the card belongs to: from its RDNA generation when that
     /// is known (the GPU says it, [`rdna_of`]), from its names otherwise —
     /// the PCI database's first, then the driver's own (`product`), which
@@ -658,8 +667,10 @@ pub fn display_name(pci_name: &str) -> String {
 /// NVIDIA's driver names its GPUs itself, as the box does, in
 /// `/proc/driver/nvidia/gpus/<slot>/information` (`NVIDIA GeForce RTX 4060
 /// Laptop GPU`): read without running `nvidia-smi`, which may be missing or
-/// hang with the GPU asleep. Otherwise — nouveau, amdgpu, i915, xe, or an
-/// NVIDIA driver too old to say — the PCI database's product
+/// hang with the GPU asleep. An AMD card is looked up in libdrm's list by its
+/// revision too, which tells apart models the PCI database puts under one id
+/// (`Navi 44 [Radeon RX 9050 / 9060 XT]`), unless that list only names a
+/// family (`AMD Radeon R9 200 Series`). Otherwise the PCI database's product
 /// ([`display_name`]; for NVIDIA the product alone, without the chip),
 /// led by the maker. `None` when the database does not know the device
 /// either (a `hwdata` older than the card).
@@ -671,6 +682,13 @@ pub fn product_name(vendor: GpuVendor, pci_slot: &str, pci_name: Option<&str>) -
         if let Some(model) = info.ok().as_deref().and_then(nvidia_model) {
             return Some(with_maker(vendor, &model));
         }
+    }
+    if vendor == GpuVendor::Amd
+        && !pci_slot.is_empty()
+        && let Some(model) = amd_model_at(pci_slot)
+        && (names_one_model(&model) || pci_name.is_none())
+    {
+        return Some(with_maker(vendor, &model));
     }
     let pci_name = pci_name?;
     let product = if vendor == GpuVendor::Nvidia {
@@ -686,6 +704,32 @@ fn nvidia_model(information: &str) -> Option<String> {
     information.lines().find_map(|l| {
         let model = l.strip_prefix("Model:")?.trim();
         (!model.is_empty()).then(|| model.to_owned())
+    })
+}
+
+/// Whether a product of `amdgpu.ids` is one model and not a family.
+fn names_one_model(product: &str) -> bool {
+    !product.ends_with("Series") && !product.contains(" / ")
+}
+
+/// The product libdrm's `amdgpu.ids` gives the card at `pci_slot`.
+fn amd_model_at(pci_slot: &str) -> Option<String> {
+    let device = Path::new("/sys/bus/pci/devices").join(pci_slot);
+    let read = |file: &str| std::fs::read_to_string(device.join(file)).ok();
+    let ids = std::fs::read_to_string("/usr/share/libdrm/amdgpu.ids").ok()?;
+    amd_model(&ids, &read("device")?, &read("revision")?)
+}
+
+/// The product of a `device` and `revision` as sysfs writes them (`0x7590`,
+/// `0xc0`), in a list of `7590,\tC0,\tAMD Radeon RX 9060 XT` lines.
+fn amd_model(ids: &str, device: &str, revision: &str) -> Option<String> {
+    let hex = |text: &str| u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok();
+    let wanted = (hex(device)?, hex(revision)?);
+    ids.lines().filter(|l| !l.starts_with('#')).find_map(|l| {
+        let mut fields = l.splitn(3, ',');
+        let listed = (hex(fields.next()?)?, hex(fields.next()?)?);
+        let model = fields.next()?.trim();
+        (listed == wanted && !model.is_empty()).then(|| model.to_owned())
     })
 }
 
@@ -1130,6 +1174,35 @@ mod tests {
             with_maker(GpuVendor::Amd, "AMD Radeon 780M"),
             "AMD Radeon 780M"
         );
+    }
+
+    #[test]
+    fn an_amd_cards_revision_tells_its_model() {
+        // Lines as libdrm's amdgpu.ids has them.
+        let ids = "# List of AMDGPU IDs\n\n1.0.0\n\
+                   7550,\tC0,\tAMD Radeon RX 9070 XT\n\
+                   7590,\tC0,\tAMD Radeon RX 9060 XT\n\
+                   7590,\tC7,\tAMD Radeon RX 9060\n";
+        for (device, revision, model) in [
+            ("0x7590\n", "0xc0\n", Some("AMD Radeon RX 9060 XT")),
+            ("0x7590\n", "0xc7\n", Some("AMD Radeon RX 9060")),
+            ("0x7590\n", "0xff\n", None),
+            ("0x1638\n", "0xc8\n", None),
+            ("", "", None),
+        ] {
+            assert_eq!(
+                amd_model(ids, device, revision).as_deref(),
+                model,
+                "{device:?} {revision:?}"
+            );
+        }
+        for (product, one) in [
+            ("AMD Radeon RX 9060 XT", true),
+            ("AMD Radeon R9 200 Series", false),
+            ("AMD Radeon Vega 3 / 10 Graphics", false),
+        ] {
+            assert_eq!(names_one_model(product), one, "{product}");
+        }
     }
 
     #[test]
