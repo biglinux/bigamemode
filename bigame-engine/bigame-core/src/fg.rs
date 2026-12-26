@@ -71,7 +71,7 @@
 //! Big Game Mode stores `flow_scale` as percent (25–100); lsfg-vk as 0.25–1.0.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use anyhow::{Context, Result};
 use toml::{Table, Value};
@@ -806,6 +806,15 @@ fn shared_profile(profile: &Table) -> anyhow::Error {
     .into()
 }
 
+/// Held from the reading of lsfg-vk's file and the state to their writing: a
+/// profile saved while the general switch is turned would write back what it
+/// read before. Taken last, after a launcher's.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 /// Write or update frame generation for the game whose process is `name`.
@@ -827,22 +836,8 @@ pub fn write_profile(
     if multiplier <= 1 {
         return disable_for_game(name);
     }
-    let format = writable_format()?;
-    // A game whose lsfg-vk cannot load its shaders may close at start; said
-    // before "not found", which is all a DLL known unusable reads as.
-    if let Some(DllCheck::Unusable(reason)) =
-        read_global_dll().and_then(|d| check_dll(Path::new(&d)))
-    {
-        return Err(unusable_error(&reason));
-    }
-    anyhow::ensure!(
-        is_lossless_dll_ready(),
-        UserError::plain(N_("Lossless.dll not found in configured LSFG path"))
-    );
-    anyhow::ensure!(
-        (25..=100).contains(&flow_scale_pct),
-        UserError::plain(N_("flow_scale_pct must be 25–100"))
-    );
+    let format = format_to_generate(flow_scale_pct)?;
+    let _alone = alone();
     put_in_force(
         format,
         &config_path(),
@@ -856,6 +851,34 @@ pub fn write_profile(
             present: present_mode,
         },
     )
+}
+
+/// The format to write an entry in force in, once lsfg-vk is known to
+/// generate frames. Can run lsfg-vk ([`check_dll`]): not while [`WRITING`] is
+/// held.
+fn format_to_generate(flow_scale_pct: u32) -> Result<Format> {
+    let format = writable_format()?;
+    // A game whose lsfg-vk cannot load its shaders may close at start; said
+    // before "not found", which is all a DLL known unusable reads as.
+    if let Some(DllCheck::Unusable(reason)) =
+        read_global_dll().and_then(|d| check_dll(Path::new(&d)))
+    {
+        return Err(unusable_error(&reason));
+    }
+    ensure_ready(flow_scale_pct)?;
+    Ok(format)
+}
+
+fn ensure_ready(flow_scale_pct: u32) -> Result<()> {
+    anyhow::ensure!(
+        is_lossless_dll_ready(),
+        UserError::plain(N_("Lossless.dll not found in configured LSFG path"))
+    );
+    anyhow::ensure!(
+        (25..=100).contains(&flow_scale_pct),
+        UserError::plain(N_("flow_scale_pct must be 25–100"))
+    );
+    Ok(())
 }
 
 /// Write `name`'s entry into lsfg-vk's file at `config`, managed by
@@ -908,29 +931,42 @@ pub fn save_for_game(
     perf_mode: bool,
     hdr: bool,
     present_mode: u32,
-    general_on: bool,
 ) -> Result<()> {
     if multiplier <= 1 {
+        let _alone = alone();
         return forget_at(installed(), &config_path(), &state_path(), name);
     }
-    if general_on {
-        return write_profile(
-            name,
-            multiplier,
-            flow_scale_pct,
-            perf_mode,
-            hdr,
-            present_mode,
-        );
+    let values = Values {
+        multiplier: multiplier.clamp(2, 20),
+        flow_pct: flow_scale_pct,
+        performance: perf_mode,
+        hdr,
+        present: present_mode,
+    };
+    let is_general_on = || global_state_allows_lsfg(&crate::video_config::load().frame_gen);
+    loop {
+        let general_on = is_general_on();
+        let format = if general_on {
+            Some(format_to_generate(flow_scale_pct)?)
+        } else {
+            ensure_ready(flow_scale_pct)?;
+            None
+        };
+        let _alone = alone();
+        // Turned meanwhile: it is saved before the entries follow it, so what
+        // is read here is what they follow or will.
+        if is_general_on() != general_on {
+            continue;
+        }
+        return match format {
+            Some(format) => put_in_force(format, &config_path(), &state_path(), name, values),
+            None => set_aside(name, values),
+        };
     }
-    anyhow::ensure!(
-        is_lossless_dll_ready(),
-        UserError::plain(N_("Lossless.dll not found in configured LSFG path"))
-    );
-    anyhow::ensure!(
-        (25..=100).contains(&flow_scale_pct),
-        UserError::plain(N_("flow_scale_pct must be 25–100"))
-    );
+}
+
+/// Keep `name`'s entry with the paused ones, out of lsfg-vk's file.
+fn set_aside(name: &str, values: Values) -> Result<()> {
     // Not in lsfg-vk's file while the switch is off, when it is Big Game
     // Mode's entry. One the user made in lsfg-vk-ui is theirs: the general
     // switch does not set it aside, and saving a profile does not take it.
@@ -941,23 +977,13 @@ pub fn save_for_game(
         ))
         .into());
     }
-    pause_with(
-        &mut s.paused,
-        name,
-        Values {
-            multiplier: multiplier.clamp(2, 20),
-            flow_pct: flow_scale_pct,
-            performance: perf_mode,
-            hdr,
-            present: present_mode,
-        },
-    );
+    pause_with(&mut s.paused, name, values);
     if !s.managed.iter().any(|m| m == name) {
         s.managed.push(name.to_owned());
     }
     // Kept before the entry leaves lsfg-vk's file, as in `disable_all_at`.
     write_state(&s)?;
-    disable_for_game(name)
+    take_out_own(name)
 }
 
 /// Give `name`'s paused entry the values `v`, made when there is none; its
@@ -978,6 +1004,7 @@ fn pause_with(paused: &mut Vec<Value>, name: &str, v: Values) {
 /// Returns error if the file cannot be read or written, or has the entry in
 /// a profile other games share.
 pub fn delete_profile(name: &str) -> Result<()> {
+    let _alone = alone();
     let s = read_state();
     // An entry the user made in lsfg-vk-ui outlives a deleted profile.
     if s.managed.iter().any(|m| m == name) {
@@ -1295,6 +1322,7 @@ fn unusable_error(reason: &str) -> anyhow::Error {
 /// or written.
 pub fn write_global_dll(dll: Option<String>) -> Result<()> {
     let format = writable_format()?;
+    let _alone = alone();
     let mut t = read_config_as(format)?;
     let global = t
         .entry("global")
@@ -1344,6 +1372,7 @@ pub fn is_active_for_game(name: &str) -> bool {
 /// # Errors
 /// Returns error if the files cannot be read or written.
 pub fn disable_all_profiles() -> Result<bool> {
+    let _alone = alone();
     let (config, state) = (config_path(), state_path());
     if let Some(format) = format_for(installed(), &config)? {
         return disable_all_at(format, &config, &state);
@@ -1385,6 +1414,7 @@ fn disable_all_at(format: Format, config: &Path, state: &Path) -> Result<bool> {
 
 /// Put back the entries set aside by [`disable_all_profiles`].
 fn resume_all_profiles() -> Result<bool> {
+    let _alone = alone();
     let state = state_path();
     if read_state_at(&state).paused.is_empty() {
         return Ok(false);
@@ -1419,6 +1449,12 @@ fn resume_all_at(format: Format, config: &Path, state: &Path) -> Result<bool> {
 /// Returns error if the file cannot be read or written, has the entry in a
 /// version Big Game Mode does not write, or in a profile other games share.
 pub fn disable_for_game(name: &str) -> Result<()> {
+    let _alone = alone();
+    take_out_own(name)
+}
+
+/// [`disable_for_game`] while [`WRITING`] is held.
+fn take_out_own(name: &str) -> Result<()> {
     take_out(installed(), &config_path(), name)?
         .map_or(Ok(()), |profile| Err(shared_profile(&profile)))
 }

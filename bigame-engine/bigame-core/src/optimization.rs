@@ -899,8 +899,6 @@ impl GameOptimization {
     fn save_frame_generation(&mut self) -> Result<()> {
         let f = self.frame_generation;
         if self.frame_generation_changed() {
-            let global_on =
-                crate::fg::global_state_allows_lsfg(&crate::video_config::load().frame_gen);
             crate::fg::save_for_game(
                 &self.profile.name,
                 f.multiplier,
@@ -908,7 +906,6 @@ impl GameOptimization {
                 f.performance,
                 f.hdr,
                 f.present_mode,
-                global_on,
             )?;
             self.saved_frame_generation = f;
         }
