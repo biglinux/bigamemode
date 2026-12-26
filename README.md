@@ -9,7 +9,7 @@ One switch for per-game performance, presets for what games should favour,
 a library that says how each game runs on Linux, AI Graphics with full backup
 and undo, and pages that show — with evidence — what is really in effect.
 
-[![Version](https://img.shields.io/badge/version-3.1.2-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
+[![Version](https://img.shields.io/badge/version-3.1.3-6c5ce7?style=for-the-badge)](https://github.com/biglinux/bigamemode/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-2ea44f?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-dea584?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![GTK4](https://img.shields.io/badge/GTK4-libadwaita-4a86cf?style=for-the-badge&logo=gnome&logoColor=white)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
@@ -53,7 +53,23 @@ always with a backup and a way back.
 > Nothing is changed in bulk either: there is no "apply all", a DNS server is
 > never changed and a program never paused or closed without you asking.
 
-## What's new in 3.1.2
+## What's new in 3.1.3
+
+**A change that fails halfway leaves your settings as they were.**
+
+- **Turbo** switched on while an earlier one is still being cleaned up stays
+  whole.
+- **MangoHud** refused by one launcher is put back as it was in the others.
+- **Frame generation:** a profile that was set aside is kept when lsfg-vk's
+  file cannot be written.
+- **FSR 4:** a renamed game whose first save fails still has the upgrade in its
+  Steam launch options when you save again.
+- **Game information:** a player count Steam refuses is asked for once an hour.
+
+<details>
+<summary><b>Earlier versions</b> (2.3.0 to 3.1.2)</summary>
+
+### 3.1.2
 
 **Turbo, MangoHud and frame generation keep the values that are yours.**
 
@@ -69,9 +85,6 @@ always with a backup and a way back.
 - **Heroic:** a frame limit keeps the other DXVK options you set there.
 - **Game information:** games a source never answers for no longer keep the
   others waiting.
-
-<details>
-<summary><b>Earlier versions</b> (2.3.0 to 3.1.1)</summary>
 
 ### 3.1.1
 
